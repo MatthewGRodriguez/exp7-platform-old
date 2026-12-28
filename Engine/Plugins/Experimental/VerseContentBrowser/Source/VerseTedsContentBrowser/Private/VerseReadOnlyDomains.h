@@ -34,6 +34,15 @@ namespace VerseContentBrowser
 	 */
 	TArray<FVersePackagePath> FindVersePluginPaths();
 
+	/** The plugins of FindVersePluginPaths which can hold Verse code (CanContainVerse), the only ones which the Verse compiler builds */
+	TArray<FVersePackagePath> FindVerseCodePluginPaths();
+
+	/**
+	 * Returns the plugins of Plugins with no package of the same folder in Packages, read-only also in a read-only domain of Packages.
+	 * The first Verse file of such a plugin goes to its content folder, and the next Verse build makes its package
+	 */
+	TArray<FVersePackagePath> FindVersePluginsWithNoPackage(TConstArrayView<FVersePackagePath> Packages, TConstArrayView<FVersePackagePath> Plugins);
+
 	/**
 	 * Whether the domain at VersePath is read-only: it has packages at, above or below it, and none of them can be edited. A domain
 	 * with no package is not read-only. Verse domains ignore case

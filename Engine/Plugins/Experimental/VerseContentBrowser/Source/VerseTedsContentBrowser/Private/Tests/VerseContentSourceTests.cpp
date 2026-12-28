@@ -446,6 +446,12 @@ BEGIN_DEFINE_SPEC(FVerseContentSourceSpec, "VEI.VerseContentBrowser.ContentSourc
 		return Block && Block->GetDirectActions().Execute();
 	}
 
+	/** Returns the last folder of Directory, as a disk which holds each folder in the case of Directory */
+	static FString FindFolderNameAsWritten(const FString& Directory)
+	{
+		return FPaths::GetCleanFilename(Directory);
+	}
+
 	/**
 	 * Lists a class and a struct template, and one editable package at the test domain whose folders all exist. The module has a
 	 * new_class.verse file
@@ -458,8 +464,8 @@ BEGIN_DEFINE_SPEC(FVerseContentSourceSpec, "VEI.VerseContentBrowser.ContentSourc
 		Sources.Templates.Add(MoveTemp(ClassTemplate));
 		Sources.Templates.Add({ .TemplateFilePath = TEXT("C:/Templates/StructTemplate.verse") });
 		Sources.Packages.Add({ .VersePath = Domain, .bIsReadOnly = false, .DirPath = TEXT("C:/Project/Content") });
-		Sources.DirectoryExists = [bFoldersExist](const FString&) { return bFoldersExist; };
-		Sources.FileExists = [](const FString& FilePath) { return FilePath.EndsWith(TEXT("/Mod/new_class.verse")); };
+		Sources.Disk.FindFolderNameOnDisk = [bFoldersExist](const FString& Directory) { return bFoldersExist ? FindFolderNameAsWritten(Directory) : FString(); };
+		Sources.Disk.FileExists = [](const FString& FilePath) { return FilePath.EndsWith(TEXT("/Mod/new_class.verse")); };
 		Sources.LoadText = [](const FString&) { return FString(TEXT("new_class_template := class:")); };
 		VerseContentBrowser::SetNewVerseFileSourcesForTesting(MoveTemp(Sources));
 	}
@@ -1096,6 +1102,33 @@ void FVerseContentSourceSpec::Define()
 			TestTrue(TEXT("The view can open the virtual module"), Storage->MatchesColumns(VirtualSubModule, InitParams.Hierarchy->NavigableConditions));
 			TestFalse(TEXT("The view cannot open the asset"), Storage->MatchesColumns(RockItem, InitParams.Hierarchy->NavigableConditions));
 			TestFalse(TEXT("The asset passes ExcludedItems"), InitParams.ExcludedItems && InitParams.ExcludedItems(RockItem));
+		});
+
+		It("Puts a new Verse file of the Add menu in the folder of a virtual module", [this]()
+		{
+			SetTestNewVerseFileSources(/*bFoldersExist=*/ false);
+			// The default name of the new file asks if the file is taken in the folder of the module
+			VerseContentBrowser::FNewVerseFileSources Sources = VerseContentBrowser::GatherNewVerseFileSources();
+			const TSharedRef<TArray<FString>> CheckedFiles = MakeShared<TArray<FString>>();
+			Sources.Disk.FileExists = [CheckedFiles](const FString& FilePath)
+			{
+				CheckedFiles->Add(FilePath);
+				return false;
+			};
+			VerseContentBrowser::SetNewVerseFileSourcesForTesting(MoveTemp(Sources));
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const RowHandle VirtualSubModule = FindExtraItemByName(FindViewExtraItems(ModuleRow), TEXT("Sub"));
+			if (!TestTrue(TEXT("The virtual module"), Storage->IsRowAvailable(VirtualSubModule)))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("The entry runs"), RunMenuEntry(GenerateAddNewMenu({ VirtualSubModule }), TEXT("ClassTemplate")));
+			TestTrue(TEXT("The new file goes to the folder of the virtual module"), CheckedFiles->ContainsByPredicate([](const FString& FilePath)
+			{
+				return FilePath.Equals(TEXT("C:/Project/Content/Mount/Sub/new_class.verse"), ESearchCase::CaseSensitive);
+			}));
 		});
 
 		It("Lists no redirector or asset with a Verse definition", [this]()
@@ -2103,7 +2136,21 @@ void FVerseContentSourceSpec::Define()
 			TestEqual(TEXT("The path entries only"), ReadMenuEntryNames(ModuleMenu), TArray<FName>{ TEXT("Explore"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
 		});
 
-		It("DisablesTheTemplatesOfAModuleWithNoFolder", [this]()
+		It("Runs the templates in a plugin which can hold Verse code and has no package", [this]()
+		{
+			SetTestNewVerseFileSources(/*bFoldersExist=*/ false);
+			VerseContentBrowser::FNewVerseFileSources Sources = VerseContentBrowser::GatherNewVerseFileSources();
+			Sources.Packages.Reset();
+			Sources.Plugins = { VerseContentBrowser::FVersePackagePath{ .VersePath = Domain + TEXT("/Mod"), .bIsReadOnly = false, .DirPath = TEXT("C:/Plugin/Content") } };
+			VerseContentBrowser::SetNewVerseFileSourcesForTesting(MoveTemp(Sources));
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			const RowHandle ModuleRow = AddRow(EVersePathKind::Module, TEXT("/Mod"), DomainRow);
+
+			TestTrue(TEXT("The entry runs in the plugin"), CanRunMenuEntry(GenerateAddNewMenu({ ModuleRow }), TEXT("ClassTemplate")));
+			TestFalse(TEXT("Not in the domain above the plugin"), CanRunMenuEntry(GenerateAddNewMenu({ DomainRow }), TEXT("ClassTemplate")));
+		});
+
+		It("Runs the templates of a module with no folder, as a module which a Verse file defines", [this]()
 		{
 			SetTestNewVerseFileSources(/*bFoldersExist=*/ false);
 			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
@@ -2111,7 +2158,7 @@ void FVerseContentSourceSpec::Define()
 
 			UToolMenu* Menu = GenerateAddNewMenu({ ModuleRow });
 			TestTrue(TEXT("The entry shows"), ReadMenuEntryNames(Menu).Contains(TEXT("ClassTemplate")));
-			TestFalse(TEXT("But can't run"), CanRunMenuEntry(Menu, TEXT("ClassTemplate")));
+			TestTrue(TEXT("The entry runs"), CanRunMenuEntry(Menu, TEXT("ClassTemplate")));
 		});
 
 		It("BeginsANewItemNamedFromTheTemplate", [this]()
@@ -2155,10 +2202,10 @@ void FVerseContentSourceSpec::Define()
 			TestTrue(TEXT("In the Create section"), ModuleMenu && ModuleMenu->FindSection(TEXT("ContentBrowserNewAsset")) != nullptr);
 			TestTrue(TEXT("The current folder, first, has a folder"), CanRunMenuEntry(ModuleMenu, TEXT("ClassTemplate")));
 
-			// Only the folder of the module exists, so the entries run only when the menu targets the module, not its domain
+			// Only the module has a package, so the entries run only when the menu targets the module, not its domain
 			SetTestNewVerseFileSources(/*bFoldersExist=*/ true);
 			VerseContentBrowser::FNewVerseFileSources ModuleOnly = VerseContentBrowser::GatherNewVerseFileSources();
-			ModuleOnly.DirectoryExists = [](const FString& Directory) { return Directory.EndsWith(TEXT("/Mod")); };
+			ModuleOnly.Packages = { VerseContentBrowser::FVersePackagePath{ .VersePath = Domain + TEXT("/Mod"), .bIsReadOnly = false, .DirPath = TEXT("C:/Project/Content/Mod") } };
 			VerseContentBrowser::SetNewVerseFileSourcesForTesting(MoveTemp(ModuleOnly));
 			TestTrue(TEXT("The menu targets the first current folder"), CanRunMenuEntry(GenerateAddNewMenu({ ModuleRow, DomainRow }), TEXT("ClassTemplate")));
 			UToolMenu* DomainFirstMenu = GenerateAddNewMenu({ DomainRow, ModuleRow });
@@ -2183,27 +2230,115 @@ void FVerseContentSourceSpec::Define()
 				FVersePackagePath{ .VersePath = Domain + TEXT("/Lib/"), .bIsReadOnly = false, .DirPath = TEXT("C:/Lib/Content") },
 				FVersePackagePath{ .VersePath = Domain + TEXT("/Api"), .bIsReadOnly = true, .DirPath = TEXT("C:/Api/Content") },
 				FVersePackagePath{ .VersePath = Domain + TEXT("x"), .bIsReadOnly = false, .DirPath = TEXT("C:/Other/Content") } });
-			auto Exists = [](const FString&) { return true; };
 
-			TestEqualSensitive(TEXT("The package's own module"), ResolveNewVerseFileTarget(Domain, Packages, Exists).Directory, FString(TEXT("C:/Project/Content")));
-			TestEqualSensitive(TEXT("A module below, by its folders"), ResolveNewVerseFileTarget(Domain + TEXT("/A/B"), Packages, Exists).Directory,
+			TestEqualSensitive(TEXT("The package's own module"), ResolveNewVerseFileTarget(Domain, Packages, { .FindFolderNameOnDisk = FindFolderNameAsWritten }).Directory, FString(TEXT("C:/Project/Content")));
+			TestEqualSensitive(TEXT("A module below, by its folders"), ResolveNewVerseFileTarget(Domain + TEXT("/A/B"), Packages, { .FindFolderNameOnDisk = FindFolderNameAsWritten }).Directory,
 				FString(TEXT("C:/Project/Content/A/B")));
-			TestEqualSensitive(TEXT("The deepest package, whose path ends with a slash"), ResolveNewVerseFileTarget(Domain + TEXT("/Lib/Util"), Packages, Exists).Directory,
+			TestEqualSensitive(TEXT("The deepest package, whose path ends with a slash"), ResolveNewVerseFileTarget(Domain + TEXT("/Lib/Util"), Packages, { .FindFolderNameOnDisk = FindFolderNameAsWritten }).Directory,
 				FString(TEXT("C:/Lib/Content/Util")));
-			TestEqualSensitive(TEXT("A domain in another case, as Verse paths ignore it"), ResolveNewVerseFileTarget(Domain.ToUpper() + TEXT("/Lib/Util"), Packages, Exists).Directory,
+			TestEqualSensitive(TEXT("A domain in another case, as Verse paths ignore it"), ResolveNewVerseFileTarget(Domain.ToUpper() + TEXT("/Lib/Util"), Packages, { .FindFolderNameOnDisk = FindFolderNameAsWritten }).Directory,
 				FString(TEXT("C:/Lib/Content/Util")));
-			TestEqualSensitive(TEXT("A module in another case is another module"), ResolveNewVerseFileTarget(Domain + TEXT("/lib/Util"), Packages, Exists).Directory,
+			TestEqualSensitive(TEXT("A module in another case is another module"), ResolveNewVerseFileTarget(Domain + TEXT("/lib/Util"), Packages, { .FindFolderNameOnDisk = FindFolderNameAsWritten }).Directory,
 				FString(TEXT("C:/Project/Content/lib/Util")));
 
-			const VerseContentBrowser::FNewVerseFileTarget ReadOnly = ResolveNewVerseFileTarget(Domain + TEXT("/Api/Mod"), Packages, Exists);
+			const VerseContentBrowser::FNewVerseFileTarget ReadOnly = ResolveNewVerseFileTarget(Domain + TEXT("/Api/Mod"), Packages, { .FindFolderNameOnDisk = FindFolderNameAsWritten });
 			TestTrue(TEXT("No folder in a read-only package"), ReadOnly.Directory.IsEmpty() && !ReadOnly.Reason.IsEmpty());
-			TestTrue(TEXT("No package above a domain"), ResolveNewVerseFileTarget(TEXT("/"), Packages, Exists).Directory.IsEmpty());
+			TestTrue(TEXT("No package above a domain"), ResolveNewVerseFileTarget(TEXT("/"), Packages, { .FindFolderNameOnDisk = FindFolderNameAsWritten }).Directory.IsEmpty());
 			TestTrue(TEXT("Only the package of another domain which starts with the same letters"),
-				ResolveNewVerseFileTarget(Domain + TEXT("y/Mod"), Packages, Exists).Directory.IsEmpty());
+				ResolveNewVerseFileTarget(Domain + TEXT("y/Mod"), Packages, { .FindFolderNameOnDisk = FindFolderNameAsWritten }).Directory.IsEmpty());
 
 			const VerseContentBrowser::FNewVerseFileTarget InFile = ResolveNewVerseFileTarget(Domain + TEXT("/A/inner"), Packages,
-				[](const FString& Directory) { return !Directory.EndsWith(TEXT("inner")); });
-			TestTrue(TEXT("No folder for a module which a file defines"), InFile.Directory.IsEmpty() && !InFile.Reason.IsEmpty());
+				{ .FindFolderNameOnDisk = [](const FString& Directory) { return Directory.EndsWith(TEXT("inner")) ? FString() : FPaths::GetCleanFilename(Directory); } });
+			TestEqualSensitive(TEXT("A new folder for a module which a file defines"), InFile.Directory, FString(TEXT("C:/Project/Content/A/inner")));
+		});
+
+		It("Gives no folder to a module whose folder the disk holds in another case", [this]()
+		{
+			using VerseContentBrowser::FVersePackagePath;
+			const TArray<FVersePackagePath> Packages({ FVersePackagePath{ .VersePath = Domain, .bIsReadOnly = false, .DirPath = TEXT("C:/Project/Content") } });
+			// The disk of Windows finds the folder m of the module m for the module M
+			const VerseContentBrowser::FNewVerseFileTarget Target = VerseContentBrowser::ResolveNewVerseFileTarget(Domain + TEXT("/M/Inner"), Packages,
+				{ .FindFolderNameOnDisk = [](const FString& Directory) { return Directory.EndsWith(TEXT("/M"), ESearchCase::CaseSensitive) ? FString(TEXT("m")) : FString(); } });
+			TestTrue(TEXT("No folder"), Target.Directory.IsEmpty());
+			TestFalse(TEXT("With the reason"), Target.Reason.IsEmpty());
+			TestEqualSensitive(TEXT("The folder of the module in the same case"), VerseContentBrowser::ResolveNewVerseFileTarget(Domain + TEXT("/m/Inner"), Packages,
+				{ .FindFolderNameOnDisk = [](const FString& Directory) { return Directory.EndsWith(TEXT("/m"), ESearchCase::CaseSensitive) ? FString(TEXT("m")) : FString(); } }).Directory,
+				FString(TEXT("C:/Project/Content/m/Inner")));
+		});
+
+		It("Gives no folder to a module whose folder the disk holds as a file", [this]()
+		{
+			using VerseContentBrowser::FVersePackagePath;
+			const TArray<FVersePackagePath> Packages({ FVersePackagePath{ .VersePath = Domain, .bIsReadOnly = false, .DirPath = TEXT("C:/Project/Content") } });
+			const VerseContentBrowser::FNewVerseFileTarget Target = VerseContentBrowser::ResolveNewVerseFileTarget(Domain + TEXT("/M/Inner"), Packages,
+				{ .FileExists = [](const FString& FilePath) { return FilePath.Equals(TEXT("C:/Project/Content/M"), ESearchCase::CaseSensitive); } });
+			TestTrue(TEXT("No folder"), Target.Directory.IsEmpty());
+			TestFalse(TEXT("With the reason"), Target.Reason.IsEmpty());
+		});
+
+		It("Gives no folder to a module of a package with a legacy vmodule file", [this]()
+		{
+			using VerseContentBrowser::FVersePackagePath;
+			const TArray<FVersePackagePath> Packages({
+				FVersePackagePath{ .VersePath = Domain + TEXT("/Legacy"), .bIsReadOnly = false, .DirPath = TEXT("C:/Legacy/Content") },
+				FVersePackagePath{ .VersePath = Domain + TEXT("/Game"), .bIsReadOnly = false, .DirPath = TEXT("C:/Game/Content") } });
+			const VerseContentBrowser::FNewVerseFileDisk Disk{
+				.FindFolderNameOnDisk = FindFolderNameAsWritten,
+				.HasModuleFiles = [](const FString& PackageDir) { return PackageDir.Equals(TEXT("C:/Legacy/Content"), ESearchCase::CaseSensitive); } };
+
+			const VerseContentBrowser::FNewVerseFileTarget Legacy = VerseContentBrowser::ResolveNewVerseFileTarget(Domain + TEXT("/Legacy/M/Inner"), Packages, Disk);
+			TestTrue(TEXT("No folder in the package with the .vmodule file"), Legacy.Directory.IsEmpty() && !Legacy.Reason.IsEmpty());
+			TestEqualSensitive(TEXT("The folder in another package"), VerseContentBrowser::ResolveNewVerseFileTarget(Domain + TEXT("/Game/M"), Packages, Disk).Directory,
+				FString(TEXT("C:/Game/Content/M")));
+		});
+
+		It("Puts a new Verse file in the plugin which holds the folder of the module, among plugins of one Verse path", [this]()
+		{
+			using VerseContentBrowser::FVersePackagePath;
+			const TArray<FVersePackagePath> Packages({
+				FVersePackagePath{ .VersePath = Domain + TEXT("/Loot"), .bIsReadOnly = false, .DirPath = TEXT("C:/LootA/Content") },
+				FVersePackagePath{ .VersePath = Domain + TEXT("/Loot"), .bIsReadOnly = false, .DirPath = TEXT("C:/LootB/Content") } });
+			auto FindFolderInLootB = [](const FString& Directory) { return Directory.StartsWith(TEXT("C:/LootB/")) ? FindFolderNameAsWritten(Directory) : FString(); };
+
+			TestEqualSensitive(TEXT("The plugin with the folder"), VerseContentBrowser::ResolveNewVerseFileTarget(Domain + TEXT("/Loot/Chests"), Packages, { .FindFolderNameOnDisk = FindFolderInLootB }).Directory,
+				FString(TEXT("C:/LootB/Content/Chests")));
+			TestEqualSensitive(TEXT("The first plugin when none has the folder"), VerseContentBrowser::ResolveNewVerseFileTarget(Domain + TEXT("/Loot/Chests"), Packages, {}).Directory, FString(TEXT("C:/LootA/Content/Chests")));
+
+			const TArray<FVersePackagePath> ReadOnlyFirst({
+				FVersePackagePath{ .VersePath = Domain + TEXT("/Loot"), .bIsReadOnly = true, .DirPath = TEXT("C:/LootA/Content") },
+				FVersePackagePath{ .VersePath = Domain + TEXT("/Loot"), .bIsReadOnly = false, .DirPath = TEXT("C:/LootB/Content") } });
+			TestEqualSensitive(TEXT("The editable plugin when none has the folder"), VerseContentBrowser::ResolveNewVerseFileTarget(Domain + TEXT("/Loot/Chests"), ReadOnlyFirst, {}).Directory, FString(TEXT("C:/LootB/Content/Chests")));
+		});
+
+		It("Puts the first Verse file of a plugin with no package in the content folder of the plugin", [this]()
+		{
+			using VerseContentBrowser::FVersePackagePath;
+			TArray<FVersePackagePath> Packages({ FVersePackagePath{ .VersePath = Domain + TEXT("/Game"), .bIsReadOnly = false, .DirPath = TEXT("C:/Game/Content") } });
+			Packages.Append(VerseContentBrowser::FindVersePluginsWithNoPackage(Packages, {
+				FVersePackagePath{ .VersePath = Domain.ToUpper() + TEXT("/Game/"), .bIsReadOnly = false, .DirPath = TEXT("C:/Game/Content/") },
+				FVersePackagePath{ .VersePath = Domain + TEXT("/Props"), .bIsReadOnly = false, .DirPath = TEXT("C:/Props/Content") },
+				FVersePackagePath{ .VersePath = Domain + TEXT("/Api"), .bIsReadOnly = true, .DirPath = TEXT("C:/Api/Content") } }));
+
+			TestEqual(TEXT("The package and each plugin with no package"), Packages.Num(), 3);
+			TestEqualSensitive(TEXT("The package, not its plugin"),
+				VerseContentBrowser::ResolveNewVerseFileTarget(Domain + TEXT("/Game/Maps"), Packages, { .FindFolderNameOnDisk = FindFolderNameAsWritten }).Directory, FString(TEXT("C:/Game/Content/Maps")));
+			TestEqualSensitive(TEXT("The content folder of a plugin with no package"),
+				VerseContentBrowser::ResolveNewVerseFileTarget(Domain + TEXT("/Props/Rocks"), Packages, { .FindFolderNameOnDisk = FindFolderNameAsWritten }).Directory, FString(TEXT("C:/Props/Content/Rocks")));
+			const VerseContentBrowser::FNewVerseFileTarget ReadOnly = VerseContentBrowser::ResolveNewVerseFileTarget(Domain + TEXT("/Api/Mod"), Packages, { .FindFolderNameOnDisk = FindFolderNameAsWritten });
+			TestTrue(TEXT("No folder in a read-only plugin with no package"), ReadOnly.Directory.IsEmpty() && !ReadOnly.Reason.IsEmpty());
+		});
+
+		It("Gives no folder to an editable plugin with no package in a domain of read-only packages", [this]()
+		{
+			// As a plugin of Epic with no Verse scope and no Verse file, at the domain /Fortnite.com of read-only packages
+			using VerseContentBrowser::FVersePackagePath;
+			TArray<FVersePackagePath> Packages({ FVersePackagePath{ .VersePath = Domain + TEXT("/Core"), .bIsReadOnly = true, .DirPath = TEXT("C:/Core/Content") } });
+			Packages.Append(VerseContentBrowser::FindVersePluginsWithNoPackage(Packages, {
+				FVersePackagePath{ .VersePath = Domain + TEXT("/Lobby"), .bIsReadOnly = false, .DirPath = TEXT("C:/Lobby/Content") } }));
+
+			const VerseContentBrowser::FNewVerseFileTarget Target = VerseContentBrowser::ResolveNewVerseFileTarget(Domain + TEXT("/Lobby/Maps"), Packages, { .FindFolderNameOnDisk = FindFolderNameAsWritten });
+			TestTrue(TEXT("No folder"), Target.Directory.IsEmpty());
+			TestFalse(TEXT("With the reason"), Target.Reason.IsEmpty());
 		});
 
 		It("NamesAndFillsANewFile", [this]()

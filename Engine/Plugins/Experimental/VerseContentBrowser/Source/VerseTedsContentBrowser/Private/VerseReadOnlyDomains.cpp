@@ -7,12 +7,12 @@
 
 #include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Misc/Paths.h"
 #include "TedsVersePathRegistry.h"
 
 #if WITH_VERSE_COMPILER
 #include "Interfaces/IPluginManager.h"
 #include "ISolarisModule.h"
-#include "Misc/Paths.h"
 #include "VerseProjectTypes.h"
 #include "VerseVM/VVMPackageTypes.h"
 #endif
@@ -45,23 +45,73 @@ namespace VerseContentBrowser
 		return Packages;
 	}
 
-	TArray<FVersePackagePath> FindVersePluginPaths()
-	{
-		TArray<FVersePackagePath> Plugins;
 #if WITH_VERSE_COMPILER
-		for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent())
+	static TArray<FVersePackagePath> MakeVersePluginPaths(TConstArrayView<TSharedRef<IPlugin>> Plugins)
+	{
+		TArray<FVersePackagePath> PluginPaths;
+		for (const TSharedRef<IPlugin>& Plugin : Plugins)
 		{
 			if (!Plugin->GetVersePath().IsEmpty() && Plugin->IsMounted())
 			{
 				const EVerseScope::Type Scope = Plugin->GetDescriptor().VerseScope;
-				Plugins.Add({
+				PluginPaths.Add({
 					.VersePath = Plugin->GetVersePath(),
 					.bIsReadOnly = Scope == EVerseScope::PublicAPI || Scope == EVerseScope::InternalAPI,
 					.DirPath = FPaths::ConvertRelativePathToFull(Plugin->GetContentDir()) });
 			}
 		}
+		return PluginPaths;
+	}
 #endif
-		return Plugins;
+
+	TArray<FVersePackagePath> FindVersePluginPaths()
+	{
+#if WITH_VERSE_COMPILER
+		return MakeVersePluginPaths(IPluginManager::Get().GetEnabledPluginsWithContent());
+#else
+		return {};
+#endif
+	}
+
+	TArray<FVersePackagePath> FindVerseCodePluginPaths()
+	{
+#if WITH_VERSE_COMPILER
+		// As the Verse compiler, which builds the Verse files of these plugins only
+		return MakeVersePluginPaths(IPluginManager::Get().GetEnabledPluginsWithVerse());
+#else
+		return {};
+#endif
+	}
+
+	TArray<FVersePackagePath> FindVersePluginsWithNoPackage(TConstArrayView<FVersePackagePath> Packages, TConstArrayView<FVersePackagePath> Plugins)
+	{
+		TArray<FVersePackagePath> PluginsWithNoPackage;
+		for (const FVersePackagePath& Plugin : Plugins)
+		{
+			// The Verse compiler gives the package of a plugin the content folder of the plugin, and plugins can share a Verse path
+			FString PluginDir = Plugin.DirPath;
+			FPaths::NormalizeDirectoryName(PluginDir);
+			const bool bHasPackage = Packages.ContainsByPredicate([&PluginDir](const FVersePackagePath& Package)
+			{
+				FString PackageDir = Package.DirPath;
+				FPaths::NormalizeDirectoryName(PackageDir);
+				return !PackageDir.IsEmpty() && FPaths::IsSamePath(PackageDir, PluginDir);
+			});
+			if (!bHasPackage)
+			{
+				// A plugin of Epic with no Verse scope is editable, and its domain of read-only packages, such as /Fortnite.com, tells
+				// that it is not the user's
+				FStringView Domain(Plugin.VersePath);
+				int32 DomainEnd = INDEX_NONE;
+				if (Domain.RightChop(1).FindChar(TEXT('/'), DomainEnd))
+				{
+					Domain.LeftInline(DomainEnd + 1);
+				}
+				FVersePackagePath& Added = PluginsWithNoPackage.Add_GetRef(Plugin);
+				Added.bIsReadOnly = Added.bIsReadOnly || IsReadOnlyVerseDomain(Domain, Packages);
+			}
+		}
+		return PluginsWithNoPackage;
 	}
 
 	bool IsReadOnlyVerseDomain(FStringView VersePath, TConstArrayView<FVersePackagePath> Packages)
