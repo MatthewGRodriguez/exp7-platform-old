@@ -8,11 +8,16 @@
 
 #include "VerseContentSource.h"
 #include "VerseContextMenu.h"
+#include "VerseAssetUtils.h"
+#include "VerseExtraItems.h"
 #include "VerseContentBrowserClassOpener.h"
 #include "VerseNewFileMenu.h"
 #include "VerseReadOnlyDomains.h"
 
+#include "Algo/AllOf.h"
 #include "Algo/Count.h"
+#include "AssetDefinition.h"
+#include "AssetDefinitionRegistry.h"
 #include "CollectionManagerModule.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
@@ -132,6 +137,20 @@ BEGIN_DEFINE_SPEC(FVerseContentSourceSpec, "VEI.VerseContentBrowser.ContentSourc
 	TArray<UE::Editor::DataStorage::RowHandle> StagedDataRows;
 	UE::Editor::ContentBrowser::FTableViewerInitParams InitParams;
 	TUniquePtr<FVerseContentSource> ContentSource;
+
+	// The test mount point of the extra items, its Verse path, and the extra items which the tests update by hand
+	FString ExtraMountName;
+	FString ExtraMountVersePath;
+	TUniquePtr<VerseContentBrowser::FVerseExtraItems> ExtraItems;
+
+	// The shared extra items of the content source of a test, and the shared extra items of the open views, which come back after it
+	TSharedPtr<VerseContentBrowser::FVerseExtraItems> TestSharedExtraItems;
+	TSharedPtr<VerseContentBrowser::FVerseExtraItems> EditorSharedExtraItems;
+
+	// The paths of the staged asset rows, which the extra items list in place of the asset registry, and which AfterEach unmaps
+	TArray<FSoftObjectPath> StagedAssetPaths;
+	// The handler of a latent test on the updates of the data storage, which AfterEach removes when the test ends before it
+	FDelegateHandle UpdateCompletedHandle;
 	TUniquePtr<FVerseContentSourceTestClassOpener> TestClassOpener;
 	TArray<IVerseContentBrowserClassOpener*> OtherClassOpeners;
 
@@ -179,7 +198,15 @@ BEGIN_DEFINE_SPEC(FVerseContentSourceSpec, "VEI.VerseContentBrowser.ContentSourc
 		const TCHAR* Suffix,
 		UE::Editor::DataStorage::RowHandle ParentRow)
 	{
-		const FString Path = Domain + Suffix;
+		return AddRowAtPath(Kind, Domain + Suffix, ParentRow);
+	}
+
+	/** Stages a Verse path row at Path */
+	UE::Editor::DataStorage::RowHandle AddRowAtPath(
+		UE::Editor::DataStorage::EVersePathKind Kind,
+		const FString& Path,
+		UE::Editor::DataStorage::RowHandle ParentRow)
+	{
 		const UE::Editor::DataStorage::RowHandle Row = UE::Editor::DataStorage::AddVersePathRowForTesting(*Storage, Kind, Path, ParentRow);
 		// A path which failed to stage can belong to another row, so AfterEach leaves its mapping
 		if (TestTrue(*FString::Printf(TEXT("'%s' is staged"), *Path), Row != UE::Editor::DataStorage::InvalidRowHandle))
@@ -202,6 +229,65 @@ BEGIN_DEFINE_SPEC(FVerseContentSourceSpec, "VEI.VerseContentBrowser.ContentSourc
 		const UE::Editor::DataStorage::RowHandle Row = Storage->AddRow(Table);
 		StagedDataRows.Add(Row);
 		return Row;
+	}
+
+	/** Returns the domain or the module row of VersePath, staged with the rows above it when the registry has none */
+	UE::Editor::DataStorage::RowHandle FindOrAddLocationRow(const FString& VersePath)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const RowHandle Row = ResolveVersePathRow(*Storage, VersePath).GetValueOr(FTedsRowHandle{});
+		if (Storage->IsRowAvailable(Row))
+		{
+			return Row;
+		}
+		const FString ParentPath = GetParentVersePath(VersePath);
+		return ParentPath.IsEmpty()
+			? AddRowAtPath(EVersePathKind::Domain, VersePath, GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}))
+			: AddRowAtPath(EVersePathKind::Module, VersePath, FindOrAddLocationRow(ParentPath));
+	}
+
+	/** Stages an asset row of an asset named Name in the package folder PackagePath, mapped by its path as TEDS maps an asset row */
+	UE::Editor::DataStorage::RowHandle AddAssetRow(const FString& PackagePath, const TCHAR* Name, const TCHAR* ClassPath = TEXT("/Script/Engine.StaticMesh"))
+	{
+		const UE::Editor::DataStorage::RowHandle Row = AddDataRow();
+		const FAssetData AssetData(FName(PackagePath / Name), FName(PackagePath), FName(Name), FTopLevelAssetPath(ClassPath));
+		Storage->ChangeColumns(Row).AddData(FAssetDataColumn_Experimental{ .AssetData = AssetData }).AddZeroed<FAssetTag>().Commit();
+		Storage->MapRow(UE::Editor::AssetData::MappingDomain, UE::Editor::DataStorage::FMapKey(AssetData.GetSoftObjectPath()), Row);
+		StagedAssetPaths.Add(AssetData.GetSoftObjectPath());
+		return Row;
+	}
+
+	/** Returns the extra items of Location in ExtraItems, once all the items of the staged assets are made */
+	TArray<UE::Editor::DataStorage::RowHandle> FindExtraItems(UE::Editor::DataStorage::RowHandle Location)
+	{
+		ExtraItems->FinishBuildForTesting();
+		return ExtraItems->FindItems(Location);
+	}
+
+	/** Returns the extra items of Location which the content source gives the view, once all the items of the staged assets are made */
+	TArray<UE::Editor::DataStorage::RowHandle> FindViewExtraItems(UE::Editor::DataStorage::RowHandle Location)
+	{
+		TestSharedExtraItems->FinishBuildForTesting();
+		return InitParams.Hierarchy->FindExtraItems(Location);
+	}
+
+	/** Returns the package path of the folder Folder of the test mount point of the extra items, or of its root for an empty folder */
+	FString GetExtraPackagePath(const TCHAR* Folder) const
+	{
+		const FString MountPath = TEXT("/") + ExtraMountName;
+		return *Folder ? MountPath / Folder : MountPath;
+	}
+
+	/** Returns the extra item of Items with the name Name, else InvalidRowHandle */
+	UE::Editor::DataStorage::RowHandle FindExtraItemByName(TConstArrayView<UE::Editor::DataStorage::RowHandle> Items, const TCHAR* Name) const
+	{
+		const UE::Editor::DataStorage::RowHandle* Item = Items.FindByPredicate([this, Name](UE::Editor::DataStorage::RowHandle Row)
+		{
+			const FVerseExtraItemColumn* ExtraItem = Storage->GetColumn<FVerseExtraItemColumn>(Row);
+			return ExtraItem && ExtraItem->Name.Equals(Name, ESearchCase::CaseSensitive);
+		});
+		return Item ? *Item : UE::Editor::DataStorage::InvalidRowHandle;
 	}
 
 	/** Stages a type info row of a class, with the Verse path of the test domain followed by Suffix, or no Verse path for null */
@@ -410,6 +496,11 @@ void FVerseContentSourceSpec::Define()
 			}
 		}
 		StagedDataRows.Reset();
+		for (const FSoftObjectPath& AssetPath : StagedAssetPaths)
+		{
+			Storage->RemoveRowMapping(UE::Editor::AssetData::MappingDomain, FMapKeyView(AssetPath));
+		}
+		StagedAssetPaths.Reset();
 		for (int32 Index = StagedRows.Num() - 1; Index >= 0; --Index)
 		{
 			RemoveVersePathRowMappingForTesting(*Storage, StagedPaths[Index]);
@@ -456,20 +547,56 @@ void FVerseContentSourceSpec::Define()
 				FVersePackagePath{ Domain + TEXT("t"), true } });
 
 			TSet<RowHandle> TaggedRows;
-			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, Packages, TaggedRows);
+			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, Packages, {}, {}, TaggedRows);
 			TestTrue(TEXT("The read-only domain is tagged"), Storage->HasColumns<FReadOnlyNavigableRowTag>(ReadOnlyRow));
 			TestFalse(TEXT("A domain with an editable package is not"), Storage->HasColumns<FReadOnlyNavigableRowTag>(EditableRow));
 			TestEqual(TEXT("Only the rows tagged by the update"), TaggedRows.Array(), TArray<RowHandle>({ ReadOnlyRow }));
 
-			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, { FVersePackagePath{ Domain, false }, FVersePackagePath{ Domain + TEXT("t"), false } }, TaggedRows);
+			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, { FVersePackagePath{ Domain, false }, FVersePackagePath{ Domain + TEXT("t"), false } }, {}, {}, TaggedRows);
 			TestFalse(TEXT("A domain which turns editable loses its tag"), Storage->HasColumns<FReadOnlyNavigableRowTag>(ReadOnlyRow));
 			TestTrue(TEXT("The tag of others stays"), Storage->HasColumns<FReadOnlyNavigableRowTag>(TaggedByOthersRow));
 
-			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, Packages, TaggedRows);
-			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, {}, TaggedRows);
+			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, Packages, {}, {}, TaggedRows);
+			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, {}, {}, {}, TaggedRows);
 			TestFalse(TEXT("No package, as with no Verse compiler, tags no domain"), Storage->HasColumns<FReadOnlyNavigableRowTag>(ReadOnlyRow));
 			TestTrue(TEXT("The clear keeps the tag of others"), Storage->HasColumns<FReadOnlyNavigableRowTag>(TaggedByOthersRow));
 			TestTrue(TEXT("No tagged row left"), TaggedRows.IsEmpty());
+		});
+
+		It("Tags the virtual domain of a read-only plugin", [this]()
+		{
+			using VerseContentBrowser::FVersePackagePath;
+			// A plugin with assets and no Verse code has no domain in the registry, so the extra items give it a virtual module
+			const RowHandle VirtualDomainRow = Storage->AddRow(Storage->FindTable(UVerseExtraItemsFactory::VirtualModuleTableName));
+			ON_SCOPE_EXIT
+			{
+				Storage->RemoveRow(VirtualDomainRow);
+			};
+			FVerseExtraItemColumn* ItemColumn = Storage->GetColumn<FVerseExtraItemColumn>(VirtualDomainRow);
+			if (!TestNotNull(TEXT("The virtual domain"), ItemColumn))
+			{
+				return;
+			}
+			ItemColumn->VersePath = Domain + TEXT("v");
+
+			// A plugin with no Verse code has no package, so the domain of its assets is read-only by the plugin, also with no package at all
+			const TArray<FVersePackagePath> Packages;
+			TSet<RowHandle> TaggedRows;
+			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, Packages, { FVersePackagePath{ Domain + TEXT("v/Props"), true } }, { VirtualDomainRow }, TaggedRows);
+			TestTrue(TEXT("The virtual domain of a read-only plugin is tagged"), Storage->HasColumns<FReadOnlyNavigableRowTag>(VirtualDomainRow));
+
+			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, Packages, { FVersePackagePath{ Domain + TEXT("v/Props"), false } }, { VirtualDomainRow }, TaggedRows);
+			TestFalse(TEXT("The virtual domain of an editable plugin is not"), Storage->HasColumns<FReadOnlyNavigableRowTag>(VirtualDomainRow));
+		});
+
+		It("Keeps a domain of read-only packages read-only beside an editable plugin with no package", [this]()
+		{
+			using VerseContentBrowser::FVersePackagePath;
+			// A plugin of Epic with no Verse code and no API scope, such as one at /Fortnite.com/Season44_BRLobby, is editable
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			TSet<RowHandle> TaggedRows;
+			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, { FVersePackagePath{ Domain, true } }, { FVersePackagePath{ Domain + TEXT("/Lobby"), false } }, {}, TaggedRows);
+			TestTrue(TEXT("The domain of the read-only packages is tagged"), Storage->HasColumns<FReadOnlyNavigableRowTag>(DomainRow));
 		});
 	});
 
@@ -884,6 +1011,733 @@ void FVerseContentSourceSpec::Define()
 				ContentSource->ConvertContentBrowserSearch(TEXT("Path:") + FString(PluginFolderPath.ToView()) + TEXT("...")), TEXT("path:") + Plugin->GetVersePath());
 			TestEqualSensitive(TEXT("A subfolder of a plugin is the Verse path of the plugin with the subfolder"),
 				ContentSource->ConvertContentBrowserSearch(TEXT("Path:") + FString(PropsFolderPath.ToView()) + TEXT("...")), TEXT("path:") + Plugin->GetVersePath() + TEXT("/Props"));
+		});
+	});
+
+	// Each test stages a test mount point with the Verse path <test domain>/Mount, its module, and asset rows in its folders
+	Describe("ExtraItems", [this]()
+	{
+		BeforeEach([this]()
+		{
+			ExtraMountName = FString::Printf(TEXT("VcbMount%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+			ExtraMountVersePath = Domain + TEXT("/Mount");
+			VerseContentBrowser::FVerseExtraItems::SetVerseMountsForTesting({ { ExtraMountName, ExtraMountVersePath } }, [this]() { return StagedAssetPaths; });
+			// The content source of a test gets shared items of its own, so an open Verse Browser keeps its items while the test runs. The
+			// content source of the outer BeforeEach has the shared items of the views, so the test makes its content source again
+			EditorSharedExtraItems = VerseContentBrowser::FVerseExtraItems::GetShared(*Storage);
+			TestSharedExtraItems = MakeShared<VerseContentBrowser::FVerseExtraItems>(*Storage);
+			VerseContentBrowser::FVerseExtraItems::SetSharedForTesting(TestSharedExtraItems.ToSharedRef());
+			ContentSource = MakeUnique<FVerseContentSource>();
+			ContentSource->OnContentSourceEnabled();
+			InitParams = {};
+			ContentSource->GetAssetViewInitParams(InitParams);
+			ExtraItems = MakeUnique<VerseContentBrowser::FVerseExtraItems>(*Storage);
+			// The extra items wait for the first domain row of the registry, so a test of a domain with no row does not depend on the
+			// domains of the editor
+			FindOrAddLocationRow(Domain);
+		});
+
+		AfterEach([this]()
+		{
+			Storage->OnUpdateCompleted().Remove(UpdateCompletedHandle);
+			UpdateCompletedHandle.Reset();
+			// Before the staged rows go, so the observers do not see them
+			ExtraItems.Reset();
+			VerseContentBrowser::FVerseExtraItems::SetVerseMountsForTesting({}, nullptr);
+			TestSharedExtraItems->Reset();
+			TestSharedExtraItems.Reset();
+			VerseContentBrowser::FVerseExtraItems::SetSharedForTesting(EditorSharedExtraItems.ToSharedRef());
+			EditorSharedExtraItems.Reset();
+		});
+
+		It("Lists an asset in the virtual module of its path", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+
+			const TArray<RowHandle> ModuleItems = FindExtraItems(ModuleRow);
+			const RowHandle VirtualSubModule = FindExtraItemByName(ModuleItems, TEXT("Sub"));
+			if (!TestTrue(TEXT("The virtual module"), Storage->IsRowAvailable(VirtualSubModule)) || !TestEqual(TEXT("The virtual module only in the module"), ModuleItems, TArray<RowHandle>({ VirtualSubModule })))
+			{
+				return;
+			}
+			const TArray<RowHandle> SubItems = FindExtraItems(VirtualSubModule);
+			const RowHandle RockItem = FindExtraItemByName(SubItems, TEXT("SM_Rock"));
+			TestTrue(TEXT("The asset in the virtual module"), Storage->IsRowAvailable(RockItem));
+			TestEqualSensitive(TEXT("The Verse path of the asset"), VerseContentBrowser::GetItemVersePath(*Storage, RockItem), ExtraMountVersePath + TEXT("/Sub/SM_Rock"));
+			InitParams.Hierarchy->NavigableConditions.Compile(Queries::FEditorStorageQueryConditionCompileContext(Storage));
+			TestTrue(TEXT("The view can open the virtual module"), Storage->MatchesColumns(VirtualSubModule, InitParams.Hierarchy->NavigableConditions));
+			TestFalse(TEXT("The view cannot open the asset"), Storage->MatchesColumns(RockItem, InitParams.Hierarchy->NavigableConditions));
+			TestFalse(TEXT("The asset passes ExcludedItems"), InitParams.ExcludedItems && InitParams.ExcludedItems(RockItem));
+		});
+
+		It("Lists no redirector or asset with a Verse definition", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Moved"), TEXT("/Script/CoreUObject.ObjectRedirector"));
+			const RowHandle LinkedAssetRow = AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Linked"));
+			Storage->CreateRelation(Storage->FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName), AddDataRow(), LinkedAssetRow);
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Shown"));
+
+			const TArray<RowHandle> Items = FindExtraItems(ModuleRow);
+			TestEqual(TEXT("The item of the plain asset only"), Items, TArray<RowHandle>({ FindExtraItemByName(Items, TEXT("SM_Shown")) }));
+		});
+
+		It("Lists no asset of a link which waits for its asset", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			const RowHandle AssetRow = AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			// A Verse build makes the links again, which wait one update of the data storage for the asset row
+			Storage->ChangeColumns(AddDataRow())
+				.AddData(FUnresolvedVerseAssetRelationColumn{ .AssetPath = Storage->GetColumn<FAssetDataColumn_Experimental>(AssetRow)->AssetData.GetSoftObjectPath() })
+				.Commit();
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Shown"));
+
+			const TArray<RowHandle> Items = FindExtraItems(ModuleRow);
+			TestEqual(TEXT("The item of the plain asset only"), Items, TArray<RowHandle>({ FindExtraItemByName(Items, TEXT("SM_Shown")) }));
+		});
+
+		It("Lists no asset with no Verse path", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(TEXT("/Engine/VerseCBTests"), TEXT("SM_Engine"));
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Shown"));
+
+			const TArray<RowHandle> Items = FindExtraItems(ModuleRow);
+			TestEqual(TEXT("The item of the asset with a Verse path only"), Items, TArray<RowHandle>({ FindExtraItemByName(Items, TEXT("SM_Shown")) }));
+			TestEqual(TEXT("No item at the root"), FindExtraItems(GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{})).Num(), 0);
+		});
+
+		It("Keeps apart the items of two Verse paths which differ only by case, as Verse does", [this]()
+		{
+			const FString OtherMountName = FString::Printf(TEXT("VcbMount%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+			const FString OtherMountVersePath = Domain + TEXT("/mount");
+			VerseContentBrowser::FVerseExtraItems::SetVerseMountsForTesting({ { ExtraMountName, ExtraMountVersePath }, { OtherMountName, OtherMountVersePath } }, [this]() { return StagedAssetPaths; });
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			AddAssetRow(TEXT("/") + OtherMountName, TEXT("SM_Tree"));
+
+			const TArray<RowHandle> ModuleItems = FindExtraItems(ModuleRow);
+			TestEqual(TEXT("Only the asset of the module in the module"), ModuleItems, TArray<RowHandle>({ FindExtraItemByName(ModuleItems, TEXT("SM_Rock")) }));
+			const TArray<RowHandle> DomainItems = FindExtraItems(FindOrAddLocationRow(Domain));
+			const RowHandle OtherModule = FindExtraItemByName(DomainItems, TEXT("mount"));
+			if (!TestTrue(TEXT("A virtual module for the Verse path in the other case"), Storage->IsRowAvailable(OtherModule)))
+			{
+				return;
+			}
+			const TArray<RowHandle> OtherItems = FindExtraItems(OtherModule);
+			TestEqual(TEXT("Only the asset of the other case in its virtual module"), OtherItems, TArray<RowHandle>({ FindExtraItemByName(OtherItems, TEXT("SM_Tree")) }));
+			TestEqual(TEXT("No item at the Verse path of the module in the other case"), ExtraItems->FindItemsByVersePath(OtherMountVersePath + TEXT("/SM_Rock")).Num(), 0);
+		});
+
+		It("Spells the domain of a path key as the virtual module of the domain", [this]()
+		{
+			// Two plugins whose Verse paths differ only by the case of a domain with no Verse definition share one virtual module
+			const FString VirtualDomain = FString::Printf(TEXT("/vcb%s.org"), *FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower());
+			const FString OtherMountName = FString::Printf(TEXT("VcbMount%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+			VerseContentBrowser::FVerseExtraItems::SetVerseMountsForTesting({ { ExtraMountName, VirtualDomain + TEXT("/A") }, { OtherMountName, VirtualDomain.ToUpper() + TEXT("/B") } },
+				[this]() { return StagedAssetPaths; });
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			AddAssetRow(TEXT("/") + OtherMountName, TEXT("SM_Tree"));
+			const TArray<RowHandle> DomainItems = FindExtraItems(GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			const FVerseExtraItemColumn* DomainItem = DomainItems.Num() == 1 ? Storage->GetColumn<FVerseExtraItemColumn>(DomainItems[0]) : nullptr;
+			if (!TestNotNull(TEXT("One virtual module for the domain in both cases"), DomainItem))
+			{
+				return;
+			}
+			// The upper case comes first in case-sensitive order, whichever asset the build reaches first
+			TestEqualSensitive(TEXT("The virtual module takes the first spelling of the plugins"), DomainItem->Name, FPaths::GetCleanFilename(VirtualDomain.ToUpper()));
+
+			for (const FString& ModulePath : { VirtualDomain + TEXT("/A"), VirtualDomain.ToUpper() + TEXT("/B") })
+			{
+				UE::Core::FVersePath VersePath;
+				UE::Core::FVersePath::TryMake(VersePath, ModulePath);
+				TestEqualSensitive(*FString::Printf(TEXT("The key of %s spells the domain as its virtual module"), *ModulePath),
+					FVerseContentSource::MakePathKey(*Storage, ExtraItems.Get(), VersePath, FStringView(), /*bIsFolder=*/ true),
+					UE::Editor::ContentBrowser::MakeItemPathKey({ DomainItem->Name, FPaths::GetCleanFilename(ModulePath) }, FStringView()));
+			}
+		});
+
+		It("Spells the domain of a path key as the shown virtual module after a plugin with another spelling mounts", [this]()
+		{
+			const FString VirtualDomain = FString::Printf(TEXT("/vcb%s.org"), *FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower());
+			const FString OtherMountName = FString::Printf(TEXT("VcbMount%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+			VerseContentBrowser::FVerseExtraItems::SetVerseMountsForTesting({ { ExtraMountName, VirtualDomain + TEXT("/A") } }, [this]() { return StagedAssetPaths; });
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const RowHandle RootRow = GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{});
+			const TArray<RowHandle> DomainItems = FindExtraItems(RootRow);
+			if (!TestEqual(TEXT("One virtual module for the domain"), DomainItems.Num(), 1))
+			{
+				return;
+			}
+
+			// The upper case comes first in case-sensitive order, so the new plugin would name a new virtual module of the domain
+			ExtraItems->SetMountForTesting(OtherMountName, VirtualDomain.ToUpper() + TEXT("/B"));
+			AddAssetRow(TEXT("/") + OtherMountName, TEXT("SM_Tree"));
+			TestEqual(TEXT("The same virtual module for the domain"), FindExtraItems(RootRow), DomainItems);
+			const FVerseExtraItemColumn* DomainItem = Storage->GetColumn<FVerseExtraItemColumn>(DomainItems[0]);
+			if (!TestNotNull(TEXT("The virtual module of the domain"), DomainItem))
+			{
+				return;
+			}
+			TestEqualSensitive(TEXT("The virtual module keeps its name"), DomainItem->Name, FPaths::GetCleanFilename(VirtualDomain));
+			UE::Core::FVersePath VersePath;
+			UE::Core::FVersePath::TryMake(VersePath, VirtualDomain.ToUpper() + TEXT("/B"));
+			TestEqualSensitive(TEXT("The key of the new plugin spells the domain as the shown virtual module"),
+				FVerseContentSource::MakePathKey(*Storage, ExtraItems.Get(), VersePath, FStringView(), /*bIsFolder=*/ true),
+				UE::Editor::ContentBrowser::MakeItemPathKey({ DomainItem->Name, TEXT("B") }, FStringView()));
+		});
+
+		// A test mount point is no plugin, so the tests below set its Verse path as the handlers of the plugin events do
+		It("Names the virtual module of a domain when a plugin below it mounts", [this]()
+		{
+			const FString VirtualDomain = FString::Printf(TEXT("/vcb%s.org"), *FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower());
+			VerseContentBrowser::FVerseExtraItems::SetVerseMountsForTesting({ { ExtraMountName, VirtualDomain + TEXT("/A/Sub") } }, [this]() { return StagedAssetPaths; });
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const TArray<RowHandle> DomainItems = FindExtraItems(GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			if (!TestEqual(TEXT("One virtual module for the domain"), DomainItems.Num(), 1))
+			{
+				return;
+			}
+			TArray<RowHandle> ChangedRows;
+			const FDelegateHandle ChangedHandle = ExtraItems->OnItemsChanged().AddLambda([&ChangedRows](TConstArrayView<RowHandle> Rows)
+			{
+				ChangedRows.Append(Rows);
+			});
+
+			// The plugins tell if the domain is read-only, and the new plugin adds no item to the domain
+			ExtraItems->SetMountForTesting(FString::Printf(TEXT("VcbMount%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits)), VirtualDomain + TEXT("/A/Other"));
+			ExtraItems->OnItemsChanged().Remove(ChangedHandle);
+			TestTrue(TEXT("The change names the virtual module of the domain"), ChangedRows.Contains(DomainItems[0]));
+		});
+
+		It("Moves the items of a plugin whose Verse path changes", [this]()
+		{
+			const RowHandle DomainRow = FindOrAddLocationRow(Domain);
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			if (!TestEqual(TEXT("The item of the asset at the first Verse path"), FindExtraItems(ModuleRow).Num(), 1))
+			{
+				return;
+			}
+
+			ExtraItems->SetMountForTesting(ExtraMountName, Domain + TEXT("/Moved"));
+			ExtraItems->ApplyChanges();
+			// The new Verse path lists the assets of the mount point again, so FindItems reads the items, with no time slice for that list
+			TestEqual(TEXT("No item at the first Verse path"), ExtraItems->FindItems(ModuleRow).Num(), 0);
+			const RowHandle MovedModule = FindExtraItemByName(ExtraItems->FindItems(DomainRow), TEXT("Moved"));
+			TestTrue(TEXT("The item of the asset at the new Verse path"), Storage->IsRowAvailable(FindExtraItemByName(ExtraItems->FindItems(MovedModule), TEXT("SM_Rock"))));
+		});
+
+		It("Removes the items of a plugin which unmounts", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const RowHandle VirtualSubModule = FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("Sub"));
+			if (!TestTrue(TEXT("The virtual module before the unmount"), Storage->IsRowAvailable(VirtualSubModule)))
+			{
+				return;
+			}
+
+			ExtraItems->SetMountForTesting(ExtraMountName, FString());
+			ExtraItems->ApplyChanges();
+			TestEqual(TEXT("No extra item after the unmount"), FindExtraItems(ModuleRow).Num(), 0);
+			TestFalse(TEXT("The empty virtual module is removed"), Storage->IsRowAvailable(VirtualSubModule));
+		});
+
+		It("Gives the extra items the names and the types of the Content Browser", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			const RowHandle AssetRow = AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const RowHandle VirtualSubModule = FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("Sub"));
+			const RowHandle RockItem = FindExtraItemByName(FindExtraItems(VirtualSubModule), TEXT("SM_Rock"));
+
+			TestEqualSensitive(TEXT("The name of the virtual module"), ReadSearchableText(FVerseNameCellWidgetConstructor(), VirtualSubModule), FString(TEXT("Sub")));
+			TestEqualSensitive(TEXT("The name of the asset"), ReadSearchableText(FVerseNameCellWidgetConstructor(), RockItem), FString(TEXT("SM_Rock")));
+			// The texts of the current culture
+			TestEqualSensitive(TEXT("The type of the virtual module"), ReadSearchableText(FVerseTypeCellWidgetConstructor(), VirtualSubModule),
+				NSLOCTEXT("VerseAssetUtils", "VirtualModuleType", "Folder").ToString());
+			const UAssetDefinitionRegistry* Registry = UAssetDefinitionRegistry::Get();
+			const UAssetDefinition* AssetDefinition = Registry ? Registry->GetAssetDefinitionForAsset(Storage->GetColumn<FAssetDataColumn_Experimental>(AssetRow)->AssetData) : nullptr;
+			if (TestNotNull(TEXT("The asset definition of a static mesh"), AssetDefinition))
+			{
+				TestEqualSensitive(TEXT("The type of the asset"), ReadSearchableText(FVerseTypeCellWidgetConstructor(), RockItem), AssetDefinition->GetAssetDisplayName().ToString());
+			}
+		});
+
+		It("Adds the item of a new asset, named with its location in OnItemsChanged", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			TestEqual(TEXT("No extra item before the asset"), FindExtraItems(ModuleRow).Num(), 0);
+			TArray<RowHandle> ChangedRows;
+			const FDelegateHandle ChangedHandle = ExtraItems->OnItemsChanged().AddLambda([&ChangedRows](TConstArrayView<RowHandle> Rows)
+			{
+				ChangedRows.Append(Rows);
+			});
+
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const RowHandle RockItem = FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("SM_Rock"));
+			ExtraItems->OnItemsChanged().Remove(ChangedHandle);
+			TestTrue(TEXT("The item of the new asset"), Storage->IsRowAvailable(RockItem));
+			TestTrue(TEXT("The change names the item"), ChangedRows.Contains(RockItem));
+			TestTrue(TEXT("The change names the location of the item"), ChangedRows.Contains(ModuleRow));
+		});
+
+		It("Removes the item of a removed asset", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			const RowHandle AssetRow = AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const RowHandle VirtualSubModule = FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("Sub"));
+			if (!TestTrue(TEXT("The item of the asset in its virtual module before the removal"),
+				Storage->IsRowAvailable(FindExtraItemByName(FindExtraItems(VirtualSubModule), TEXT("SM_Rock")))))
+			{
+				return;
+			}
+
+			Storage->RemoveRow(AssetRow);
+			ExtraItems->ApplyChanges();
+			TestEqual(TEXT("No extra item after the removal"), FindExtraItems(ModuleRow).Num(), 0);
+			TestFalse(TEXT("The empty virtual module is removed"), Storage->IsRowAvailable(VirtualSubModule));
+		});
+
+		It("Moves the item of a renamed asset", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			const RowHandle AssetRow = AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const RowHandle VirtualSubModule = FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("Sub"));
+
+			// A rename in place, as the asset registry gives the same row the new asset data
+			const FString PackagePath = GetExtraPackagePath(TEXT(""));
+			Storage->GetColumn<FAssetDataColumn_Experimental>(AssetRow)->AssetData =
+				FAssetData(FName(PackagePath / TEXT("SM_Stone")), FName(PackagePath), FName(TEXT("SM_Stone")), FTopLevelAssetPath(TEXT("/Script/Engine.StaticMesh")));
+			Storage->ChangeColumns(AssetRow).AddZeroed<FUpdatedPathTag>().Commit();
+			ExtraItems->ApplyChanges();
+			const TArray<RowHandle> ModuleItems = FindExtraItems(ModuleRow);
+			TestEqual(TEXT("The renamed asset in the module"), ModuleItems, TArray<RowHandle>({ FindExtraItemByName(ModuleItems, TEXT("SM_Stone")) }));
+			TestFalse(TEXT("The empty virtual module is removed"), Storage->IsRowAvailable(VirtualSubModule));
+		});
+
+		It("Shows the new case of a rename which changes only the case", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			const RowHandle AssetRow = AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_rock"));
+			TestTrue(TEXT("The item of the first name"), Storage->IsRowAvailable(FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("SM_rock"))));
+
+			const FString PackagePath = GetExtraPackagePath(TEXT(""));
+			Storage->GetColumn<FAssetDataColumn_Experimental>(AssetRow)->AssetData =
+				FAssetData(FName(PackagePath / TEXT("SM_Rock")), FName(PackagePath), FName(TEXT("SM_Rock")), FTopLevelAssetPath(TEXT("/Script/Engine.StaticMesh")));
+			Storage->ChangeColumns(AssetRow).AddZeroed<FUpdatedPathTag>().Commit();
+			ExtraItems->ApplyChanges();
+			const TArray<RowHandle> ModuleItems = FindExtraItems(ModuleRow);
+			const RowHandle RockItem = FindExtraItemByName(ModuleItems, TEXT("SM_Rock"));
+			TestEqual(TEXT("The item of the new name only"), ModuleItems, TArray<RowHandle>({ RockItem }));
+			TestEqualSensitive(TEXT("The name in the new case"), ReadSearchableText(FVerseNameCellWidgetConstructor(), RockItem), FString(TEXT("SM_Rock")));
+		});
+
+		It("Removes the item of an asset which gets a Verse definition", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			const RowHandle AssetRow = AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			TestEqual(TEXT("The item before the link"), FindExtraItems(ModuleRow).Num(), 1);
+
+			// The link resolves as in the processor of the links: the relation, then the removal of the request
+			const RowHandle LinkRow = AddDataRow();
+			Storage->ChangeColumns(LinkRow).AddData(FUnresolvedVerseAssetRelationColumn{ .AssetPath = Storage->GetColumn<FAssetDataColumn_Experimental>(AssetRow)->AssetData.GetSoftObjectPath() }).Commit();
+			Storage->CreateRelation(Storage->FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName), LinkRow, AssetRow);
+			Storage->ChangeColumns(LinkRow).Remove<FUnresolvedVerseAssetRelationColumn>().Commit();
+			ExtraItems->ApplyChanges();
+			TestEqual(TEXT("No item after the link"), FindExtraItems(ModuleRow).Num(), 0);
+		});
+
+		It("Adds the item of an asset whose link request goes with no link", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			const RowHandle AssetRow = AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const FSoftObjectPath AssetPath = Storage->GetColumn<FAssetDataColumn_Experimental>(AssetRow)->AssetData.GetSoftObjectPath();
+			const RowHandle LinkRow = AddDataRow();
+			Storage->ChangeColumns(LinkRow).AddData(FUnresolvedVerseAssetRelationColumn{ .AssetPath = AssetPath }).Commit();
+			TestEqual(TEXT("No item while the request waits"), FindExtraItems(ModuleRow).Num(), 0);
+
+			// A field which loses its asset path removes its request, and no link comes
+			Storage->ChangeColumns(LinkRow).Remove<FUnresolvedVerseAssetRelationColumn>().Commit();
+			ExtraItems->ApplyChanges();
+			TestTrue(TEXT("The item of the asset"), Storage->IsRowAvailable(FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("SM_Rock"))));
+		});
+
+		It("Adds the item of an asset whose last link goes on a refresh", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			const RowHandle AssetRow = AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const RowHandle LinkRow = AddDataRow();
+			Storage->ChangeColumns(LinkRow).AddZeroed<FVerseAssetTag>().Commit();
+			Storage->CreateRelation(Storage->FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName), LinkRow, AssetRow);
+			TestEqual(TEXT("No item while a Verse definition links to the asset"), FindExtraItems(ModuleRow).Num(), 0);
+
+			// A Verse build removes the value row of a field which became a class
+			Storage->RemoveRow(LinkRow);
+			ExtraItems->Refresh();
+			TestTrue(TEXT("The item of the asset"), Storage->IsRowAvailable(FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("SM_Rock"))));
+		});
+
+		It("Adds the item of an asset on a refresh when its only link is the old value of a field which became a class", [this]()
+		{
+			const RelationTypeHandle FieldValueOfRelation = UE::EntityEditor::VerseFields::FindFieldValueOfRelationType(*Storage);
+			if (!TestTrue(TEXT("The relation of a field value is registered"), Storage->IsValidRelationType(FieldValueOfRelation)))
+			{
+				return;
+			}
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			const RowHandle AssetRow = AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const RowHandle FieldRow = AddRowAtPath(EVersePathKind::Field, ExtraMountVersePath + TEXT("/rock_field"), ModuleRow);
+			const RowHandle ClassRow = AddRowAtPath(EVersePathKind::Class, ExtraMountVersePath + TEXT("/rock_class"), ModuleRow);
+			const RowHandle ValueRow = AddDataRow();
+			Storage->ChangeColumns(ValueRow).AddZeroed<FVerseAssetTag>().Commit();
+			Storage->CreateRelation(FieldValueOfRelation, ValueRow, FieldRow);
+			Storage->CreateRelation(Storage->FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName), ValueRow, AssetRow);
+			TestEqual(TEXT("No item while the value of a field links to the asset"), FindExtraItems(ModuleRow).Num(), 0);
+
+			// As a recompile which changes the field into a class: the old value row keeps its link and points at a row which is not a field
+			Storage->DestroyRelation(FieldValueOfRelation, ValueRow, FieldRow);
+			Storage->CreateRelation(FieldValueOfRelation, ValueRow, ClassRow);
+			ExtraItems->Refresh();
+			TestTrue(TEXT("The item of the asset"), Storage->IsRowAvailable(FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("SM_Rock"))));
+		});
+
+		It("Keeps the items of a virtual module under the module of a build", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const RowHandle VirtualSubModule = FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("Sub"));
+			const RowHandle RockItem = FindExtraItemByName(FindExtraItems(VirtualSubModule), TEXT("SM_Rock"));
+
+			// A build makes the module, and updates the registry
+			const RowHandle SubModuleRow = AddRowAtPath(EVersePathKind::Module, ExtraMountVersePath + TEXT("/Sub"), ModuleRow);
+			ExtraItems->Refresh();
+			TestFalse(TEXT("The virtual module is removed"), Storage->IsRowAvailable(VirtualSubModule));
+			TestEqual(TEXT("No virtual module beside the new module"), FindExtraItems(ModuleRow).Num(), 0);
+			// The item keeps its row, so a view keeps its selection
+			TestEqual(TEXT("The item of the asset in the new module"), FindExtraItems(SubModuleRow), TArray<RowHandle>({ RockItem }));
+		});
+
+		It("Makes a virtual module for a module which a build removes", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			const FString SubModulePath = ExtraMountVersePath + TEXT("/Sub");
+			const RowHandle SubModuleRow = AddRowAtPath(EVersePathKind::Module, SubModulePath, ModuleRow);
+			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const RowHandle RockItem = FindExtraItemByName(FindExtraItems(SubModuleRow), TEXT("SM_Rock"));
+			TestTrue(TEXT("The item in the module"), Storage->IsRowAvailable(RockItem));
+
+			// A build removes the module, and updates the registry
+			RemoveVersePathRowMappingForTesting(*Storage, SubModulePath);
+			Storage->RemoveRow(SubModuleRow);
+			ExtraItems->Refresh();
+			const RowHandle VirtualSubModule = FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("Sub"));
+			TestTrue(TEXT("The virtual module in place of the module"), Storage->IsRowAvailable(VirtualSubModule));
+			TestEqual(TEXT("The item of the asset in the virtual module"), FindExtraItems(VirtualSubModule), TArray<RowHandle>({ RockItem }));
+		});
+
+		It("Answers the view with the items shared by all the content sources", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const TArray<RowHandle> Items = FindViewExtraItems(ModuleRow);
+			TestTrue(TEXT("The item of the asset"), Storage->IsRowAvailable(FindExtraItemByName(Items, TEXT("SM_Rock"))));
+
+			FVerseContentSource OtherContentSource;
+			UE::Editor::ContentBrowser::FTableViewerInitParams OtherInitParams;
+			OtherContentSource.GetAssetViewInitParams(OtherInitParams);
+			TestEqual(TEXT("The same rows for another content source"), OtherInitParams.Hierarchy->FindExtraItems(ModuleRow), Items);
+		});
+
+		LatentIt("Keeps the extra items while the content source turns off and on again", [this](const FDoneDelegate& Done)
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const TArray<RowHandle> Items = FindViewExtraItems(ModuleRow);
+			if (!TestEqual(TEXT("The virtual module"), Items.Num(), 1))
+			{
+				Done.Execute();
+				return;
+			}
+
+			// SContentSource turns off the content source, then destroys its view, which saves its current location by its path
+			ContentSource->OnContentSourceDisabled();
+			TestTrue(TEXT("The virtual module while the view saves its state"), Algo::AllOf(Items, [this](RowHandle Item) { return Storage->IsRowAvailable(Item); }));
+			ContentSource->OnContentSourceEnabled();
+			// The content source runs its ticker on the next frame. The editor updates the data storage on each frame
+			const TSharedRef<int32> NumUpdates = MakeShared<int32>(0);
+			UpdateCompletedHandle = Storage->OnUpdateCompleted().AddLambda([this, ModuleRow, Items, Done, NumUpdates]()
+			{
+				++(*NumUpdates);
+				constexpr int32 NumWaitedUpdates = 2;
+				if (*NumUpdates < NumWaitedUpdates)
+				{
+					return;
+				}
+				TestEqual(TEXT("The same rows after the content source turns on again"), FindViewExtraItems(ModuleRow), Items);
+				Done.Execute();
+				// The removal destroys this lambda and its captures, so it comes last
+				FTypedElementOnDataStorageUpdate& UpdateCompleted = Storage->OnUpdateCompleted();
+				const FDelegateHandle Handle = UpdateCompletedHandle;
+				UpdateCompletedHandle.Reset();
+				UpdateCompleted.Remove(Handle);
+			});
+		});
+
+		LatentIt("Forwards the changes of the extra items to OnItemsChanged", [this](const FDoneDelegate& Done)
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			FindViewExtraItems(ModuleRow);
+			const TSharedRef<TArray<RowHandle>> ChangedRows = MakeShared<TArray<RowHandle>>();
+			// An empty change tells that any row can have changed, which names each row. Only an empty change after the item exists names it
+			const TSharedRef<bool> bAreAllRowsChanged = MakeShared<bool>(false);
+			const FDelegateHandle ChangedHandle = ContentSource->OnItemsChanged().AddLambda([this, ModuleRow, ChangedRows, bAreAllRowsChanged](TConstArrayView<RowHandle> Rows)
+			{
+				ChangedRows->Append(Rows);
+				*bAreAllRowsChanged = *bAreAllRowsChanged
+					|| (Rows.IsEmpty() && Storage->IsRowAvailable(FindExtraItemByName(InitParams.Hierarchy->FindExtraItems(ModuleRow), TEXT("SM_Rock"))));
+			});
+
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			// The ticker of the extra items, then the ticker of the content source, run on the next frames. The editor updates the data
+			// storage on each frame. The extra items make the item in a time slice, and the scheduler gives a time slice no frame limit, so
+			// the test waits until the timeout of the latent test
+			UpdateCompletedHandle = Storage->OnUpdateCompleted().AddLambda([this, ModuleRow, Done, ChangedRows, bAreAllRowsChanged, ChangedHandle]()
+			{
+				const RowHandle RockItem = FindExtraItemByName(InitParams.Hierarchy->FindExtraItems(ModuleRow), TEXT("SM_Rock"));
+				const bool bIsItemNamed = *bAreAllRowsChanged || ChangedRows->Contains(RockItem);
+				const bool bIsLocationNamed = *bAreAllRowsChanged || ChangedRows->Contains(ModuleRow);
+				if (!(Storage->IsRowAvailable(RockItem) && bIsItemNamed && bIsLocationNamed))
+				{
+					return;
+				}
+				ContentSource->OnItemsChanged().Remove(ChangedHandle);
+				Done.Execute();
+				// The removal destroys this lambda and its captures, so it comes last
+				FTypedElementOnDataStorageUpdate& UpdateCompleted = Storage->OnUpdateCompleted();
+				const FDelegateHandle Handle = UpdateCompletedHandle;
+				UpdateCompletedHandle.Reset();
+				UpdateCompleted.Remove(Handle);
+			});
+		});
+
+		It("Drags the asset of an extra item", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			const RowHandle AssetRow = AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const RowHandle RockItem = FindExtraItemByName(FindViewExtraItems(ModuleRow), TEXT("SM_Rock"));
+
+			FAssetData DragAssetData;
+			TestTrue(TEXT("The content source answers the drag"), ContentSource->GetDragAssetData(RockItem, DragAssetData));
+			TestTrue(TEXT("The asset of the item"), DragAssetData == Storage->GetColumn<FAssetDataColumn_Experimental>(AssetRow)->AssetData);
+		});
+
+		It("Selects the extra items in the query of the content source", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const RowHandle VirtualSubModule = FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("Sub"));
+			const RowHandle RockItem = FindExtraItemByName(FindExtraItems(VirtualSubModule), TEXT("SM_Rock"));
+			if (!TestTrue(TEXT("The extra items"), Storage->IsRowAvailable(VirtualSubModule) && Storage->IsRowAvailable(RockItem)))
+			{
+				return;
+			}
+			// The search, the badges and the collections of the view list the rows of the query
+			Queries::FConditions QueryConditions = InitParams.QueryDescription.Conditions.GetValue();
+			QueryConditions.Compile(Queries::FEditorStorageQueryConditionCompileContext(Storage));
+			TestTrue(TEXT("The query selects the virtual module"), Storage->MatchesColumns(VirtualSubModule, QueryConditions));
+			TestTrue(TEXT("The query selects the asset"), Storage->MatchesColumns(RockItem, QueryConditions));
+		});
+
+		It("Matches the virtual modules with the module badge", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const RowHandle VirtualSubModule = FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("Sub"));
+			const RowHandle RockItem = FindExtraItemByName(FindExtraItems(VirtualSubModule), TEXT("SM_Rock"));
+			if (!TestTrue(TEXT("The extra items"), Storage->IsRowAvailable(VirtualSubModule) && Storage->IsRowAvailable(RockItem)))
+			{
+				return;
+			}
+			TestTrue(TEXT("The virtual module is a module"), MatchesFilter(ContentSource->MakeSearchFilter(TEXT("kind"), TEXT("module")), VirtualSubModule));
+			TestTrue(TEXT("The asset is no module"), RejectsRow(ContentSource->MakeSearchFilter(TEXT("kind"), TEXT("module")), RockItem));
+		});
+
+		It("Matches an extra asset with the type badge of the type which its tile shows", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const RowHandle RockItem = FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("SM_Rock"));
+			const FVerseExtraAssetColumn* AssetColumn = Storage->GetColumn<FVerseExtraAssetColumn>(RockItem);
+			if (!TestNotNull(TEXT("The asset item"), AssetColumn))
+			{
+				return;
+			}
+			const FString TypeText = AssetColumn->TypeText.ToString();
+			TestTrue(TEXT("The type of the tile matches"), MatchesFilter(ContentSource->MakeSearchFilter(TEXT("type"), TypeText.ToUpper()), RockItem));
+			TestTrue(TEXT("Another type does not match"), RejectsRow(ContentSource->MakeSearchFilter(TEXT("type"), TEXT("material")), RockItem));
+		});
+
+		It("Matches an extra asset with the type badge of the path of its class", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const RowHandle RockItem = FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("SM_Rock"));
+			if (!TestTrue(TEXT("The asset item"), Storage->IsRowAvailable(RockItem)))
+			{
+				return;
+			}
+			// An old search Class=/Script/Engine.StaticMesh converts to this badge when no Verse type has assets of the class
+			TestTrue(TEXT("The path of the class matches"), MatchesFilter(ContentSource->MakeSearchFilter(TEXT("type"), TEXT("/Script/Engine.StaticMesh")), RockItem));
+			TestTrue(TEXT("The path of another class does not match"), RejectsRow(ContentSource->MakeSearchFilter(TEXT("type"), TEXT("/Script/Engine.Texture2D")), RockItem));
+		});
+
+		It("Matches an extra asset with the type badge which an old search of its class converts to", [this]()
+		{
+			const RowHandle TypeModuleRow = AddRow(EVersePathKind::Module, TEXT("/Mod"), FindOrAddLocationRow(Domain));
+			AddRow(EVersePathKind::Class, TEXT("/Mod/verse_cb_test_texture"), TypeModuleRow);
+			// A class which no other asset has, so the Verse type of its assets is the staged one
+			const FTopLevelAssetPath TestClassPath(TEXT("/Script/VerseContentBrowserTests"), TEXT("VerseCBTestOneTypeAsset"));
+			StageFieldValue(AddRow(EVersePathKind::Field, TEXT("/Mod/Texture"), TypeModuleRow), AddTypeInfoRow(TEXT("/Mod/verse_cb_test_texture")),
+				FAssetData(FName(TEXT("/Engine/VerseCBTests/Texture")), FName(TEXT("/Engine/VerseCBTests")), FName(TEXT("Texture")), TestClassPath));
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("T_Rock"), *TestClassPath.ToString());
+			const RowHandle RockItem = FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("T_Rock"));
+			if (!TestTrue(TEXT("The asset item"), Storage->IsRowAvailable(RockItem))
+				|| !TestEqualSensitive(TEXT("An old search of the class converts to the Verse type"), ContentSource->ConvertContentBrowserSearch(TEXT("Class=VerseCBTestOneTypeAsset")),
+					FString(TEXT("type:verse_cb_test_texture"))))
+			{
+				return;
+			}
+			TestTrue(TEXT("The Verse type of the class matches"), MatchesFilter(ContentSource->MakeSearchFilter(TEXT("type"), TEXT("verse_cb_test_texture")), RockItem));
+		});
+
+		It("Matches an extra asset with the path badge of its Verse path", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const RowHandle VirtualSubModule = FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("Sub"));
+			const RowHandle RockItem = FindExtraItemByName(FindExtraItems(VirtualSubModule), TEXT("SM_Rock"));
+			if (!TestTrue(TEXT("The asset item"), Storage->IsRowAvailable(RockItem)))
+			{
+				return;
+			}
+			TestTrue(TEXT("The path of its virtual module matches"), MatchesFilter(ContentSource->MakeSearchFilter(TEXT("path"), ExtraMountVersePath + TEXT("/Sub")), RockItem));
+			TestTrue(TEXT("Another path does not match"), RejectsRow(ContentSource->MakeSearchFilter(TEXT("path"), ExtraMountVersePath + TEXT("/Other")), RockItem));
+		});
+
+		LatentIt("Adds the item of an asset whose last link goes once the Verse rows stop changing", [this](const FDoneDelegate& Done)
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			const RowHandle AssetRow = AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const RowHandle LinkRow = AddDataRow();
+			Storage->ChangeColumns(LinkRow).AddZeroed<FVerseAssetTag>().Commit();
+			Storage->CreateRelation(Storage->FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName), LinkRow, AssetRow);
+			TestEqual(TEXT("No item while a Verse definition links to the asset"), FindExtraItems(ModuleRow).Num(), 0);
+
+			// A Verse build removes the value row of a field which became a class. The editor updates the data storage on each frame, and
+			// another system of the editor can change the Verse rows for any number of frames, so the test waits until the timeout of the
+			// latent test
+			Storage->RemoveRow(LinkRow);
+			UpdateCompletedHandle = Storage->OnUpdateCompleted().AddLambda([this, ModuleRow, Done]()
+			{
+				if (Storage->IsRowAvailable(FindExtraItemByName(FindExtraItems(ModuleRow), TEXT("SM_Rock"))))
+				{
+					Done.Execute();
+					// The removal destroys this lambda and its captures, so it comes last
+					FTypedElementOnDataStorageUpdate& UpdateCompleted = Storage->OnUpdateCompleted();
+					const FDelegateHandle Handle = UpdateCompletedHandle;
+					UpdateCompletedHandle.Reset();
+					UpdateCompleted.Remove(Handle);
+				}
+			});
+		});
+
+		LatentIt("Makes the items of the listed assets in a time slice of the data storage, and names them in OnItemsChanged", [this](const FDoneDelegate& Done)
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const TSharedRef<TArray<RowHandle>> ChangedRows = MakeShared<TArray<RowHandle>>();
+			const FDelegateHandle ChangedHandle = ExtraItems->OnItemsChanged().AddLambda([ChangedRows](TConstArrayView<RowHandle> Rows)
+			{
+				ChangedRows->Append(Rows);
+			});
+			ExtraItems->Build();
+			TestEqual(TEXT("No item before a time slice"), ExtraItems->FindItems(ModuleRow).Num(), 0);
+
+			// The editor updates the data storage on each frame, and the data storage runs its time slices in its update. The scheduler
+			// gives a time slice no frame limit, so the test waits until the timeout of the latent test
+			UpdateCompletedHandle = Storage->OnUpdateCompleted().AddLambda([this, ModuleRow, Done, ChangedRows, ChangedHandle]()
+			{
+				const RowHandle RockItem = FindExtraItemByName(ExtraItems->FindItems(ModuleRow), TEXT("SM_Rock"));
+				if (Storage->IsRowAvailable(RockItem))
+				{
+					TestTrue(TEXT("The change names the item"), ChangedRows->Contains(RockItem));
+					TestTrue(TEXT("The change names the location of the item"), ChangedRows->Contains(ModuleRow));
+					ExtraItems->OnItemsChanged().Remove(ChangedHandle);
+					Done.Execute();
+					// The removal destroys this lambda and its captures, so it comes last
+					FTypedElementOnDataStorageUpdate& UpdateCompleted = Storage->OnUpdateCompleted();
+					const FDelegateHandle Handle = UpdateCompletedHandle;
+					UpdateCompletedHandle.Reset();
+					UpdateCompleted.Remove(Handle);
+				}
+			});
+		});
+
+		It("Tells that it makes items until the listed assets have their items", [this]()
+		{
+			// The import of the old folder favorites keeps the folders of a plugin while the items are made, as their virtual modules can still come
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			ExtraItems->Build();
+			TestTrue(TEXT("Making items before the items of the listed asset exist"), ExtraItems->IsMakingItems());
+
+			ExtraItems->FinishBuildForTesting();
+			TestTrue(TEXT("The virtual module of the listed asset"), Storage->IsRowAvailable(FindExtraItemByName(ExtraItems->FindItems(ModuleRow), TEXT("Sub"))));
+			TestFalse(TEXT("No item to make after the items of the listed asset exist"), ExtraItems->IsMakingItems());
+		});
+
+		It("Finds an asset for an item only in a folder with an asset which gets an item", [this]()
+		{
+			// The import of the old folder favorites keeps only the folders which can still get a virtual module
+			FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("Plain/Sub")), TEXT("SM_Shown"));
+			AddAssetRow(GetExtraPackagePath(TEXT("Moved")), TEXT("SM_Moved"), TEXT("/Script/CoreUObject.ObjectRedirector"));
+			const RowHandle LinkedAssetRow = AddAssetRow(GetExtraPackagePath(TEXT("Linked")), TEXT("SM_Linked"));
+			Storage->CreateRelation(Storage->FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName), AddDataRow(), LinkedAssetRow);
+			const RowHandle PendingAssetRow = AddAssetRow(GetExtraPackagePath(TEXT("Pending")), TEXT("SM_Pending"));
+			Storage->ChangeColumns(AddDataRow())
+				.AddData(FUnresolvedVerseAssetRelationColumn{ .AssetPath = Storage->GetColumn<FAssetDataColumn_Experimental>(PendingAssetRow)->AssetData.GetSoftObjectPath() })
+				.Commit();
+			// A hyphen is no part of a Verse identifier, so the asset has no Verse path
+			AddAssetRow(GetExtraPackagePath(TEXT("NoVersePath")), TEXT("SM-Rock"));
+			ExtraItems->Build();
+
+			TestTrue(TEXT("The folder of a plain asset"), ExtraItems->HasAssetForItem(GetExtraPackagePath(TEXT("Plain/Sub"))));
+			TestTrue(TEXT("A folder above a plain asset"), ExtraItems->HasAssetForItem(GetExtraPackagePath(TEXT("Plain"))));
+			TestFalse(TEXT("No asset for an item in the folder of a redirector"), ExtraItems->HasAssetForItem(GetExtraPackagePath(TEXT("Moved"))));
+			TestFalse(TEXT("No asset for an item in the folder of an asset with a Verse definition"), ExtraItems->HasAssetForItem(GetExtraPackagePath(TEXT("Linked"))));
+			TestFalse(TEXT("No asset for an item in the folder of an asset of a link which waits for its asset"),
+				ExtraItems->HasAssetForItem(GetExtraPackagePath(TEXT("Pending"))));
+			TestFalse(TEXT("No asset for an item in the folder of an asset with no Verse path"), ExtraItems->HasAssetForItem(GetExtraPackagePath(TEXT("NoVersePath"))));
+		});
+
+		It("Reads back an extra asset added to a collection", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const RowHandle RockItem = FindExtraItemByName(FindViewExtraItems(ModuleRow), TEXT("SM_Rock"));
+			FVerseContentSourceTestCollections Collections;
+			const FCollectionRef Collection = Collections.CreateCollection(TEXT("Picked"));
+			if (!TestTrue(TEXT("The collection is created"), Collection.IsValid()))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("The asset is added"), ContentSource->AddRowsToCollection(Collection, { RockItem }));
+			TestEqual(TEXT("The item of the asset in the collection"), ContentSource->GetRowsInCollection(Collection), TArray<RowHandle>({ RockItem }));
 		});
 	});
 

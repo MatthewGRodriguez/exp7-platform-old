@@ -3,12 +3,16 @@
 
 #include "VerseReadOnlyDomains.h"
 
+#include "VerseAssetUtils.h"
+
 #include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "TedsVersePathRegistry.h"
 
 #if WITH_VERSE_COMPILER
+#include "Interfaces/IPluginManager.h"
 #include "ISolarisModule.h"
+#include "Misc/Paths.h"
 #include "VerseProjectTypes.h"
 #include "VerseVM/VVMPackageTypes.h"
 #endif
@@ -41,6 +45,25 @@ namespace VerseContentBrowser
 		return Packages;
 	}
 
+	TArray<FVersePackagePath> FindVersePluginPaths()
+	{
+		TArray<FVersePackagePath> Plugins;
+#if WITH_VERSE_COMPILER
+		for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent())
+		{
+			if (!Plugin->GetVersePath().IsEmpty() && Plugin->IsMounted())
+			{
+				const EVerseScope::Type Scope = Plugin->GetDescriptor().VerseScope;
+				Plugins.Add({
+					.VersePath = Plugin->GetVersePath(),
+					.bIsReadOnly = Scope == EVerseScope::PublicAPI || Scope == EVerseScope::InternalAPI,
+					.DirPath = FPaths::ConvertRelativePathToFull(Plugin->GetContentDir()) });
+			}
+		}
+#endif
+		return Plugins;
+	}
+
 	bool IsReadOnlyVerseDomain(FStringView VersePath, TConstArrayView<FVersePackagePath> Packages)
 	{
 		auto IsAtOrBelow = [](FStringView Path, FStringView Prefix)
@@ -68,19 +91,23 @@ namespace VerseContentBrowser
 	}
 
 	void UpdateReadOnlyDomains(UE::Editor::DataStorage::ICoreProvider& Storage, TConstArrayView<FVersePackagePath> Packages,
+		TConstArrayView<FVersePackagePath> Plugins, TConstArrayView<UE::Editor::DataStorage::RowHandle> ExtraDomainRows,
 		TSet<UE::Editor::DataStorage::RowHandle>& InOutTaggedRows)
 	{
 		using namespace UE::Editor::DataStorage;
 
 		const RowHandle RootRow = GetVersePathRootRow(Storage).GetValueOr(FTedsRowHandle{});
-		if (Packages.IsEmpty() || !Storage.IsRowAvailable(RootRow))
+		if ((Packages.IsEmpty() && Plugins.IsEmpty()) || !Storage.IsRowAvailable(RootRow))
 		{
 			ClearReadOnlyDomains(Storage, InOutTaggedRows);
 			return;
 		}
 
 		TSet<RowHandle> ReadOnlyRows;
-		for (const RowHandle Row : GetVersePathChildRows(Storage, RootRow).GetValueOr(TArray<RowHandle>()))
+		const TArray<RowHandle> DomainRows = GetVersePathChildRows(Storage, RootRow).GetValueOr(TArray<RowHandle>());
+		// A domain of the registry has packages, which tell its state. A plugin of Epic with no Verse code and no API scope, such as one
+		// at /Fortnite.com/Season44_BRLobby, is editable, so it would make such a domain editable
+		for (const RowHandle Row : DomainRows)
 		{
 			const FString VersePath = GetVersePathStringForRow(Storage, Row).GetValueOr(FString());
 			if (!VersePath.IsEmpty() && IsReadOnlyVerseDomain(VersePath, Packages))
@@ -88,13 +115,23 @@ namespace VerseContentBrowser
 				ReadOnlyRows.Add(Row);
 			}
 		}
+		for (const RowHandle Row : ExtraDomainRows)
+		{
+			const FString VersePath = GetItemVersePath(Storage, Row);
+			if (!VersePath.IsEmpty() && IsReadOnlyVerseDomain(VersePath, Plugins))
+			{
+				ReadOnlyRows.Add(Row);
+			}
+		}
+		// The tag of a domain which is not in DomainRows or ExtraDomainRows stays, as the virtual modules of the extra items of a test
+		// are not the ones of the open views
 		for (TSet<RowHandle>::TIterator It = InOutTaggedRows.CreateIterator(); It; ++It)
 		{
 			if (!Storage.IsRowAvailable(*It))
 			{
 				It.RemoveCurrent();
 			}
-			else if (!ReadOnlyRows.Contains(*It))
+			else if (!ReadOnlyRows.Contains(*It) && (DomainRows.Contains(*It) || ExtraDomainRows.Contains(*It)))
 			{
 				Storage.RemoveColumn<FReadOnlyNavigableRowTag>(*It);
 				It.RemoveCurrent();

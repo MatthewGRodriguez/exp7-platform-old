@@ -22,6 +22,7 @@
 #include "VerseFields/VerseFieldsAPI.h"
 #include "VersePathKinds.h"
 #include "VerseContentSource.h"
+#include "VerseExtraItems.h"
 #include "VerseSyntax.h"
 #include "VerseVM/VVMVerseClass.h"
 
@@ -114,6 +115,10 @@ FAssetData VerseContentBrowser::FindVerseAssetData(
 	const UE::Editor::DataStorage::ICoreProvider& Storage,
 	UE::Editor::DataStorage::RowHandle VersePathRow)
 {
+	if (const FVerseExtraAssetColumn* ExtraAsset = Storage.GetColumn<FVerseExtraAssetColumn>(VersePathRow))
+	{
+		return ExtraAsset->AssetData;
+	}
 	const UE::Editor::DataStorage::RowHandle AssetRow = FindVerseAssetRow(Storage, VersePathRow);
 	const FAssetDataColumn_Experimental* AssetDataColumn =
 		Storage.IsRowAvailable(AssetRow) ? Storage.GetColumn<FAssetDataColumn_Experimental>(AssetRow) : nullptr;
@@ -183,6 +188,36 @@ namespace VerseContentBrowser::Private
 		return InvalidRowHandle;
 	}
 } // namespace VerseContentBrowser::Private
+
+FString VerseContentBrowser::GetItemVersePath(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row)
+{
+	if (const FVerseExtraItemColumn* ExtraItem = Storage.GetColumn<FVerseExtraItemColumn>(Row))
+	{
+		return ExtraItem->VersePath;
+	}
+	// GetVersePathStringForRow only reads the rows, but takes a mutable storage
+	return UE::Editor::DataStorage::GetVersePathStringForRow(const_cast<UE::Editor::DataStorage::ICoreProvider&>(Storage), Row).GetValueOr(FString());
+}
+
+bool VerseContentBrowser::IsVerseFolder(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row)
+{
+	if (Storage.HasColumns<FVerseVirtualModuleTag>(Row))
+	{
+		return true;
+	}
+	const Syntax::EShownKind Kind = Syntax::FindShownKind(Storage, Row);
+	return Kind == Syntax::EShownKind::Domain || Kind == Syntax::EShownKind::Module;
+}
+
+FString VerseContentBrowser::GetVersePathNameString(const UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row)
+{
+	if (const FVerseExtraItemColumn* ExtraItem = DataStorage.GetColumn<FVerseExtraItemColumn>(Row))
+	{
+		return ExtraItem->Name;
+	}
+	const TValueOrError<FName, UE::UnifiedError::FError> Name = UE::Editor::DataStorage::GetVersePathName(DataStorage, Row);
+	return Name.HasValue() ? Name.GetValue().ToString() : FString();
+}
 
 void VerseContentBrowser::OpenAssetEditorForRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> VersePathRows)
 {
@@ -350,6 +385,15 @@ FText VerseContentBrowser::GetVersePathTypeText(
 {
 	using namespace UE::Editor::DataStorage;
 
+	if (const FVerseExtraAssetColumn* ExtraAsset = Storage.GetColumn<FVerseExtraAssetColumn>(VersePathRow))
+	{
+		return ExtraAsset->TypeText;
+	}
+	// No Verse module exists at the path of a virtual module, so it takes the type name of a folder of the Content Browser
+	if (Storage.HasColumns<FVerseVirtualModuleTag>(VersePathRow))
+	{
+		return NSLOCTEXT("VerseAssetUtils", "VirtualModuleType", "Folder");
+	}
 	if (const TValueOrError<FName, UE::UnifiedError::FError> TypeName = GetVersePathName(Storage, FindVerseTypeRow(Storage, VersePathRow));
 		TypeName.HasValue())
 	{
