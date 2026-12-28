@@ -7,14 +7,18 @@
 #include "Components.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSourceData.h"
-#include "IMeshReductionInterfaces.h"
+#include "HAL/LowLevelMemTracker.h"
+#include "IMeshReduction.h"
 #include "IMeshReductionManagerModule.h"
 #include "Logging/StructuredLog.h"
 #include "MeshBuild.h"
 #include "MeshDescriptionHelper.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
+#include "Nanite/NaniteMeshDataSection.h"
+#include "RenderAssetsLogs.h"
 #include "StaticMeshAttributes.h"
+#include "StaticMeshEditorData.h"
 #include "StaticMeshLODGroup.h"
 #include "StaticMeshLODResources.h"
 #include "StaticMeshOperations.h"
@@ -22,7 +26,7 @@
 #include "Math/Bounds.h"
 #include "NaniteBuilder.h"
 #include "NaniteHelper.h"
-#include "Rendering/NaniteResources.h"
+#include "Rendering/NaniteResourceData.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "RenderMath.h"
 
@@ -219,8 +223,8 @@ static bool PrepareNaniteStaticMeshBuild(
 
 	const bool bIsAssembly = StaticMesh->GetNaniteSettings().NaniteAssemblyData.IsValid();
 	const bool bTargetSupportsNanite = DoesTargetPlatformSupportNanite(TargetPlatform);
-	FStaticMeshSourceModel& LOD0SourceModel = StaticMesh->GetSourceModel(0);
-	FStaticMeshSourceModel& HiResSourceModel = StaticMesh->GetHiResSourceModel();
+	FStaticMeshSourceModel& LOD0SourceModel = StaticMesh->GetPartial<FStaticMeshEditorData>().GetSourceModel(0);
+	FStaticMeshSourceModel& HiResSourceModel = StaticMesh->GetPartial<FStaticMeshEditorData>().GetHiResSourceModel();
 	const bool bHasHiResSourceModel = HiResSourceModel.IsMeshDescriptionValid();
 
 	if (!bTargetSupportsNanite && bHasHiResSourceModel)
@@ -363,7 +367,7 @@ static bool InitNaniteBuildInput(
 
 	// NOTE: Make a local copy on the stack, as build settings are used to generate the DDC key for static mesh, and
 	// the mesh description helper might make changes to validate some settings
-	FMeshBuildSettings BuildSettings = Context.StaticMesh->GetSourceModel(0).BuildSettings;
+	FMeshBuildSettings BuildSettings = Context.StaticMesh->GetPartial<FStaticMeshEditorData>().GetSourceModel(0).BuildSettings;
 
 	// Only build tangents if they are explicitly enabled or we're going to be injecting this vertex data directly into
 	// LOD0 of a generated fallback
@@ -707,7 +711,7 @@ static void ApplyNaniteFallbackToLOD0(
 	FStaticMeshLODResources& LOD0Resources,
 	FMeshDescription& LOD0MeshDescription)
 {
-	const FMeshBuildSettings& BuildSettings = Context.StaticMesh->GetSourceModel(0).BuildSettings;
+	const FMeshBuildSettings& BuildSettings = Context.StaticMesh->GetPartial<FStaticMeshEditorData>().GetSourceModel(0).BuildSettings;
 
 	// If there are valid sections then copy over data to the LODResource
 	if (HasValidSections(FallbackMeshData))
@@ -842,7 +846,10 @@ static bool TryFetchNaniteMeshCacheRecord(
 		// mutating the output Resources - the rebuild path needs a fresh FResources. Commit only on success.
 		Nanite::FResources Resources;
 		FMemoryReaderView Ar(ResourcesBuffer.GetView(), /*bIsPersistent=*/ true);
-		Nanite::SerializeResources(Ar, Resources, Context.StaticMesh, /*bCooked=*/ false);
+		{
+			LLM_SCOPE_BYNAME(TEXT("Nanite"));
+			Resources.Serialize(Ar, Context.StaticMesh, /*bCooked=*/ false, /*bCookStreamablePagesAsOptional=*/ false);
+		}
 
 		const bool bStreamingDataInDDC = (Resources.ResourceFlags & NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC) != 0;
 		if (bStreamingDataInDDC && StreamingRawHash.IsZero())
@@ -947,7 +954,10 @@ static void PutNaniteMeshCacheRecord(
 		// NOTE: Serialized after the streaming flag and hashes are set, so a fetched record
 		// arrives with the flag already in place.
 		FLargeMemoryWriter Ar(0, /*bIsPersistent=*/ true);
-		Nanite::SerializeResources(Ar, NaniteResources, Context.StaticMesh, /*bCooked=*/ false);
+		{
+			LLM_SCOPE_BYNAME(TEXT("Nanite"));
+			NaniteResources.Serialize(Ar, Context.StaticMesh, /*bCooked=*/ false, /*bCookStreamablePagesAsOptional=*/ false);
+		}
 		FValue ResourcesValue = FValue::Compress(FSharedBuffer::MakeView(Ar.GetData(), Ar.TotalSize()));
 		RecordBuilder.AddValue(UE::StaticMesh::GetNaniteResourcesValueId(), ResourcesValue);
 		EstimatedResourcesCompressedSize = uint64(ResourcesValue.GetData().GetCompressedSize() * DDCSizeToEstimateFactor);
@@ -1251,7 +1261,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		return false;
 	}
 
-	if (!StaticMesh->IsMeshDescriptionValid(0))
+	if (!StaticMesh->GetPartial<FStaticMeshEditorData>().IsMeshDescriptionValid(0))
 	{
 		//Warn the user that there is no mesh description data
 		UE_LOGF(LogStaticMeshBuilder, Error, "Cannot find a valid mesh description to build the asset.");
@@ -1276,7 +1286,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshBuilder::Build);
 
-	const int32 NumSourceModels = StaticMesh->GetNumSourceModels();
+	const int32 NumSourceModels = StaticMesh->GetPartial<FStaticMeshEditorData>().GetNumSourceModels();
 	StaticMeshRenderData.AllocateLODResources(NumSourceModels);
 
 	FStaticMeshNaniteBuildContext NaniteBuildContext;
@@ -1388,7 +1398,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		FScopedSlowTask BuildLODSlowTask(3);
 		BuildLODSlowTask.EnterProgressFrame(1);
 
-		const FStaticMeshSourceModel& SrcModel = StaticMesh->GetSourceModel(LodIndex);
+		const FStaticMeshSourceModel& SrcModel = StaticMesh->GetPartial<FStaticMeshEditorData>().GetSourceModel(LodIndex);
 
 		// NOTE: Make a local copy on the stack, as build settings are used to generate the DDC key for static mesh, and
 		// the mesh description helper might make changes to validate some settings
@@ -1416,7 +1426,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		// Make sure we do not reduce a non custom LOD by itself
 		const int32 BaseReduceLodIndex = FMath::Clamp<int32>(ReductionSettings.BaseLODModel, 0, bIsMeshDescriptionValid ? LodIndex : LodIndex - 1);
 		// Use simplifier if a reduction in triangles or verts has been requested.
-		bool bUseReduction = StaticMesh->IsReductionActive(LodIndex);
+		bool bUseReduction = StaticMesh->GetPartial<FStaticMeshEditorData>().IsReductionActive(LodIndex);
 
 		if (bIsMeshDescriptionValid)
 		{
@@ -1444,7 +1454,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 				//Duplicate the lodindex 0 we have a 100% reduction which is like a duplicate
 				MeshDescriptions[LodIndex] = MeshDescriptions[BaseReduceLodIndex];
 				//Set the overlapping threshold
-				float ComparisonThreshold = StaticMesh->GetSourceModel(BaseReduceLodIndex).BuildSettings.bRemoveDegenerates ? THRESH_POINTS_ARE_SAME : 0.0f;
+				float ComparisonThreshold = StaticMesh->GetPartial<FStaticMeshEditorData>().GetSourceModel(BaseReduceLodIndex).BuildSettings.bRemoveDegenerates ? THRESH_POINTS_ARE_SAME : 0.0f;
 				MeshDescriptionHelper.FindOverlappingCorners(MeshDescriptions[LodIndex], ComparisonThreshold);
 
 				if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
@@ -1479,7 +1489,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 
 			if (LodIndex > 0)
 			{
-				LODBuildSettings = StaticMesh->GetSourceModel(BaseReduceLodIndex).BuildSettings;
+				LODBuildSettings = StaticMesh->GetPartial<FStaticMeshEditorData>().GetSourceModel(BaseReduceLodIndex).BuildSettings;
 			}
 		}
 
@@ -1705,7 +1715,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 			const int32 BaseReduceLodIndex = 0;
 			// NOTE: Make a local copy on the stack, as build settings are used to generate the DDC key for static mesh, and
 			// the mesh description helper might make changes to validate some settings
-			FMeshBuildSettings LODBuildSettings = StaticMesh->GetSourceModel(BaseReduceLodIndex).BuildSettings;
+			FMeshBuildSettings LODBuildSettings = StaticMesh->GetPartial<FStaticMeshEditorData>().GetSourceModel(BaseReduceLodIndex).BuildSettings;
 
 			FMeshDescriptionHelper MeshDescriptionHelper(&LODBuildSettings);
 
@@ -1865,7 +1875,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 	}
 
 	// Hand the accumulated asset-facing outputs to the caller; UE::StaticMesh::CacheRenderData
-	// commits them via UStaticMesh::ApplyBuildOutputs before serializing to the derived data cache.
+	// commits them to the mesh before serializing to the derived data cache.
 	if (BuildParameters.BuildOutputs)
 	{
 		*BuildParameters.BuildOutputs = MoveTemp(BuildOutputs);
@@ -1882,7 +1892,7 @@ bool FStaticMeshBuilder::BuildMeshVertexPositions(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshBuilder::BuildMeshVertexPositions);
 
-	FStaticMeshSourceModel& SourceModel = StaticMesh->IsHiResMeshDescriptionValid() ? StaticMesh->GetHiResSourceModel() : StaticMesh->GetSourceModel(0);
+	FStaticMeshSourceModel& SourceModel = StaticMesh->GetPartial<FStaticMeshEditorData>().IsHiResMeshDescriptionValid() ? StaticMesh->GetPartial<FStaticMeshEditorData>().GetHiResSourceModel() : StaticMesh->GetPartial<FStaticMeshEditorData>().GetSourceModel(0);
 	if (!SourceModel.IsMeshDescriptionValid())
 	{
 		//Warn the user that there is no mesh description data
@@ -1901,7 +1911,7 @@ bool FStaticMeshBuilder::BuildMeshVertexPositions(
 
 	// NOTE: Make a local copy on the stack, as build settings are used to generate the DDC key for static mesh, and
 	// the mesh description helper might make changes to validate some settings
-	FMeshBuildSettings BuildSettings = StaticMesh->GetSourceModel(0).BuildSettings;
+	FMeshBuildSettings BuildSettings = StaticMesh->GetPartial<FStaticMeshEditorData>().GetSourceModel(0).BuildSettings;
 
 	FMeshDescriptionHelper MeshDescriptionHelper(&BuildSettings);
 	MeshDescriptionHelper.SetupRenderMeshDescription(StaticMesh, MeshDescription, false, false);

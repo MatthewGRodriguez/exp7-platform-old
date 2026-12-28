@@ -20,6 +20,7 @@ namespace TedsContentBrowser::Private
 		View = InView;
 		InView->OnCurrentFoldersChanged.AddSP(this, &SContentSourceNavigationBarPanel::RebuildBreadcrumbs);
 		InView->OnNavigationTreeChanged.AddSP(this, &SContentSourceNavigationBarPanel::RebuildBreadcrumbs);
+		InView->OnActiveCollectionChanged.AddSP(this, &SContentSourceNavigationBarPanel::RebuildBreadcrumbs);
 		// A content source can rename a folder of the current path in place, which changes no row of the navigation tree
 		InView->OnItemsChanged.AddSPLambda(this, [this](TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems)
 		{
@@ -48,7 +49,7 @@ namespace TedsContentBrowser::Private
 					// The bar drops the crumbs after the one clicked, so a path which leads nowhere needs the crumbs again
 					if (const TSharedPtr<SNavigableContentView> PinnedView = View.Pin())
 					{
-						PinnedView->BrowseToRow(PinnedView->FindItemByPath(Path));
+						PinnedView->BrowseToRow(PinnedView->FindCrumbRow(Path));
 					}
 					RebuildBreadcrumbs();
 				})
@@ -151,7 +152,7 @@ namespace TedsContentBrowser::Private
 			return MenuBuilder.MakeWidget();
 		}
 		TArray<TPair<FString, RowHandle>> Folders;
-		for (const RowHandle Child : PinnedView->GetChildRows(PinnedView->FindItemByPath(Path)))
+		for (const RowHandle Child : PinnedView->GetChildRows(PinnedView->FindCrumbRow(Path)))
 		{
 			// The folders which the navigation tree shows, as GetPathSuggestions lists them
 			if (PinnedView->IsNavigableRow(Child) && !PinnedView->GetStorage().HasColumns<FHideRowFromUITag>(Child))
@@ -191,6 +192,12 @@ namespace TedsContentBrowser::Private
 			return;
 		}
 		NavigationBar->ClearPaths();
+		// The name of the active collection, as the breadcrumb of SContentBrowser. Its empty path leads nowhere
+		if (const TOptional<FCollectionRef>& Collection = PinnedView->GetActiveCollection(); Collection.IsSet())
+		{
+			NavigationBar->PushPath(FText::FromName(Collection->Name), FString(), /*bHasChildren=*/ false);
+			return;
+		}
 		const TArray<RowHandle>& CurrentFolders = PinnedView->GetCurrentFolders();
 		if (CurrentFolders.IsEmpty())
 		{

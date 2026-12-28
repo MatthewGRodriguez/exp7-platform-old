@@ -129,7 +129,10 @@ ISourceControlProvider* VerifySourceControl(bool bSilent)
 
 	if (!SCModule.IsEnabled())
 	{
-		LogError(LOCTEXT("SourceControlDisabled", "Revision control is not enabled."), bSilent);
+		// Login can temporarily disable the module while the provider is still enabled.
+		LogError(SCModule.GetProvider().IsEnabled()
+			? LOCTEXT("SourceControlDisabled", "Revision control is not enabled.")
+			: LOCTEXT("SourceControlOff", "Revision control is disabled or not configured. Check the provider settings under Revision Control > Connect to Revision Control."), bSilent);
 
 		return nullptr;
 	}
@@ -574,6 +577,9 @@ TArray<FName> USourceControlHelpers::GetToolsToHide_Implementation(const TScript
 		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, CreateChangelist),
 		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, MoveFilesToChangelist),
 		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, EditChangelistDescription),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, ShelveChangelist),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, UnshelveChangelist),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, DeleteShelvedFiles),
 		// Download, load or delete files at any path on disk.
 		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, Download),
 		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, LoadAssetFromFile),
@@ -2209,6 +2215,20 @@ namespace
 		}
 	}
 
+	// Git also reports disabled when it cannot find a repository.
+	const TCHAR* const SourceControlOffError = TEXT("source control is disabled or not configured; ask the user to check the provider settings under Revision Control > Connect to Revision Control");
+	const TCHAR* const SourceControlOfflineError = TEXT("source control is unavailable; call Connect to reconnect");
+
+	/** Returns why the tools cannot use the provider, or an empty string when they can. */
+	FString RefuseUnusableProvider(const ISourceControlProvider& Provider)
+	{
+		if (!Provider.IsEnabled())
+		{
+			return SourceControlOffError;
+		}
+		return Provider.IsAvailable() ? FString() : FString(SourceControlOfflineError);
+	}
+
 	/**
 	 * A synchronous provider command ticks the provider until it answers, and every tick runs the completion of each finished
 	 * queued command, including ones that load or validate assets. That is fatal while a package is saving or garbage collection
@@ -2325,9 +2345,9 @@ namespace
 	ISourceControlProvider* GetChangelistProvider(FString& OutError)
 	{
 		ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-		if (!Provider.IsEnabled() || !Provider.IsAvailable())
+		if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 		{
-			OutError = TEXT("source control is not enabled or available");
+			OutError = Refusal;
 			return nullptr;
 		}
 		if (!Provider.UsesChangelists())
@@ -2486,7 +2506,7 @@ UAsyncFunctionResultVoid* USourceControlHelpers::Connect()
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
 	if (!Provider.IsEnabled())
 	{
-		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled"));
+		return MakeErrorResult<UAsyncFunctionResultVoid>(SourceControlOffError);
 	}
 
 	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
@@ -2549,10 +2569,9 @@ UAsyncFunctionResultSourceControlRevisions* USourceControlHelpers::ListAssetRevi
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultSourceControlRevisions>(TEXT(
-			"source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultSourceControlRevisions>(Refusal);
 	}
 
 	const FString LocalFilePath = SourceControlHelpersInternal::ConvertFileToQualifiedPath(FPackageName::ObjectPathToPackageName(AssetPath), /*bSilent=*/true);
@@ -2609,7 +2628,8 @@ TArray<FString> USourceControlHelpers::GetCheckedOutAssets()
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 	if (!SourceControlModule.IsEnabled())
 	{
-		RaiseScriptError(TEXT("source control is not enabled"));
+		// Login can temporarily disable the module while the provider is still enabled.
+		RaiseScriptError(SourceControlModule.GetProvider().IsEnabled() ? TEXT("source control is not enabled") : SourceControlOffError);
 		return Result;
 	}
 	ISourceControlProvider& Provider = SourceControlModule.GetProvider();
@@ -3077,6 +3097,205 @@ namespace
 		}
 		return MakeValue(MoveTemp(DirtyPackageNames));
 	}
+
+	TArray<FString> ToFilenames(const TArray<FSourceControlStateRef>& FileStates)
+	{
+		TArray<FString> Filenames;
+		Algo::Transform(FileStates, Filenames,
+			[](const FSourceControlStateRef& FileState)
+			{
+				return FileState->GetFilename();
+			});
+		return Filenames;
+	}
+
+	// The checks shared by the shelve functions, so the script gets a clear error before the provider runs
+	TValueOrError<FPendingChangelist, FString> ResolveChangelistForShelving(const FString& ChangelistId, const FSourceControlOperationRef& Operation, const TCHAR* Action)
+	{
+		if (ChangelistId.IsEmpty())
+		{
+			return MakeError(FString(TEXT("changelist identifier must not be empty")));
+		}
+
+		TValueOrError<FPendingChangelist, FString> Pending = ResolvePendingChangelist(ChangelistId);
+		if (Pending.HasError())
+		{
+			return Pending;
+		}
+		if (!Pending.GetValue().Provider->CanExecuteOperation(Operation))
+		{
+			return MakeError(FString::Printf(TEXT("the active source-control provider cannot %s"), Action));
+		}
+		if (!Pending.GetValue().State.IsValid())
+		{
+			return MakeError(FString::Printf(TEXT("cannot query the state of changelist %s"), *ChangelistId));
+		}
+		return Pending;
+	}
+}
+
+UAsyncFunctionResultVoid* USourceControlHelpers::ShelveChangelist(const FString& ChangelistId)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	TSharedRef<FShelve> ShelveOp = ISourceControlOperation::Create<FShelve>();
+	TValueOrError<FPendingChangelist, FString> Pending = ResolveChangelistForShelving(ChangelistId, ShelveOp, TEXT("shelve"));
+	if (Pending.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(Pending.GetError());
+	}
+
+	// Shelving the default changelist makes some providers create a changelist that the operation does not report
+	if (Pending.GetValue().Changelist->IsDefault())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(
+			TEXT("changelist %s is the default changelist, which cannot be shelved; create a changelist with CreateChangelist, move the files into it with MoveFilesToChangelist, then shelve that changelist"),
+			*ChangelistId));
+	}
+	if (Pending.GetValue().State->GetFilesStatesNum() == 0)
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(TEXT("changelist %s has no files to shelve"), *ChangelistId));
+	}
+
+	// Same description as the Changelists window, some providers write it on the shelf
+	ShelveOp->SetDescription(Pending.GetValue().State->GetDescriptionText());
+
+	// Listing the files keeps earlier shelved files, some providers replace the whole shelf when given none
+	const TArray<FString> FilesToShelve = ToFilenames(Pending.GetValue().State->GetFilesStates());
+
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+
+	const FString FailureMessage = FString::Printf(TEXT("failed to shelve changelist %s"), *ChangelistId);
+	ExecuteAsync(*AsyncResult, *Pending.GetValue().Provider, ShelveOp, Pending.GetValue().Changelist, FilesToShelve, FailureMessage,
+		[FailureMessage](UAsyncFunctionResultVoid& Result, const TSharedRef<FShelve>& CompletedOp)
+		{
+			// Some providers succeed when only some files went through, with an error for each other file
+			if (!CompletedOp->GetResultInfo().ErrorMessages.IsEmpty())
+			{
+				Result.SetError(WithOperationErrors(FailureMessage, CompletedOp));
+				return;
+			}
+			Result.SetCompleted();
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultVoid* USourceControlHelpers::UnshelveChangelist(const FString& ChangelistId)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	check(IsInGameThread());
+
+	TSharedRef<FUnshelve> UnshelveOp = ISourceControlOperation::Create<FUnshelve>();
+	TValueOrError<FPendingChangelist, FString> Pending = ResolveChangelistForShelving(ChangelistId, UnshelveOp, TEXT("unshelve"));
+	if (Pending.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(Pending.GetError());
+	}
+
+	const FSourceControlChangelistStatePtr& ChangelistState = Pending.GetValue().State;
+	if (ChangelistState->GetShelvedFilesStatesNum() == 0)
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(TEXT("changelist %s has no shelved files"), *ChangelistId));
+	}
+
+	const TArray<FString> ShelvedFiles = ToFilenames(ChangelistState->GetShelvedFilesStates());
+
+	// Some providers skip shelved files open for add yet succeed, and the cache misses files opened or reverted outside the editor
+	ISourceControlProvider& Provider = *Pending.GetValue().Provider;
+	TArray<FSourceControlStateRef> ShelvedFileStates;
+	Provider.GetState(ShelvedFiles, ShelvedFileStates, EStateCacheUsage::ForceUpdate);
+	TArray<FString> AddedShelvedFiles;
+	for (const FSourceControlStateRef& FileState : ShelvedFileStates)
+	{
+		if (FileState->IsAdded())
+		{
+			AddedShelvedFiles.Add(FileState->GetFilename());
+		}
+	}
+	if (!AddedShelvedFiles.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(
+			TEXT("cannot unshelve changelist %s: these files are open for add, so their shelved version would not replace them; revert them first, then unshelve again:\n  %s"),
+			*ChangelistId, *FString::Join(AddedShelvedFiles, TEXT("\n  "))));
+	}
+
+	const TValueOrError<TArray<FString>, FString> DirtyPackagesOrError = ToDirtyPackageNames(ShelvedFiles, EDirtyPackageScope::FilesAndReloadedWorlds);
+	if (DirtyPackagesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(DirtyPackagesOrError.GetError());
+	}
+
+	// Same path as the Changelists window, so loaded assets release their file locks and reload
+	const FSourceControlChangelistPtr& Changelist = Pending.GetValue().Changelist;
+	const bool bUnshelved = ApplyOperationAndReloadPackages(ShelvedFiles,
+		[&Provider, &UnshelveOp, &Changelist, &ShelvedFiles](const TArray<FString>&)
+		{
+			return Provider.Execute(UnshelveOp, Changelist, ShelvedFiles) == ECommandResult::Succeeded;
+		},
+		/*bReloadWorld=*/true, /*bInteractive=*/false);
+
+	// Some providers succeed when only some files went through, with an error for each other file
+	if (!bUnshelved || !UnshelveOp->GetResultInfo().ErrorMessages.IsEmpty())
+	{
+		const FSourceControlResultInfo& ResultInfo = UnshelveOp->GetResultInfo();
+		TArray<FText> Reasons = ResultInfo.ErrorMessages;
+		Reasons.Append(ResultInfo.InfoMessages);
+
+		FString Error = FString::Printf(TEXT("failed to unshelve changelist %s"), *ChangelistId);
+		if (!Reasons.IsEmpty())
+		{
+			Error += TEXT(":");
+			for (const FText& Reason : Reasons)
+			{
+				Error += TEXT("\n  ") + Reason.ToString().TrimEnd();
+			}
+		}
+		Error += TEXT("\nA file that is already open is not replaced by its shelved version; revert it first, then unshelve again.");
+		return MakeErrorResult<UAsyncFunctionResultVoid>(Error);
+	}
+
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+	AsyncResult->SetCompleted();
+	return AsyncResult;
+}
+
+UAsyncFunctionResultVoid* USourceControlHelpers::DeleteShelvedFiles(const FString& ChangelistId)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	TSharedRef<FDeleteShelved> DeleteShelvedOp = ISourceControlOperation::Create<FDeleteShelved>();
+	TValueOrError<FPendingChangelist, FString> Pending = ResolveChangelistForShelving(ChangelistId, DeleteShelvedOp, TEXT("delete shelved files"));
+	if (Pending.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(Pending.GetError());
+	}
+
+	if (Pending.GetValue().State->GetShelvedFilesStatesNum() == 0)
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(TEXT("changelist %s has no shelved files"), *ChangelistId));
+	}
+
+	// Some providers read an empty file list as keeping every shelved file
+	const TArray<FString> ShelvedFiles = ToFilenames(Pending.GetValue().State->GetShelvedFilesStates());
+
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+
+	const FString FailureMessage = FString::Printf(TEXT("failed to delete the shelved files of changelist %s"), *ChangelistId);
+	ExecuteAsync(*AsyncResult, *Pending.GetValue().Provider, DeleteShelvedOp, Pending.GetValue().Changelist, ShelvedFiles, FailureMessage,
+		[FailureMessage](UAsyncFunctionResultVoid& Result, const TSharedRef<FDeleteShelved>& CompletedOp)
+		{
+			// Some providers succeed when only some files went through, with an error for each other file
+			if (!CompletedOp->GetResultInfo().ErrorMessages.IsEmpty())
+			{
+				Result.SetError(WithOperationErrors(FailureMessage, CompletedOp));
+				return;
+			}
+			Result.SetCompleted();
+		});
+
+	return AsyncResult;
 }
 
 UAsyncFunctionResultStringArray* USourceControlHelpers::ListSubmittedChangelists(const FString& Revision, int32 Length, const FString& Repository)
@@ -3089,9 +3308,9 @@ UAsyncFunctionResultStringArray* USourceControlHelpers::ListSubmittedChangelists
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultStringArray>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultStringArray>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Read);
@@ -3132,9 +3351,9 @@ UAsyncFunctionResultSourceControlStringMap* USourceControlHelpers::QueryChangeli
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Read);
@@ -3169,9 +3388,9 @@ UAsyncFunctionResultVoid* USourceControlHelpers::Add(const TArray<FString>& File
 	using namespace UE::AsyncFunctionResult;
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultVoid>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Write);
@@ -3198,9 +3417,9 @@ UAsyncFunctionResultVoid* USourceControlHelpers::CheckOut(const TArray<FString>&
 	using namespace UE::AsyncFunctionResult;
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultVoid>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Write);
@@ -3227,9 +3446,9 @@ UAsyncFunctionResultVoid* USourceControlHelpers::Resolve(const TArray<FString>& 
 	using namespace UE::AsyncFunctionResult;
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultVoid>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Write);
@@ -3256,9 +3475,9 @@ UAsyncFunctionResultVoid* USourceControlHelpers::ResolveComplete(const TArray<FS
 	using namespace UE::AsyncFunctionResult;
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultVoid>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Write);
@@ -3289,9 +3508,9 @@ UAsyncFunctionResultVoid* USourceControlHelpers::CreateBranch(const FString& Bra
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultVoid>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Write);
@@ -3325,9 +3544,9 @@ UAsyncFunctionResultVoid* USourceControlHelpers::DeleteBranch(const FString& Bra
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultVoid>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Write);
@@ -3361,9 +3580,9 @@ UAsyncFunctionResultVoid* USourceControlHelpers::RestoreBranch(const FString& Br
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultVoid>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Write);
@@ -3392,9 +3611,9 @@ UAsyncFunctionResultVoid* USourceControlHelpers::PushBranch(const FString& Branc
 	using namespace UE::AsyncFunctionResult;
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultVoid>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Write);
@@ -3423,9 +3642,9 @@ UAsyncFunctionResultSourceControlStringMap* USourceControlHelpers::ListBranches(
 	using namespace UE::AsyncFunctionResult;
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Read);
@@ -3451,9 +3670,9 @@ UAsyncFunctionResultSourceControlStringMap* USourceControlHelpers::QueryBranch(c
 	using namespace UE::AsyncFunctionResult;
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Read);
@@ -3482,9 +3701,9 @@ UAsyncFunctionResultSourceControlStates* USourceControlHelpers::QueryStates(cons
 	using namespace UE::AsyncFunctionResult;
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultSourceControlStates>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStates>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Read);
@@ -3584,9 +3803,9 @@ UAsyncFunctionResultSourceControlStringMap* USourceControlHelpers::QueryChangedF
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(Refusal);
 	}
 
 	// Unlike ToLocalFiles, directories are accepted and no files means the whole workspace.
@@ -3652,9 +3871,9 @@ UAsyncFunctionResultSourceControlStringMap* USourceControlHelpers::QueryFileLoca
 	using namespace UE::AsyncFunctionResult;
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Read);
@@ -3705,9 +3924,9 @@ UAsyncFunctionResultString* USourceControlHelpers::QueryWorkspaceRevision(const 
 	using namespace UE::AsyncFunctionResult;
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultString>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Read);
@@ -3740,9 +3959,9 @@ UAsyncFunctionResultString* USourceControlHelpers::QueryRevisionOrder(const FStr
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultString>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Read);
@@ -3781,9 +4000,9 @@ UAsyncFunctionResultSourceControlRevisions* USourceControlHelpers::QueryHistory(
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultSourceControlRevisions>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultSourceControlRevisions>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles({ File }, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Read);
@@ -3842,9 +4061,9 @@ UAsyncFunctionResultString* USourceControlHelpers::Download(const FString& File,
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultString>(Refusal);
 	}
 
 	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles({ File }, UE::SourceControl::Private::ToolPathPermissions::EPathAccess::Read);
@@ -3963,9 +4182,9 @@ UAsyncFunctionResultSourceControlChangelistValidation* USourceControlHelpers::Va
 {
 	using namespace UE::AsyncFunctionResult;
 
-	if (!ISourceControlModule::Get().GetProvider().IsEnabled() || !ISourceControlModule::Get().GetProvider().IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(ISourceControlModule::Get().GetProvider()); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultSourceControlChangelistValidation>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultSourceControlChangelistValidation>(Refusal);
 	}
 
 	UAsyncFunctionResultSourceControlChangelistValidation* AsyncResult = NewObject<UAsyncFunctionResultSourceControlChangelistValidation>();
@@ -3990,9 +4209,9 @@ FString USourceControlHelpers::SubmitChanges(const FString& Description)
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		RaiseScriptError(TEXT("source control is not enabled or available"));
+		RaiseScriptError(Refusal);
 		return FString();
 	}
 
@@ -4214,9 +4433,9 @@ TArray<FString> USourceControlHelpers::Sync(const FString& Revision, const FStri
 	check(IsInGameThread());
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		RaiseScriptError(TEXT("source control is not enabled or available"));
+		RaiseScriptError(Refusal);
 		return {};
 	}
 
@@ -4269,9 +4488,9 @@ TArray<FString> USourceControlHelpers::Revert(const TArray<FString>& Files)
 	check(IsInGameThread());
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		RaiseScriptError(TEXT("source control is not enabled or available"));
+		RaiseScriptError(Refusal);
 		return {};
 	}
 
@@ -4314,9 +4533,9 @@ TArray<FString> USourceControlHelpers::RevertUnchanged(const TArray<FString>& Fi
 	check(IsInGameThread());
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		RaiseScriptError(TEXT("source control is not enabled or available"));
+		RaiseScriptError(Refusal);
 		return {};
 	}
 
@@ -4374,9 +4593,9 @@ TArray<FString> USourceControlHelpers::ResolveMine(const TArray<FString>& Files)
 	check(IsInGameThread());
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		RaiseScriptError(TEXT("source control is not enabled or available"));
+		RaiseScriptError(Refusal);
 		return {};
 	}
 
@@ -4416,9 +4635,9 @@ TArray<FString> USourceControlHelpers::ResolveTheirs(const TArray<FString>& File
 	check(IsInGameThread());
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		RaiseScriptError(TEXT("source control is not enabled or available"));
+		RaiseScriptError(Refusal);
 		return {};
 	}
 
@@ -4458,9 +4677,9 @@ TArray<FString> USourceControlHelpers::Delete(const TArray<FString>& Files)
 	check(IsInGameThread());
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		RaiseScriptError(TEXT("source control is not enabled or available"));
+		RaiseScriptError(Refusal);
 		return {};
 	}
 
@@ -4521,9 +4740,9 @@ TArray<FString> USourceControlHelpers::SwitchBranch(const FString& Branch, const
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		RaiseScriptError(TEXT("source control is not enabled or available"));
+		RaiseScriptError(Refusal);
 		return {};
 	}
 
@@ -4580,9 +4799,9 @@ TArray<FString> USourceControlHelpers::MergeBranch(const FString& Branch, const 
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		RaiseScriptError(TEXT("source control is not enabled or available"));
+		RaiseScriptError(Refusal);
 		return {};
 	}
 
@@ -4644,9 +4863,9 @@ void USourceControlHelpers::RestoreAsLatest(const FString& Description, const FS
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		RaiseScriptError(TEXT("source control is not enabled or available"));
+		RaiseScriptError(Refusal);
 		return;
 	}
 
@@ -4753,9 +4972,9 @@ UAsyncFunctionResultString* USourceControlHelpers::LoadAssetRevision(const FStri
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	if (const FString Refusal = RefuseUnusableProvider(Provider); !Refusal.IsEmpty())
 	{
-		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("source control is not enabled or available"));
+		return MakeErrorResult<UAsyncFunctionResultString>(Refusal);
 	}
 
 	const FString LocalFilePath = USourceControlHelpers::PackageFilename(PackageName);

@@ -26,6 +26,7 @@
 #include "RawMesh.h"
 #include "RHI.h"
 #include "StaticMeshBuild/StaticMeshDerivedDataKey.h"
+#include "StaticMeshEditorData.h"
 #include "StaticMeshEngineData.h"
 #include "StaticMeshResources.h"
 #include "Tasks/Task.h"
@@ -37,6 +38,164 @@
 
 // Same namespace as when this code lived in StaticMesh.cpp, so the localization keys of the load messages don't change.
 #define LOCTEXT_NAMESPACE "StaticMesh"
+
+/** Fixes up static meshes that were imported with sections that had zero triangles. */
+static void FixupZeroTriangleSections(UStaticMesh& Mesh)
+{
+	FStaticMeshRenderData& RenderData = *Mesh.GetRenderData();
+	FMeshSectionInfoMap& SectionInfoMap = Mesh.GetSectionInfoMap();
+	TArray<FStaticMaterial>& StaticMaterials = Mesh.GetStaticMaterials();
+
+	if (RenderData.MaterialIndexToImportIndex.Num() > 0 && RenderData.LODResources.Num())
+	{
+		TArray<int32> MaterialMap;
+		FMeshSectionInfoMap NewSectionInfoMap;
+
+		// Iterate over all sections of all LODs and identify all material indices that need to be remapped.
+		for (int32 LODIndex = 0; LODIndex < RenderData.LODResources.Num(); ++ LODIndex)
+		{
+			FStaticMeshLODResources& LOD = RenderData.LODResources[LODIndex];
+			int32 NumSections = LOD.Sections.Num();
+
+			for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+			{
+				FMeshSectionInfo DefaultSectionInfo(SectionIndex);
+				if (RenderData.MaterialIndexToImportIndex.IsValidIndex(SectionIndex))
+				{
+					int32 ImportIndex = RenderData.MaterialIndexToImportIndex[SectionIndex];
+					FMeshSectionInfo SectionInfo = SectionInfoMap.Get(LODIndex, ImportIndex);
+					int32 OriginalMaterialIndex = SectionInfo.MaterialIndex;
+
+					// If import index == material index, remap it.
+					if (SectionInfo.MaterialIndex == ImportIndex)
+					{
+						SectionInfo.MaterialIndex = SectionIndex;
+					}
+
+					// Update the material mapping table.
+					while (SectionInfo.MaterialIndex >= MaterialMap.Num())
+					{
+						MaterialMap.Add(INDEX_NONE);
+					}
+					if (SectionInfo.MaterialIndex >= 0)
+					{
+						MaterialMap[SectionInfo.MaterialIndex] = OriginalMaterialIndex;
+					}
+
+					// Update the new section info map if needed.
+					if (SectionInfo != DefaultSectionInfo)
+					{
+						NewSectionInfoMap.Set(LODIndex, SectionIndex, SectionInfo);
+					}
+				}
+			}
+		}
+
+		// Compact the materials array.
+		for (int32 i = RenderData.LODResources[0].Sections.Num(); i < MaterialMap.Num(); ++i)
+		{
+			if (MaterialMap[i] == INDEX_NONE)
+			{
+				int32 NextValidIndex = i+1;
+				for (; NextValidIndex < MaterialMap.Num(); ++NextValidIndex)
+				{
+					if (MaterialMap[NextValidIndex] != INDEX_NONE)
+					{
+						break;
+					}
+				}
+				if (MaterialMap.IsValidIndex(NextValidIndex))
+				{
+					MaterialMap[i] = MaterialMap[NextValidIndex];
+					for (TMap<uint32,FMeshSectionInfo>::TIterator It(NewSectionInfoMap.Map); It; ++It)
+					{
+						FMeshSectionInfo& SectionInfo = It.Value();
+						if (SectionInfo.MaterialIndex == NextValidIndex)
+						{
+							SectionInfo.MaterialIndex = i;
+						}
+					}
+				}
+				MaterialMap.RemoveAt(i, NextValidIndex - i);
+			}
+		}
+
+		SectionInfoMap.Clear();
+		SectionInfoMap.CopyFrom(NewSectionInfoMap);
+
+		// Check if we need to remap materials.
+		bool bRemapMaterials = false;
+		for (int32 MaterialIndex = 0; MaterialIndex < MaterialMap.Num(); ++MaterialIndex)
+		{
+			if (MaterialMap[MaterialIndex] != MaterialIndex)
+			{
+				bRemapMaterials = true;
+				break;
+			}
+		}
+
+		// Remap the materials array if needed.
+		if (bRemapMaterials)
+		{
+			TArray<FStaticMaterial> OldMaterials;
+			Exchange(StaticMaterials,OldMaterials);
+			StaticMaterials.Empty(MaterialMap.Num());
+			for (int32 MaterialIndex = 0; MaterialIndex < MaterialMap.Num(); ++MaterialIndex)
+			{
+				FStaticMaterial StaticMaterial;
+				int32 OldMaterialIndex = MaterialMap[MaterialIndex];
+				if (OldMaterials.IsValidIndex(OldMaterialIndex))
+				{
+					StaticMaterial = OldMaterials[OldMaterialIndex];
+				}
+				StaticMaterials.Add(StaticMaterial);
+			}
+		}
+	}
+	else
+	{
+		int32 FoundMaxMaterialIndex = -1;
+		TSet<int32> DiscoveredMaterialIndices;
+
+		// Find the maximum material index that is used by the mesh
+		// Also keep track of which materials are actually used in the array
+		for(int32 LODIndex = 0; LODIndex < RenderData.LODResources.Num(); ++LODIndex)
+		{
+			if (RenderData.LODResources.IsValidIndex(LODIndex))
+			{
+				FStaticMeshLODResources& LOD = RenderData.LODResources[LODIndex];
+				int32 NumSections = LOD.Sections.Num();
+				for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+				{
+					FMeshSectionInfo Info = SectionInfoMap.Get(LODIndex, SectionIndex);
+					if(Info.MaterialIndex > FoundMaxMaterialIndex)
+					{
+						FoundMaxMaterialIndex = Info.MaterialIndex;
+					}
+
+					DiscoveredMaterialIndices.Add(Info.MaterialIndex);
+				}
+			}
+		}
+
+		// NULL references to materials in indices that are not used by any LOD.
+		// This is to fix up an import bug which caused more materials to be added to this array than needed.
+		for ( int32 MaterialIdx = 0; MaterialIdx < StaticMaterials.Num(); ++MaterialIdx )
+		{
+			if ( !DiscoveredMaterialIndices.Contains(MaterialIdx) )
+			{
+				// Materials that are not used by any LOD resource should not be in this array.
+				StaticMaterials[MaterialIdx].MaterialInterface = nullptr;
+			}
+		}
+
+		// Remove entries at the end of the materials array.
+		if (StaticMaterials.Num() > (FoundMaxMaterialIndex + 1))
+		{
+			StaticMaterials.RemoveAt(FoundMaxMaterialIndex+1, StaticMaterials.Num() - FoundMaxMaterialIndex - 1);
+		}
+	}
+}
 
 void FStaticMeshBuildEvents::CheckForMissingShaderModels()
 {
@@ -161,6 +320,7 @@ void FStaticMeshBuildEvents::CheckForMissingShaderModels()
 void FStaticMeshBuildEvents::BeginPostLoad(FStaticMeshPostLoadContext& Context)
 {
 	UStaticMesh& Mesh = GetOwner();
+	FStaticMeshEditorData& EditorData = Mesh.GetPartial<FStaticMeshEditorData>();
 
 	// Make sure every static FString's are built and cached on the main thread
 	// before trying to access it from multiple threads
@@ -176,7 +336,7 @@ void FStaticMeshBuildEvents::BeginPostLoad(FStaticMeshPostLoadContext& Context)
 
 	FMeshBudgetProjectSettingsUtils::SetLodGroupForStaticMesh(&Mesh);
 
-	if (Mesh.GetNumSourceModels() > 0)
+	if (EditorData.GetNumSourceModels() > 0)
 	{
 		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.GenerateMeshDistanceFields"));
 
@@ -192,7 +352,7 @@ void FStaticMeshBuildEvents::BeginPostLoad(FStaticMeshPostLoadContext& Context)
 				}
 			}
 
-			UStaticMesh* DistanceFieldReplacementMesh = Mesh.GetSourceModel(0).BuildSettings.DistanceFieldReplacementMesh;
+			UStaticMesh* DistanceFieldReplacementMesh = EditorData.GetSourceModel(0).BuildSettings.DistanceFieldReplacementMesh;
 
 			if (DistanceFieldReplacementMesh)
 			{
@@ -207,27 +367,27 @@ void FStaticMeshBuildEvents::BeginPostLoad(FStaticMeshPostLoadContext& Context)
 		// Needs to happen before 'CacheDerivedData'
 		if (Mesh.GetLinkerUEVersion() < VER_UE4_BUILD_SCALE_VECTOR)
 		{
-			int32 NumLODs = Mesh.GetNumSourceModels();
+			int32 NumLODs = EditorData.GetNumSourceModels();
 			for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 			{
-				FStaticMeshSourceModel& SrcModel = Mesh.GetSourceModel(LODIndex);
+				FStaticMeshSourceModel& SrcModel = EditorData.GetSourceModel(LODIndex);
 				SrcModel.BuildSettings.BuildScale3D = FVector(SrcModel.BuildSettings.BuildScale_DEPRECATED);
 			}
 		}
 
 		if (Mesh.GetLinkerUEVersion() < VER_UE4_LIGHTMAP_MESH_BUILD_SETTINGS)
 		{
-			for (int32 i = 0; i < Mesh.GetNumSourceModels(); i++)
+			for (int32 i = 0; i < EditorData.GetNumSourceModels(); i++)
 			{
-				Mesh.GetSourceModel(i).BuildSettings.bGenerateLightmapUVs = false;
+				EditorData.GetSourceModel(i).BuildSettings.bGenerateLightmapUVs = false;
 			}
 		}
 
 		if (Mesh.GetLinkerUEVersion() < VER_UE4_MIKKTSPACE_IS_DEFAULT)
 		{
-			for (int32 i = 0; i < Mesh.GetNumSourceModels(); ++i)
+			for (int32 i = 0; i < EditorData.GetNumSourceModels(); ++i)
 			{
-				Mesh.GetSourceModel(i).BuildSettings.bUseMikkTSpace = true;
+				EditorData.GetSourceModel(i).BuildSettings.bUseMikkTSpace = true;
 			}
 		}
 
@@ -236,16 +396,16 @@ void FStaticMeshBuildEvents::BeginPostLoad(FStaticMeshPostLoadContext& Context)
 			FRawMesh TempRawMesh;
 			uint32 TotalIndexCount = 0;
 
-			for (int32 i = 0; i < Mesh.GetNumSourceModels(); ++i)
+			for (int32 i = 0; i < EditorData.GetNumSourceModels(); ++i)
 			{
 				// At this stage in loading, we have not yet converted a legacy asset's RawMesh to MeshDescription,
 				// so access RawMesh directly instead of through the FStaticMeshSourceModel API,
 				// because we don't want to perform an automatic conversion to MeshDescription at this point -
 				// this will be done below in CacheDerivedData().
 				// This is a path for legacy assets.
-				if (!Mesh.GetSourceModel(i).RawMeshBulkData->IsEmpty())
+				if (!EditorData.GetSourceModel(i).RawMeshBulkData->IsEmpty())
 				{
-					Mesh.GetSourceModel(i).RawMeshBulkData->LoadRawMesh(TempRawMesh);
+					EditorData.GetSourceModel(i).RawMeshBulkData->LoadRawMesh(TempRawMesh);
 					TotalIndexCount += TempRawMesh.WedgeIndices.Num();
 				}
 			}
@@ -254,7 +414,7 @@ void FStaticMeshBuildEvents::BeginPostLoad(FStaticMeshPostLoadContext& Context)
 		// The LODGroup update on load must happen before CacheDerivedData so we don't have to rebuild it after
 		if (UE::StaticMesh::Private::GUpdateMeshLODGroupSettingsAtLoad && Mesh.GetLODGroup() != NAME_None)
 		{
-			Mesh.SetLODGroup(Mesh.GetLODGroup());
+			EditorData.SetLODGroup(Mesh.GetLODGroup());
 		}
 
 		// The async part of the load may build the mesh, which uses these modules, and modules can only be loaded on the
@@ -381,7 +541,7 @@ bool FStaticMeshBuildEvents::ExecutePostLoad(FStaticMeshPostLoadContext& Context
 
 		if (Mesh.GetRenderData() && Context.bNeedsMaterialFixup)
 		{
-			Mesh.FixupZeroTriangleSections();
+			FixupZeroTriangleSections(Mesh);
 		}
 	}
 
@@ -543,13 +703,13 @@ void FStaticMeshBuildEvents::FinishExecutePostLoad(FStaticMeshPostLoadContext& C
 	if (Mesh.GetRequiresLODDistanceConversion())
 	{
 		// Convert distances to Display Factors
-		Mesh.ConvertLegacyLODDistance();
+		Mesh.GetPartial<FStaticMeshEditorData>().ConvertLegacyLODDistance();
 	}
 
 	if (Mesh.GetRequiresLODScreenSizeConversion())
 	{
 		// Convert screen area to screen size
-		Mesh.ConvertLegacyLODScreenArea();
+		Mesh.GetPartial<FStaticMeshEditorData>().ConvertLegacyLODScreenArea();
 	}
 
 	// Always redo the whole SectionInfoMap to be sure it contain only valid data, sourced from
@@ -576,7 +736,7 @@ void FStaticMeshBuildEvents::FinishExecutePostLoad(FStaticMeshPostLoadContext& C
 	Mesh.ReleaseAsyncProperty(EStaticMeshAsyncProperties::StaticMaterials);
 
 	// Release cached mesh descriptions until they are loaded on demand
-	Mesh.ClearMeshDescriptions();
+	Mesh.GetPartial<FStaticMeshEditorData>().ClearMeshDescriptions();
 
 	if (Mesh.GetPartial<FStaticMeshEngineData>().GetNavCollision())
 	{

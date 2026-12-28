@@ -3,7 +3,6 @@
 
 #include "NaniteDisplacedMesh.h"
 #include "Engine/Texture2D.h"
-#include "Engine/StaticMeshSourceData.h"
 #include "NaniteDisplacedMeshLog.h"
 #include "Engine/StaticMesh.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -14,6 +13,7 @@
 #include "RenderUtils.h"
 
 #if WITH_EDITORONLY_DATA
+#include "Nanite/NaniteMeshDataSection.h"
 #include "RenderCooker/TextureBuildData.h"
 #endif
 
@@ -23,6 +23,7 @@
 #include "AssetToolsModule.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
+#include "Engine/StaticMeshSourceData.h"
 #include "Experimental/Misc/ExecutionResource.h"
 #include "MeshDescriptionHelper.h"
 #include "Misc/NamePermissionList.h"
@@ -37,8 +38,10 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "StaticMeshAttributes.h"
+#include "StaticMeshBuild/StaticMeshBuildEvents.h"
 #include "StaticMeshBuilder.h"
 #include "StaticMeshCompiler.h"
+#include "StaticMeshEditorData.h"
 #include "StaticMeshLODGroup.h"
 #include "Misc/ScopeRWLock.h"
 #endif
@@ -333,8 +336,8 @@ FNaniteBuildAsyncCacheTask::FNaniteBuildAsyncCacheTask(
 
 static FStaticMeshSourceModel& GetBaseMeshSourceModel(UStaticMesh& BaseMesh)
 {
-	const bool bHasHiResSourceModel = BaseMesh.IsHiResMeshDescriptionValid();
-	return bHasHiResSourceModel ? BaseMesh.GetHiResSourceModel() : BaseMesh.GetSourceModel(0);
+	const bool bHasHiResSourceModel = BaseMesh.GetPartial<FStaticMeshEditorData>().IsHiResMeshDescriptionValid();
+	return bHasHiResSourceModel ? BaseMesh.GetPartial<FStaticMeshEditorData>().GetHiResSourceModel() : BaseMesh.GetPartial<FStaticMeshEditorData>().GetSourceModel(0);
 }
 
 void FNaniteDisplacedMeshAsyncBuildWorker::DoWork()
@@ -438,7 +441,7 @@ void FNaniteBuildAsyncCacheTask::BeginCache(const FIoHash& InKeyHash)
 		{
 			UStaticMesh* BaseMesh = Parameters.BaseMesh;
 
-			if (IsValid(BaseMesh) && BaseMesh->IsMeshDescriptionValid(0))
+			if (IsValid(BaseMesh) && BaseMesh->GetPartial<FStaticMeshEditorData>().IsMeshDescriptionValid(0))
 			{
 				FStaticMeshSourceModel& SourceModel = GetBaseMeshSourceModel(*BaseMesh);
 	
@@ -545,7 +548,7 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 		return false;
 	}
 
-	if (!BaseMesh->IsMeshDescriptionValid(0))
+	if (!BaseMesh->GetPartial<FStaticMeshEditorData>().IsMeshDescriptionValid(0))
 	{
 		UE_LOGF(LogNaniteDisplacedMesh, Error, "Cannot find a valid mesh description to build the displaced mesh asset.");
 		return false;
@@ -575,7 +578,7 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 	const FMeshSectionInfoMap BeforeBuildSectionInfoMap = BaseMesh->GetSectionInfoMap();
 	const FMeshSectionInfoMap BeforeBuildOriginalSectionInfoMap = BaseMesh->GetOriginalSectionInfoMap();
 
-	const int32 NumSourceModels = BaseMesh->GetNumSourceModels();
+	const int32 NumSourceModels = BaseMesh->GetPartial<FStaticMeshEditorData>().GetNumSourceModels();
 
 	TArray<FMeshDescription> MeshDescriptions;
 	MeshDescriptions.SetNum(NumSourceModels);

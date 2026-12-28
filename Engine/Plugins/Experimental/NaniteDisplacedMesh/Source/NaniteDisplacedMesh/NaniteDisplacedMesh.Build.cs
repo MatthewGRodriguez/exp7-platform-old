@@ -27,6 +27,16 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			if (Target.bBuildWithEditorOnlyData)
+			{
+				// FMeshDataSectionArray (Nanite/NaniteMeshDataSection.h, included by NaniteDisplacedMesh.h with editor-only data)
+				PublicIncludePathModuleNames.Add("MeshBuild");
+
+				// The static mesh section conversions, which Serialize runs with editor-only data; FStaticMeshLODSettings and
+				// FNaniteMeshDataStats (NaniteDisplacedMesh.cpp)
+				PrivateDependencyModuleNames.Add("MeshBuild");
+			}
+
 			if (Target.bBuildEditor)
 			{
 				PrivateDependencyModuleNames.AddRange(
@@ -35,7 +45,6 @@ namespace UnrealBuildTool.Rules
 						"AssetTools",
 						"DerivedDataCache",
 						"ImageCore",
-						"MeshBuild", // FStaticMeshLODSettings, FNaniteMeshDataStats (NaniteDisplacedMesh.cpp)
 						"MeshBuilder",
 						"MeshBuilderCommon",
 						"MeshDescription",

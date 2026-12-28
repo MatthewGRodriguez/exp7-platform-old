@@ -5,14 +5,20 @@
 
 #include "QueryStack/AllLevelQueryResultsNode.h"
 #include "QueryStack/ChangedRowsNode.h"
+#include "QueryStack/ExtraItemsNode.h"
 #include "QueryStack/FolderRowsNode.h"
 #include "QueryStack/RowSearchNode.h"
 #include "ContentBrowserItemWidgets.h"
 #include "ContentBrowserNewItem.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "ContentBrowserTileViewWidget.h"
+#include "CollectionManagerModule.h"
+#include "ContentSourceCollectionMenus.h"
+#include "ContentSourceCollections.h"
 #include "ContentSourceFavorites.h"
 #include "ContentSourceSearch.h"
+#include "ICollectionContainer.h"
+#include "ICollectionManager.h"
 #include "Palettes/ContentSourcePalettes.h"
 #include "ITedsTableViewer.h"
 #include "NavigableContentViewPanels.h"
@@ -147,6 +153,10 @@ namespace TedsContentBrowser::Private
 
 	// The longest time a new search keeps the rows of the last one, before it shows its partial rows
 	constexpr double MaxHeldRowsSeconds = 0.5;
+
+	// The time of a frame which the sort or the filter of the rows of a search takes, as SAssetView filters. A search can list millions
+	// of rows, whose sort in the default 2 ms of a frame takes many seconds
+	constexpr double SearchFrameMilliseconds = 15.0;
 
 	// The largest edge length of a Huge thumbnail in the Grid view, the MaxThumbnailSize of SAssetView for Huge
 	constexpr float HugeTileMaxThumbnailSize = 160.f;
@@ -352,6 +362,8 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 	Hierarchy->NavigableConditions.Compile(Queries::FEditorStorageQueryConditionCompileContext(Storage));
 
 	RootLocation = Storage->LookupMappedRow(Hierarchy->RootLocationDomain, Hierarchy->RootLocationKey);
+	// The view is not built yet, so no handler of OnExtraItemLocationsChanged is bound
+	UpdateExtraItemLocations({});
 	CurrentPath = BuildPathFromRoot(RootLocation);
 	if (!CurrentPath.IsEmpty())
 	{
@@ -386,6 +398,7 @@ SNavigableContentView::~SNavigableContentView()
 		FTSTicker::RemoveTicker(FavoriteRowsUpdateTicker);
 	}
 	TedsContentBrowser::Private::Palettes::OnPaletteContentsChanged().Remove(PaletteContentsChangedHandle);
+	UnbindCollectionEvents();
 	if (!SettingsName.IsNone() && UObjectInitialized())
 	{
 		UNavigableContentViewSettings::Get()->SaveConfig();
@@ -524,8 +537,20 @@ void SNavigableContentView::UpdateFavoriteRows()
 		{
 			// The row of the favorite is gone, such as after a compile which replaced the rows of the content source, or has the path of
 			// another favorite. The row of the path takes its place, once the content source has one
+			// Two rows can share the key, such as a hidden child and an extra item, so a row which the Favorites list shows goes first
 			const TArray<RowHandle> ItemRows = FindItemsByPathKey({ PathKey });
-			Reference->Row = ItemRows.IsEmpty() ? InvalidRowHandle : ItemRows[0];
+			const RowHandle* ListedRow = ItemRows.FindByPredicate([this](RowHandle Row) { return IsListedAndNotExcluded(Row); });
+			Reference->Row = ListedRow ? *ListedRow : (ItemRows.IsEmpty() ? InvalidRowHandle : ItemRows[0]);
+		}
+		else if (!IsListedAndNotExcluded(Reference->Row))
+		{
+			// The row of the favorite keeps its path, but the Favorites list hides it, such as after a hide of the row. Another row of the
+			// key which the list shows takes its place
+			const TArray<RowHandle> ItemRows = FindItemsByPathKey({ PathKey });
+			if (const RowHandle* ListedRow = ItemRows.FindByPredicate([this](RowHandle Row) { return IsListedAndNotExcluded(Row); }))
+			{
+				Reference->Row = *ListedRow;
+			}
 		}
 		// The change of the columns of the favorite row moves its columns, so the item row is read before it
 		const RowHandle ItemRow = Reference->Row;
@@ -534,7 +559,7 @@ void SNavigableContentView::UpdateFavoriteRows()
 		{
 			Storage->ChangeColumns(FavoriteRow).AddZeroed<FFavoriteTag>().Commit();
 			// The Favorites list shows only a row which the view lists, as each table viewer hides a row with FHideRowFromUITag
-			if (IsListedInFolder(ItemRow) && !(ExcludedItems && ExcludedItems(ItemRow)) && !NewFavoriteRows.Contains(ItemRow))
+			if (IsListedAndNotExcluded(ItemRow) && !NewFavoriteRows.Contains(ItemRow))
 			{
 				NewFavoriteRows.Add(ItemRow);
 				NewFavoriteEntryRows.Add(FavoriteRow);
@@ -789,10 +814,15 @@ void SNavigableContentView::LoadSettings()
 	bFavoritesSectionExpanded = Saved->bFavoritesSectionExpanded;
 	bTreeSectionExpanded = Saved->bTreeSectionExpanded;
 	bReadOnlyTreeSectionExpanded = Saved->bReadOnlyTreeSectionExpanded;
+	bCollectionsSectionExpanded = Saved->bCollectionsSectionExpanded;
 	SourcesPanelWidth = Saved->SourcesPanelWidth;
 	FiltersPanelWidth = Saved->FiltersPanelWidth;
 	DetailsPanelSize = Saved->DetailsPanelSize;
 	PinnedQueries = Saved->PinnedQueries;
+	// The toggles of the sources tree set these settings in a view with no settings menu too
+	bShowFavorites = Saved->bShowFavorites;
+	bShowDependencies = Saved->bShowDependencies;
+	bShowCollections = Saved->bShowCollections;
 	if (!bShowViewSettings)
 	{
 		for (TPair<EAssetViewType::Type, TArray<FName>>& ViewTypeColumns : HiddenColumnNames)
@@ -826,8 +856,6 @@ void SNavigableContentView::LoadSettings()
 	}
 	bSortGridDescending = Saved->bSortGridDescending;
 	bShowFolders = Saved->bShowFolders;
-	bShowFavorites = Saved->bShowFavorites;
-	bShowDependencies = Saved->bShowDependencies;
 	bShowAllFolder = Saved->bShowAllFolder;
 	// The search of a palette comes from the palette
 	if (!IsSearchPalette())
@@ -860,6 +888,7 @@ void SNavigableContentView::SaveSettings()
 	Saved.bShowFolders = bShowFolders;
 	Saved.bShowFavorites = bShowFavorites;
 	Saved.bShowDependencies = bShowDependencies;
+	Saved.bShowCollections = bShowCollections;
 	Saved.bShowAllFolder = bShowAllFolder;
 	Saved.bShowSourcesPanel = bShowSourcesPanel;
 	Saved.bShowDetailsPanel = bShowDetailsPanel;
@@ -867,13 +896,15 @@ void SNavigableContentView::SaveSettings()
 	Saved.bFavoritesSectionExpanded = bFavoritesSectionExpanded;
 	Saved.bTreeSectionExpanded = bTreeSectionExpanded;
 	Saved.bReadOnlyTreeSectionExpanded = bReadOnlyTreeSectionExpanded;
+	Saved.bCollectionsSectionExpanded = bCollectionsSectionExpanded;
 	Saved.SourcesPanelWidth = SourcesPanelWidth;
 	Saved.FiltersPanelWidth = FiltersPanelWidth;
 	Saved.DetailsPanelSize = DetailsPanelSize;
 	if (!IsSearchPalette())
 	{
-		Saved.SearchQueries = Search->GetSearchBadgeQueries();
-		Saved.InactiveSearchQueries = Search->GetInactiveSearchBadgeQueries();
+		// The badges of the user, not the badges of an active dynamic collection
+		Saved.SearchQueries = StashedUserSearch.IsSet() ? StashedUserSearch->Queries : Search->GetSearchBadgeQueries();
+		Saved.InactiveSearchQueries = StashedUserSearch.IsSet() ? StashedUserSearch->InactiveQueries : Search->GetInactiveSearchBadgeQueries();
 		Saved.SearchPills = MakeSavedSearchPills(*Search);
 	}
 	Saved.PinnedQueries = PinnedQueries;
@@ -917,7 +948,7 @@ void SNavigableContentView::SaveSessionState()
 	OnSaveSessionState.Broadcast(*this);
 	if (!IsSearchPalette())
 	{
-		TedsContentBrowser::Private::KeptSearchTexts.Add(SettingsName, Search->GetSearchText().ToString());
+		TedsContentBrowser::Private::KeptSearchTexts.Add(SettingsName, StashedUserSearch.IsSet() ? StashedUserSearch->Text : Search->GetSearchText().ToString());
 	}
 }
 
@@ -1128,6 +1159,42 @@ void SNavigableContentView::SetPinnedFilters(TConstArrayView<FString> Queries)
 			Search->ToggleSearchBadge(BadgeIndex);
 		}
 	}
+	// The search of the user comes back after a dynamic collection, so it takes the same changes of its pinned badges
+	if (StashedUserSearch.IsSet())
+	{
+		auto ContainsQuery = [this](TConstArrayView<FString> Queries, const FString& Query)
+		{
+			const FString QueryText = Search->GetQueryText(Query).Get(Query);
+			return Queries.ContainsByPredicate([this, &QueryText](const FString& Other)
+			{
+				return Search->GetQueryText(Other).Get(Other).Equals(QueryText, ESearchCase::IgnoreCase);
+			});
+		};
+		auto IsUnpinned = [this, &OldQueries, &ContainsQuery](const FString& Query)
+		{
+			return ContainsQuery(OldQueries, Query) && !IsQueryPinned(Query);
+		};
+		StashedUserSearch->Queries.RemoveAll(IsUnpinned);
+		StashedUserSearch->InactiveQueries.RemoveAll(IsUnpinned);
+		// A new pin turns on its badge, as in the search shown
+		for (const FString& New : PinnedQueries)
+		{
+			if (ContainsQuery(OldQueries, New))
+			{
+				continue;
+			}
+			// The pinned query takes the place of a stashed query of the same text, such as an inactive not(type:mesh) for type:mesh
+			auto MatchesNew = [&ContainsQuery, &New](const FString& Query)
+			{
+				return ContainsQuery(MakeArrayView(&New, 1), Query);
+			};
+			StashedUserSearch->InactiveQueries.RemoveAll(MatchesNew);
+			StashedUserSearch->Queries.RemoveAll(MatchesNew);
+			StashedUserSearch->Queries.Add(New);
+		}
+		// SetPinnedQueries saved the settings before this change of the search which they save
+		SaveSettings();
+	}
 }
 
 TSharedRef<SWidget> SNavigableContentView::MakePinnedFilterMenu()
@@ -1170,6 +1237,274 @@ bool SNavigableContentView::ShowsAllFolder() const
 const TArray<UE::Editor::DataStorage::RowHandle>& SNavigableContentView::GetCurrentFolders() const
 {
 	return CurrentFolders;
+}
+
+void SNavigableContentView::SetActiveCollection(const FCollectionRef& Collection)
+{
+	const bool bIsAlreadyActive = ActiveCollection.IsSet() && ActiveCollection.GetValue() == Collection;
+	if (!Hierarchy.IsSet() || IsPalette() || !Collection.IsValid() || bIsAlreadyActive)
+	{
+		return;
+	}
+	SaveSelectionInHistory();
+	bSelectionIsOfCollection = true;
+	UnbindCollectionEvents();
+	ActiveCollection = Collection;
+	ActiveDynamicQuery.Reset();
+	BindCollectionEvents();
+	// The current entry of the navigation history keeps its locations, so Back and the next view go to them
+	CurrentPath.Reset();
+	CurrentFolders.Reset();
+	ClearSelection();
+	SelectRowsOnNextTick({});
+	ApplyActiveCollection();
+	UpdateViewsForCurrentPath();
+	OnActiveCollectionChanged.Broadcast();
+}
+
+void SNavigableContentView::ReturnFromActiveCollection()
+{
+	if (!ActiveCollection.IsSet())
+	{
+		return;
+	}
+	TArray<UE::Editor::DataStorage::RowHandle> Locations = NavigationHistory.IsValidIndex(HistoryIndex) ? ResolveHistoryFolders(HistoryIndex) : TArray<UE::Editor::DataStorage::RowHandle>();
+	if (Locations.IsEmpty())
+	{
+		Locations = { RootLocation };
+	}
+	NavigateToFolders(MoveTemp(Locations));
+}
+
+const TOptional<FCollectionRef>& SNavigableContentView::GetActiveCollection() const
+{
+	return ActiveCollection;
+}
+
+FString SNavigableContentView::MakeDynamicCollectionQuery() const
+{
+	// Leaves out the active pills, as the Content Browser saves no filter of its filter bar in a search
+	TArray<FString> Words = { Search->JoinSearchBadgeQueries(GetBadgeQueriesToSave()), Search->GetFilteringSearchText() };
+	Words.RemoveAll([](const FString& Word) { return Word.TrimStartAndEnd().IsEmpty(); });
+	return FString::Join(Words, TEXT(" "));
+}
+
+void SNavigableContentView::ApplyActiveCollection()
+{
+	if (!ActiveCollection.IsSet())
+	{
+		return;
+	}
+	const FCollectionRef& Collection = ActiveCollection.GetValue();
+	ECollectionStorageMode::Type StorageMode = ECollectionStorageMode::Static;
+	Collection.Container->GetCollectionStorageMode(Collection.Name, Collection.Type, StorageMode);
+	if (StorageMode == ECollectionStorageMode::Static)
+	{
+		ActiveDynamicQuery.Reset();
+		RestoreUserSearch();
+		return;
+	}
+	FString SavedQuery;
+	Collection.Container->GetDynamicQueryText(Collection.Name, Collection.Type, SavedQuery);
+	// A change of the collection which keeps its saved search, such as a new color, keeps the edits of the user to the search box. The
+	// content source can convert the same saved search to another text later, such as after the scan of its items
+	if (ActiveDynamicQuery.IsSet() && ActiveDynamicQuery->Equals(SavedQuery, ESearchCase::CaseSensitive))
+	{
+		return;
+	}
+	ActiveDynamicQuery = SavedQuery;
+	const FString QueryText = ContentSource->GetSearchTextOfCollection(Collection).Get(SavedQuery);
+	// The search of the user is kept aside only once, so a change from one active dynamic collection to another still gives it back, as in
+	// SContentBrowser::SourcesChanged
+	if (!StashedUserSearch.IsSet())
+	{
+		StashedUserSearch = FUserSearch{
+			.Text = Search->GetSearchText().ToString(),
+			.bIsTyping = Search->IsTyping(),
+			.Queries = Search->GetSearchBadgeQueries(),
+			.InactiveQueries = Search->GetInactiveSearchBadgeQueries() };
+	}
+	// The search goes in as if the user typed it, so each query of the content source becomes a badge. The pinned filters and the pills
+	// of the Filters panel keep their state, as SContentBrowser keeps its filter bar for a dynamic collection
+	TArray<FString> PinnedBadgeQueries = Search->GetSearchBadgeQueries();
+	TArray<FString> InactivePinnedBadgeQueries = Search->GetInactiveSearchBadgeQueries();
+	PinnedBadgeQueries.RemoveAll([this](const FString& Query) { return !IsQueryPinned(Query); });
+	InactivePinnedBadgeQueries.RemoveAll([this](const FString& Query) { return !IsQueryPinned(Query); });
+	Search->SetSearchBadges(PinnedBadgeQueries, InactivePinnedBadgeQueries);
+	Search->CommitSearchText(FText::FromString(QueryText));
+}
+
+void SNavigableContentView::RestoreUserSearch()
+{
+	if (!StashedUserSearch.IsSet())
+	{
+		return;
+	}
+	const FUserSearch UserSearch = MoveTemp(StashedUserSearch.GetValue());
+	StashedUserSearch.Reset();
+	Search->SetSearchBadges(UserSearch.Queries, UserSearch.InactiveQueries);
+	// A committed text filters with its trailing words, which a typed text leaves out until the user finishes them
+	if (UserSearch.bIsTyping)
+	{
+		Search->SetSearchText(FText::FromString(UserSearch.Text));
+	}
+	else
+	{
+		Search->CommitSearchText(FText::FromString(UserSearch.Text));
+	}
+}
+
+bool SNavigableContentView::SearchesAllItems() const
+{
+	return Hierarchy.IsSet() && (ActiveCollection.IsSet() || IsPalette());
+}
+
+bool SNavigableContentView::IsStaticCollectionActive() const
+{
+	if (!ActiveCollection.IsSet())
+	{
+		return false;
+	}
+	ECollectionStorageMode::Type StorageMode = ECollectionStorageMode::Static;
+	return ActiveCollection->Container->GetCollectionStorageMode(ActiveCollection->Name, ActiveCollection->Type, StorageMode)
+		&& StorageMode == ECollectionStorageMode::Static;
+}
+
+ECollectionRecursionFlags::Flags SNavigableContentView::GetActiveCollectionRecursionMode() const
+{
+	return Hierarchy.IsSet() && bShowFolders ? ECollectionRecursionFlags::Self : ECollectionRecursionFlags::SelfAndChildren;
+}
+
+void SNavigableContentView::ClearActiveCollection()
+{
+	if (!ActiveCollection.IsSet())
+	{
+		return;
+	}
+	UnbindCollectionEvents();
+	ActiveCollection.Reset();
+	ActiveDynamicQuery.Reset();
+	RestoreUserSearch();
+	OnActiveCollectionChanged.Broadcast();
+}
+
+void SNavigableContentView::BindCollectionEvents()
+{
+	if (!ActiveCollection.IsSet())
+	{
+		return;
+	}
+	ICollectionContainer& Container = *ActiveCollection->Container;
+	auto IsActive = [this](const ICollectionContainer& ChangedContainer, const FCollectionNameType& Collection)
+	{
+		return ActiveCollection.IsSet() && ActiveCollection->Container.Get() == &ChangedContainer
+			&& ActiveCollection->Name == Collection.Name && ActiveCollection->Type == Collection.Type;
+	};
+	// The items of a child collection show too while GetActiveCollectionRecursionMode lists the children
+	auto ShowsItemsOf = [this, IsActive](const ICollectionContainer& ChangedContainer, const FCollectionNameType& Collection)
+	{
+		return IsActive(ChangedContainer, Collection) || (ActiveCollection.IsSet()
+			&& (GetActiveCollectionRecursionMode() & ECollectionRecursionFlags::Children)
+			&& TedsContentBrowser::Private::Collections::IsSelfOrChild(ActiveCollection.GetValue(), ChangedContainer, Collection));
+	};
+	auto ApplyContents = [this]()
+	{
+		// A dynamic collection shows the results of the search box, which ApplyActiveCollection changes only for a new saved search
+		const bool bWasDynamic = ActiveDynamicQuery.IsSet();
+		ApplyActiveCollection();
+		if (!bWasDynamic || !ActiveDynamicQuery.IsSet())
+		{
+			UpdateShownRowsKeepingSelection();
+		}
+	};
+	// A collection file changed on disk can name a new parent, which takes a shown child out of the active collection before this event
+	Container.OnCollectionUpdated().AddSPLambda(this, [this, ShowsItemsOf, ApplyContents](ICollectionContainer& ChangedContainer, const FCollectionNameType& Collection)
+	{
+		const bool bWasShown = ActiveCollection.IsSet() && ActiveCollection->Container.Get() == &ChangedContainer && ListedCollections.Contains(Collection);
+		if (bWasShown || ShowsItemsOf(ChangedContainer, Collection))
+		{
+			ApplyContents();
+		}
+	});
+	// A collection file found on disk can be a child with items
+	Container.OnCollectionCreated().AddSPLambda(this, [this, ApplyContents](ICollectionContainer&, const FCollectionNameType&)
+	{
+		if (GetActiveCollectionRecursionMode() & ECollectionRecursionFlags::Children)
+		{
+			ApplyContents();
+		}
+	});
+	Container.OnAssetsAddedToCollection().AddSPLambda(this, [ShowsItemsOf, ApplyContents](ICollectionContainer& ChangedContainer, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath>)
+	{
+		if (ShowsItemsOf(ChangedContainer, Collection))
+		{
+			ApplyContents();
+		}
+	});
+	Container.OnAssetsRemovedFromCollection().AddSPLambda(this, [ShowsItemsOf, ApplyContents](ICollectionContainer& ChangedContainer, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath>)
+	{
+		if (ShowsItemsOf(ChangedContainer, Collection))
+		{
+			ApplyContents();
+		}
+	});
+	// A child collection which moves in or out of the active collection adds or removes its items, so the view tests both parents
+	Container.OnCollectionReparented().AddSPLambda(this, [ShowsItemsOf, ApplyContents](ICollectionContainer& ChangedContainer, const FCollectionNameType& Collection,
+		const TOptional<FCollectionNameType>& OldParent, const TOptional<FCollectionNameType>& NewParent)
+	{
+		if ((OldParent.IsSet() && ShowsItemsOf(ChangedContainer, OldParent.GetValue())) || (NewParent.IsSet() && ShowsItemsOf(ChangedContainer, NewParent.GetValue())))
+		{
+			ApplyContents();
+		}
+	});
+	Container.OnCollectionRenamed().AddSPLambda(this, [this, IsActive](ICollectionContainer& ChangedContainer, const FCollectionNameType& OldCollection, const FCollectionNameType& NewCollection)
+	{
+		if (IsActive(ChangedContainer, OldCollection))
+		{
+			ActiveCollection = FCollectionRef(ActiveCollection->Container, NewCollection);
+			OnActiveCollectionChanged.Broadcast();
+		}
+	});
+	// A destroyed collection has no parent to test, so any destroyed collection reads the items again while the children show
+	Container.OnCollectionDestroyed().AddSPLambda(this, [this, IsActive, ApplyContents](ICollectionContainer& ChangedContainer, const FCollectionNameType& Collection)
+	{
+		if (IsActive(ChangedContainer, Collection))
+		{
+			ReturnFromActiveCollection();
+		}
+		else if (GetActiveCollectionRecursionMode() & ECollectionRecursionFlags::Children)
+		{
+			ApplyContents();
+		}
+	});
+	FCollectionManagerModule::GetModule().Get().OnCollectionContainerDestroyed().AddSPLambda(this, [this](const TSharedRef<ICollectionContainer>& DestroyedContainer)
+	{
+		if (ActiveCollection.IsSet() && ActiveCollection->Container == DestroyedContainer)
+		{
+			ReturnFromActiveCollection();
+		}
+	});
+}
+
+void SNavigableContentView::UnbindCollectionEvents()
+{
+	if (!ActiveCollection.IsSet())
+	{
+		return;
+	}
+	ICollectionContainer& Container = *ActiveCollection->Container;
+	// The collection manager can shut down before a Content Browser tab
+	if (FCollectionManagerModule::IsModuleAvailable())
+	{
+		FCollectionManagerModule::GetModule().Get().OnCollectionContainerDestroyed().RemoveAll(this);
+	}
+	Container.OnCollectionUpdated().RemoveAll(this);
+	Container.OnCollectionCreated().RemoveAll(this);
+	Container.OnAssetsAddedToCollection().RemoveAll(this);
+	Container.OnAssetsRemovedFromCollection().RemoveAll(this);
+	Container.OnCollectionReparented().RemoveAll(this);
+	Container.OnCollectionRenamed().RemoveAll(this);
+	Container.OnCollectionDestroyed().RemoveAll(this);
 }
 
 FSlateColor SNavigableContentView::GetNavigableRowColor() const
@@ -1267,7 +1602,179 @@ void SNavigableContentView::FindColumnSearchersAndNameSorter()
 TedsContentBrowser::Private::FContentSourceRowTree SNavigableContentView::GetRowTree() const
 {
 	check(Hierarchy.IsSet());
-	return { .Storage = *Storage, .Hierarchy = *Hierarchy, .RootLocation = RootLocation, .NameSearchers = NameSearchers };
+	return { .Storage = *Storage, .Hierarchy = *Hierarchy, .RootLocation = RootLocation, .NameSearchers = NameSearchers, .ExtraItemLocations = &ExtraItemLocations };
+}
+
+TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::UpdateExtraItemLocations(TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!Hierarchy.IsSet() || !Hierarchy->FindExtraItems)
+	{
+		return {};
+	}
+	TMap<RowHandle, RowHandle> Locations;
+	if (ChangedItems.IsEmpty())
+	{
+		Locations = GetRowTree().FindExtraItemLocations(RootLocation);
+	}
+	else
+	{
+		using FRowTree = TedsContentBrowser::Private::FContentSourceRowTree;
+		const FRowTree OldTree = GetRowTree();
+		// Returns true for a location which the walk from RootLocation reaches in Tree: each row of its path below RootLocation is navigable
+		auto IsReachedIn = [this](const FRowTree& Tree, RowHandle Location)
+		{
+			const TArray<RowHandle> Path = Tree.BuildPathFromRoot(Location);
+			return !Path.IsEmpty() && Algo::AllOf(MakeArrayView(Path).RightChop(1), [this](RowHandle Row) { return IsNavigableRow(Row); });
+		};
+		// The content source passes each changed item with its location, so the view asks again only the locations in ChangedItems
+		TArray<RowHandle> ChangedLocations;
+		// A removed row, or a row on the path of an extra item which left RootLocation or stopped being navigable, takes extra items away
+		bool bCanLoseItems = false;
+		for (const RowHandle Row : ChangedItems)
+		{
+			if (Row == RootLocation || (IsNavigableRow(Row) && !BuildPathFromRoot(Row).IsEmpty()))
+			{
+				ChangedLocations.AddUnique(Row);
+			}
+			// A moved extra item can name only its new location, so its old location is asked again too
+			const RowHandle* OldLocation = ExtraItemLocations.Find(Row);
+			if (OldLocation)
+			{
+				ChangedLocations.AddUnique(*OldLocation);
+			}
+			const bool bIsOnItemPath = ExtraItemPathRows.Contains(Row);
+			bCanLoseItems |= (OldLocation || bIsOnItemPath) && (!Storage->IsRowAssigned(Row) || (bIsOnItemPath && !IsReachedIn(OldTree, Row)));
+		}
+		if (ChangedLocations.IsEmpty() && !bCanLoseItems)
+		{
+			return {};
+		}
+		Locations = ExtraItemLocations;
+		// The items of every changed location go before the walks below, so an item which moved between two of them takes its new
+		// location. Each navigable item takes its own items with it
+		TArray<RowHandle> RemovedItems;
+		TArray<RowHandle> PendingLocations = ChangedLocations;
+		TSet<RowHandle> EmptiedLocations;
+		while (!PendingLocations.IsEmpty())
+		{
+			const RowHandle PendingLocation = PendingLocations.Pop(EAllowShrinking::No);
+			bool bIsAlreadyEmptied = false;
+			EmptiedLocations.Add(PendingLocation, &bIsAlreadyEmptied);
+			const TArray<RowHandle>* OldItems = bIsAlreadyEmptied ? nullptr : ExtraItemsByLocation.Find(PendingLocation);
+			for (const RowHandle Item : OldItems ? *OldItems : TArray<RowHandle>())
+			{
+				Locations.Remove(Item);
+				RemovedItems.Add(Item);
+				PendingLocations.Add(Item);
+			}
+		}
+		for (const RowHandle Row : ChangedLocations)
+		{
+			// A removed location lists nothing. An extra item which its location no longer lists went with the items of that location,
+			// unless it moved into NavigationHierarchy, where its own items stay
+			const bool bIsDroppedItem = ExtraItemLocations.Contains(Row) && !Locations.Contains(Row)
+				&& Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Row) == InvalidRowHandle;
+			if (!Storage->IsRowAssigned(Row) || bIsDroppedItem)
+			{
+				continue;
+			}
+			TMap<RowHandle, RowHandle> FoundLocations;
+			if (ExtraItemPathRows.Contains(Row))
+			{
+				// The record holds the extra items of the other locations below Row, so only Row is asked, and each navigable item is
+				// walked down
+				for (const RowHandle Item : Hierarchy->FindExtraItems(Row))
+				{
+					if (Storage->IsRowAvailable(Item) && !FoundLocations.Contains(Item))
+					{
+						FoundLocations.Add(Item, Row);
+						if (IsNavigableRow(Item))
+						{
+							FoundLocations.Append(OldTree.FindExtraItemLocations(Item));
+						}
+					}
+				}
+			}
+			else
+			{
+				// The record holds no extra item below Row, such as for a location which moved below RootLocation, so the walk goes down
+				// each location below it
+				FoundLocations = OldTree.FindExtraItemLocations(Row);
+			}
+			for (const TPair<RowHandle, RowHandle>& ItemLocation : FoundLocations)
+			{
+				// An item which another location lists keeps that location, as in FindExtraItemLocations
+				if (!Locations.Contains(ItemLocation.Key))
+				{
+					Locations.Add(ItemLocation.Key, ItemLocation.Value);
+				}
+			}
+		}
+		// An extra item which its location no longer lists can hold the location of other extra items below it
+		bCanLoseItems |= Algo::AnyOf(RemovedItems, [&Locations](RowHandle Item) { return !Locations.Contains(Item); });
+		if (bCanLoseItems)
+		{
+			// Each extra item which is gone, or whose location the walk from RootLocation no longer reaches, goes
+			const FRowTree Tree = { .Storage = *Storage, .Hierarchy = *Hierarchy, .RootLocation = RootLocation, .NameSearchers = NameSearchers,
+				.ExtraItemLocations = &Locations };
+			for (bool bHasRemovedItems = true; bHasRemovedItems;)
+			{
+				bHasRemovedItems = false;
+				// The items of one location share its result, which a removal changes, so each pass tests the locations again
+				TMap<RowHandle, bool> IsReachedByLocation;
+				for (TMap<RowHandle, RowHandle>::TIterator It = Locations.CreateIterator(); It; ++It)
+				{
+					const bool* bCachedIsReached = IsReachedByLocation.Find(It.Value());
+					const bool bIsReached = bCachedIsReached ? *bCachedIsReached : IsReachedByLocation.Add(It.Value(), IsReachedIn(Tree, It.Value()));
+					if (!Storage->IsRowAssigned(It.Key()) || !bIsReached)
+					{
+						It.RemoveCurrent();
+						bHasRemovedItems = true;
+					}
+				}
+			}
+		}
+	}
+	TArray<RowHandle> MovedItems;
+	if (!Locations.OrderIndependentCompareEqual(ExtraItemLocations))
+	{
+		for (const TPair<RowHandle, RowHandle>& ItemLocation : Locations)
+		{
+			const RowHandle* OldLocation = ExtraItemLocations.Find(ItemLocation.Key);
+			if (!OldLocation || *OldLocation != ItemLocation.Value)
+			{
+				MovedItems.Add(ItemLocation.Key);
+			}
+		}
+		for (const TPair<RowHandle, RowHandle>& ItemLocation : ExtraItemLocations)
+		{
+			if (!Locations.Contains(ItemLocation.Key))
+			{
+				MovedItems.Add(ItemLocation.Key);
+			}
+		}
+		ExtraItemLocations = MoveTemp(Locations);
+		ExtraItemsByLocation.Reset();
+		for (const TPair<RowHandle, RowHandle>& ItemLocation : ExtraItemLocations)
+		{
+			ExtraItemsByLocation.FindOrAdd(ItemLocation.Value).Add(ItemLocation.Key);
+		}
+	}
+	// A location which moved keeps its extra items and names itself, so the rows of the paths are read again when a row of a path changes
+	const bool bCanMovePaths = !MovedItems.IsEmpty() || ChangedItems.IsEmpty()
+		|| Algo::AnyOf(ChangedItems, [this](RowHandle Row) { return ExtraItemPathRows.Contains(Row); });
+	if (bCanMovePaths)
+	{
+		ExtraItemPathRows.Reset();
+		const TedsContentBrowser::Private::FContentSourceRowTree Tree = GetRowTree();
+		for (const TPair<RowHandle, TArray<RowHandle>>& LocationItems : ExtraItemsByLocation)
+		{
+			ExtraItemPathRows.Append(Tree.BuildPathFromRoot(LocationItems.Key));
+		}
+	}
+	return MovedItems;
 }
 
 FString SNavigableContentView::GetItemName(UE::Editor::DataStorage::RowHandle Row) const
@@ -1338,8 +1845,7 @@ FString SNavigableContentView::GetSearchedItemPath(UE::Editor::DataStorage::RowH
 		return TEXT("/");
 	}
 	// As GetItemPath: the names below RootLocation, which the folders above Row give once for all their rows
-	const RowHandle Parent = Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Row);
-	const TOptional<FString> FolderPath = FindSearchedFolderPath(Parent, 0);
+	const TOptional<FString> FolderPath = FindSearchedFolderPath(GetParentRow(Row), 0);
 	return FolderPath.IsSet() ? FolderPath.GetValue() + TEXT('/') + RowName : FString();
 }
 
@@ -1374,7 +1880,7 @@ TOptional<FString> SNavigableContentView::FindSearchedFolderPath(UE::Editor::Dat
 	// A folder above an item, such as a row inside an asset, gives no path, as GetItemPath
 	else if (Folder != InvalidRowHandle && Depth < TedsContentBrowser::Private::MaxPathDepth && IsNavigableRow(Folder))
 	{
-		const TOptional<FString> ParentPath = FindSearchedFolderPath(Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Folder), Depth + 1);
+		const TOptional<FString> ParentPath = FindSearchedFolderPath(GetParentRow(Folder), Depth + 1);
 		if (ParentPath.IsSet())
 		{
 			Path = ParentPath.GetValue() + TEXT('/') + GetItemName(Folder);
@@ -1475,23 +1981,26 @@ UE::Editor::DataStorage::RowHandle SNavigableContentView::FindItemByPath(FString
 	}
 	TArray<FString> PathLabels;
 	FString(Path.RightChop(1)).ParseIntoArray(PathLabels, TEXT("/"), /*InCullEmpty=*/ false);
-	RowHandle Row = RootLocation;
-	for (int32 LabelIndex = 0; LabelIndex < PathLabels.Num(); ++LabelIndex)
+	// Two locations of one name in one location, such as a child and an extra item, hold their own rows, so each name of the path can
+	// match several rows
+	TArray<RowHandle> MatchedRows = { RootLocation };
+	for (int32 LabelIndex = 0; LabelIndex < PathLabels.Num() && !MatchedRows.IsEmpty(); ++LabelIndex)
 	{
 		const bool bIsFollowedBySlash = LabelIndex < PathLabels.Num() - 1;
-		const RowHandle Child = FindChildRowByName(Row, PathLabels[LabelIndex], bIsFollowedBySlash ? EChildRowKind::Folder : LastNameKind);
-		if (Child == InvalidRowHandle)
-		{
-			return InvalidRowHandle;
-		}
-		Row = Child;
+		MatchedRows = FindChildRowsByName(MatchedRows, PathLabels[LabelIndex], bIsFollowedBySlash ? EChildRowKind::Folder : LastNameKind);
 	}
-	return Row;
+	if (MatchedRows.IsEmpty())
+	{
+		return InvalidRowHandle;
+	}
+	// Two rows can share the path, such as a hidden child and an extra item, so a row which the item list shows goes first
+	const RowHandle* ListedRow = MatchedRows.FindByPredicate([this](RowHandle Row) { return IsListedAndNotExcluded(Row); });
+	return ListedRow ? *ListedRow : MatchedRows[0];
 }
 
-UE::Editor::DataStorage::RowHandle SNavigableContentView::FindChildRowByName(UE::Editor::DataStorage::RowHandle Row, const FString& Name, TedsContentBrowser::Private::EChildRowKind Kind) const
+TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::FindChildRowsByName(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows, const FString& Name, TedsContentBrowser::Private::EChildRowKind Kind) const
 {
-	return GetRowTree().FindChildRowByName(Row, Name, Kind);
+	return GetRowTree().FindChildRowsByName(Rows, Name, Kind);
 }
 
 void SNavigableContentView::BrowseToRow(UE::Editor::DataStorage::RowHandle Row)
@@ -1510,13 +2019,15 @@ void SNavigableContentView::BrowseToRow(UE::Editor::DataStorage::RowHandle Row)
 	if (IsListedInFolder(Row))
 	{
 		TurnOffFiltersHidingRows({ Row });
-		NavigateTo(Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Row));
+		NavigateTo(GetParentRow(Row));
 		SelectRowsOnNextTick({ Row });
 	}
 }
 
 void SNavigableContentView::TurnOffFiltersHidingRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)
 {
+	// The search of the user comes back first, so the filters turned off below are the ones of the user, not of a dynamic collection
+	ClearActiveCollection();
 	if (const TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> TextSearch = MakeTextSearch())
 	{
 		const bool bHidesRow = Algo::AnyOf(Rows, [this, &TextSearch](UE::Editor::DataStorage::RowHandle Row)
@@ -1633,16 +2144,21 @@ bool SNavigableContentView::IsListedBelowCurrentFolders(UE::Editor::DataStorage:
 	{
 		return false;
 	}
-	// The user is in the current folders, so only the folders below the deepest current folder above the row can hide it. RootLocation
-	// lists the rows below it as a folder does. The rows of a folder share its result, which ListedFolders keeps
+	// The user is in the current locations, so only the locations below the deepest current location above the row can hide it. The rows
+	// of a location share its result, which ListedFolders keeps
 	TArray<RowHandle, TInlineAllocator<16>> Folders;
 	bool bIsListed = false;
-	for (RowHandle Folder = Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Row);; Folder = Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Folder))
+	for (RowHandle Folder = GetParentRow(Row);; Folder = GetParentRow(Folder))
 	{
-		if (Folder == InvalidRowHandle || Folders.Num() >= TedsContentBrowser::Private::MaxPathDepth)
+		if (Folder == InvalidRowHandle)
 		{
 			bIsListed = false;
 			break;
+		}
+		// A location near the top of a walk which stops here can be close enough to a current location, so no result is kept
+		if (Folders.Num() >= TedsContentBrowser::Private::MaxPathDepth)
+		{
+			return false;
 		}
 		if (const bool* bKnown = ListedFolders.Find(Folder))
 		{
@@ -1651,8 +2167,10 @@ bool SNavigableContentView::IsListedBelowCurrentFolders(UE::Editor::DataStorage:
 		}
 		if (Folder == RootLocation || CurrentFolders.Contains(Folder))
 		{
-			bIsListed = true;
-			ListedFolders.Add(Folder, true);
+			// The query of a content source with extra items holds the rows of every location, so a row which reaches RootLocation before
+			// one of CurrentFolders is listed only by a search of all the items, such as the search of a dynamic collection
+			bIsListed = CurrentFolders.Contains(Folder) || SearchesAllItems();
+			ListedFolders.Add(Folder, bIsListed);
 			break;
 		}
 		Folders.Add(Folder);
@@ -1672,9 +2190,16 @@ bool SNavigableContentView::IsListedInFolder(UE::Editor::DataStorage::RowHandle 
 	return Hierarchy.IsSet() && GetRowTree().IsListedInFolder(Row);
 }
 
+bool SNavigableContentView::IsListedAndNotExcluded(UE::Editor::DataStorage::RowHandle Row) const
+{
+	return IsListedInFolder(Row) && !(ExcludedItems && ExcludedItems(Row)) && GetRowTree().IsShownByQuery(Row, QueryDescription);
+}
+
 void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(ChangedItems.IsEmpty() ? TEXT("[TedsContentBrowser] OnContentSourceItemsChanged all") : TEXT("[TedsContentBrowser] OnContentSourceItemsChanged some"));
+	// The walks up below read the locations of the extra items after the change
+	const TArray<UE::Editor::DataStorage::RowHandle> MovedExtraItems = UpdateExtraItemLocations(ChangedItems);
 	// The path of a row holds the names of the folders above it, so a renamed folder changes the path of each row below it, which a
 	// search text reads. A row inside an item gives no path, so a changed item, such as a new asset with rows inside it, changes no path
 	// and the search tests only the changed rows again, not the millions of rows of a search of all the levels
@@ -1712,6 +2237,11 @@ void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Edit
 	if (QueryRows && (ChangedItems.IsEmpty() || TedsContentBrowser::Private::IsAnyRowChanged(ChangedItems, TConstArrayView<UE::Editor::DataStorage::RowHandle>(QueryRows->GetRows()))))
 	{
 		QueryRows->MarkValuesChanged();
+	}
+	// A changed location or row can move rows below or out of the current locations, which keeps their tables
+	if (BelowLocationsQueryRows && (bCanChangePaths || TedsContentBrowser::Private::IsAnyRowChanged(ChangedItems, TConstArrayView<UE::Editor::DataStorage::RowHandle>(BelowLocationsQueryRows->GetRows()))))
+	{
+		BelowLocationsQueryRows->MarkValuesChanged();
 	}
 	for (const TSharedPtr<TedsContentBrowser::Private::FAllLevelQueryResultsNode>& QueryResults : AllLevelQueryResults)
 	{
@@ -1769,6 +2299,27 @@ void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Edit
 	if (IsPalette() && PalettePathKeys.IsSet())
 	{
 		UpdateShownRowsKeepingSelection();
+	}
+	// The list of a static collection is made again for a change of one of its rows, or of a location which can hide a row below it. A
+	// line of the collection which names no row yet gets its row with a change of all the rows, or with an update event of the collection
+	if (IsStaticCollectionActive())
+	{
+		const TSet<UE::Editor::DataStorage::RowHandle> ListedCollectionRowSet(ListedCollectionRows);
+		auto IsListedInCollection = [&ListedCollectionRowSet](UE::Editor::DataStorage::RowHandle Row) { return ListedCollectionRowSet.Contains(Row); };
+		// An extra item can lose its location with no change of its own row, such as when the content source names only a removed location.
+		// A moved extra location moves the rows below it too, which MovedExtraItems does not hold, so any moved extra item makes the list
+		// again. A removed location has no columns left, so it reads as an item
+		const bool bIsCollectionChanged = bCanChangePaths || Algo::AnyOf(ChangedItems, IsListedInCollection) || !MovedExtraItems.IsEmpty();
+		if (bIsCollectionChanged)
+		{
+			UpdateShownRowsKeepingSelection(/*bHoldsLastRows=*/ true);
+		}
+	}
+	// The navigation tree can run OnNavigableRowsChanged at once for a moved extra location, which resolves the history by its paths,
+	// so the broadcast comes after the history takes the new paths
+	if (!MovedExtraItems.IsEmpty())
+	{
+		OnExtraItemLocationsChanged.Broadcast();
 	}
 	OnItemsChanged.Broadcast(ChangedItems);
 }
@@ -1860,7 +2411,7 @@ void SNavigableContentView::CacheSearchedFolderPaths(TConstArrayView<UE::Editor:
 	ParallelFor(TEXT("NavigableContentViewSearchRows"), Rows.Num(), 256,
 		[this, Rows, &Parents, &IsFolderMissing, bChecksFolders, bUsesWordMasks](int32 Index)
 	{
-		Parents[Index] = Hierarchy.IsSet() ? Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Rows[Index]) : InvalidRowHandle;
+		Parents[Index] = Hierarchy.IsSet() ? GetParentRow(Rows[Index]) : InvalidRowHandle;
 		if (bChecksFolders && !(bUsesWordMasks ? SearchedFolderWordMasks.Contains(Parents[Index]) : SearchedFolderPaths.Contains(Parents[Index])))
 		{
 			IsFolderMissing[Index].AtomicSet(true);
@@ -1934,106 +2485,97 @@ TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> SNavigableContentV
 	return MakeShared<const TedsContentBrowser::Private::FRowTextSearch>(FilteringSearchText, bSearchesPaths);
 }
 
-TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView::MakePaletteQueryStack()
+TSharedRef<TedsContentBrowser::Private::FRowSearchNode> SNavigableContentView::MakeSearchNode(TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> Rows,
+	TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> TextSearch, TedsContentBrowser::Private::FSearchBadgeFilters BadgeFilters)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const bool bTestsBadgesInParallel = BadgeFilters.HasRowFilters() && BadgeFilters.CanTestOnAnyThread();
+	TFunction<bool(RowHandle)> PassesBadges;
+	if (BadgeFilters.HasRowFilters())
+	{
+		PassesBadges = [BadgeFilters = MoveTemp(BadgeFilters)](RowHandle Row)
+		{
+			return BadgeFilters.PassesFilters(Row);
+		};
+	}
+	TFunction<TedsContentBrowser::Private::FRowSearchText(RowHandle)> ReadSearchedText;
+	if (TextSearch)
+	{
+		// The search node calls ReadSearchedText in the updates of the table viewer of this view, which wait for the worker threads of
+		// ReadRowTextInParallel below
+		ReadSearchedText = [WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), TextSearch](RowHandle Row)
+		{
+			const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
+			return PinnedView ? PinnedView->ReadRowSearchText(Row, *TextSearch) : TedsContentBrowser::Private::FRowSearchText();
+		};
+	}
+	const TSharedRef<TedsContentBrowser::Private::FRowSearchNode> Node = MakeShared<TedsContentBrowser::Private::FRowSearchNode>(Rows, *Storage, TextSearch, MoveTemp(ReadSearchedText), MoveTemp(PassesBadges));
+	// The name and the path only read TEDS once the paths of the locations are cached. The text of a column can come from a cell
+	// constructor which keeps caches, so a search which tests a column reads on the game thread. The searchers of the name column,
+	// which GetItemName calls on worker threads, must only read TEDS
+	const bool bReadsTextInParallel = TextSearch && !CanSearchTestColumns(*TextSearch);
+	if (bReadsTextInParallel || (!TextSearch && bTestsBadgesInParallel))
+	{
+		Node->ReadRowTextInParallel([WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), TextSearch](TConstArrayView<RowHandle> SearchedRows)
+		{
+			if (const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin(); PinnedView && TextSearch)
+			{
+				PinnedView->CacheSearchedFolderPaths(SearchedRows, TextSearch.Get());
+			}
+		}, bTestsBadgesInParallel);
+	}
+	return Node;
+}
+
+TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView::MakeItemListQueryStack(const TArray<UE::Editor::DataStorage::RowHandle>& InPickedRows, bool bKeepsPickedOrder)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace TedsContentBrowser::Private;
 
-	// Adds a search node for TextSearch and BadgeFilters on Rows, and returns it, or null when they filter nothing
-	auto MakeSearchNode = [this](TSharedRef<QueryStack::IRowNode>& Rows, TSharedPtr<const FRowTextSearch> TextSearch, FSearchBadgeFilters BadgeFilters)
-		-> TSharedPtr<FRowSearchNode>
-	{
-		if (!TextSearch && !BadgeFilters.HasRowFilters())
-		{
-			return nullptr;
-		}
-		Rows = MakeShared<FChangedRowsNode>(Rows, FSimpleDelegate());
-		TFunction<bool(RowHandle)> PassesBadges;
-		if (BadgeFilters.HasRowFilters())
-		{
-			PassesBadges = [BadgeFilters = MoveTemp(BadgeFilters)](RowHandle Row)
-			{
-				return BadgeFilters.PassesFilters(Row);
-			};
-		}
-		TFunction<FRowSearchText(RowHandle)> ReadSearchedText;
-		if (TextSearch)
-		{
-			ReadSearchedText = [WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), TextSearch](RowHandle Row)
-			{
-				const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
-				return PinnedView ? PinnedView->ReadRowSearchText(Row, *TextSearch) : FRowSearchText();
-			};
-		}
-		TSharedRef<FRowSearchNode> Node = MakeShared<FRowSearchNode>(Rows, *Storage, TextSearch, MoveTemp(ReadSearchedText), MoveTemp(PassesBadges));
-		Rows = Node;
-		SearchChain.Add(Node);
-		return Node;
-	};
-	auto MergeConditions = [this](FQueryDescription& Query, const TOptional<Queries::FConditions>& Conditions)
-	{
-		if (Conditions.IsSet())
-		{
-			Query.Conditions = Query.Conditions.IsSet() ? Query.Conditions.GetValue() && Conditions.GetValue() : Conditions.GetValue();
-			Query.Conditions->Compile(Queries::FEditorStorageQueryConditionCompileContext(Storage));
-		}
-	};
-
-	const bool bListsPickedRows = PalettePathKeys.IsSet();
 	// Picked rows come from no query, so each badge of the user tests them
-	FSearchBadgeFilters UserBadges = Search->MakeSearchBadgeFilters(QueryDescription, /*bFilterInQuery*/ !bListsPickedRows);
-	TSharedRef<QueryStack::IRowNode> Rows = MakeShared<QueryStack::FRowArrayNode>();
+	FSearchBadgeFilters UserBadges = Search->MakeSearchBadgeFilters(QueryDescription, /*bFilterInQuery*/ false);
 	AllLevelRows.Reset();
 	QueryRows.Reset();
+	BelowLocationsQueryRows.Reset();
+	BelowLocationsFilter.Reset();
 	AllLevelQueryResults.Reset();
 	SearchNode.Reset();
 	SearchChain.Reset();
-	if (bListsPickedRows)
+	// A palette shows each item picked by the user, even in a hidden location. The key of a picked item also gives each other row of its
+	// path, so the rows which the view hides everywhere go, such as a row which the query leaves out. A collection shows only the items
+	// which its content source shows in a location
+	TArray<RowHandle> PickedRows = InPickedRows;
+	PickedRows.RemoveAll([this](RowHandle Row)
 	{
-		// The items in the order of the palette, which each change of the palette or of the rows lists again
-		const TArray<RowHandle> PickedRows = FindItemsByPathKey(PalettePathKeys.GetValue());
-		FRowHandleArray PickedArray;
-		PickedArray.Append(PickedRows, FRowHandleArray::EFlags::IsUnique);
-		TSharedRef<QueryStack::FRowArrayNode> PickedNode = MakeShared<QueryStack::FRowArrayNode>(MoveTemp(PickedArray));
-		// A new array node has the uninitialized revision, which the nodes after it never read
-		PickedNode->MarkDirty();
-		Rows = PickedNode;
-	}
-	else
+		return (ExcludedItems && ExcludedItems(Row))
+			|| (Hierarchy.IsSet() && !GetRowTree().IsShownByQuery(Row, QueryDescription))
+			|| (ActiveCollection.IsSet() ? !IsListedInFolder(Row) : Storage->HasColumns<FHideRowFromUITag>(Row));
+	});
+	FRowHandleArray PickedArray;
+	PickedArray.Append(PickedRows, FRowHandleArray::EFlags::IsUnique);
+	TSharedRef<QueryStack::FRowArrayNode> PickedNode = MakeShared<QueryStack::FRowArrayNode>(MoveTemp(PickedArray));
+	// A new array node has the uninitialized revision, which the nodes after it never read
+	PickedNode->MarkDirty();
+	TSharedRef<QueryStack::IRowNode> Rows = PickedNode;
+	if (ActiveCollection.IsSet())
 	{
-		FQueryDescription Query = QueryDescription;
-		MergeConditions(Query, UserBadges.QueryConditions);
-		Query.DescendantOfConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .ReferenceRow = RootLocation });
-		Rows = AddQueryRowsNode(AllLevelQueryResults.Add_GetRef(
-			MakeShared<FAllLevelQueryResultsNode>(*Storage, MakeShared<QueryStack::FQueryNode>(*Storage, MoveTemp(Query)))).ToSharedRef());
-		if (ExcludedItems)
-		{
-			Rows = MakeShared<QueryStack::FRowFilterNode>(Storage, Rows,
-				[ExcludedItems = ExcludedItems](Queries::TConstQueryContext<Queries::CurrentRowInfo> Context)
-				{
-					return !ExcludedItems(Context.GetCurrentRow());
-				});
-		}
-		Rows = MakeShared<QueryStack::FRowFilterNode>(Storage, Rows,
-			[](Queries::TConstQueryContext<Queries::CurrentRowInfo, Queries::CurrentTableInfo> Context)
-			{
-				return !Context.CurrentTableHasColumns<FHideRowFromUITag>();
-			});
-		// As the search of all the levels, with no folder: a palette lists items
-		AllLevelRows = MakeShared<FChangedRowsNode>(Rows, FSimpleDelegate());
-		Rows = MakeShared<QueryStack::FRowFilterNode>(Storage,
-			AllLevelRows.ToSharedRef(),
-			[WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this))](Queries::TConstQueryContext<Queries::CurrentRowInfo> Context)
-			{
-				const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
-				return !PinnedView || (PinnedView->IsListedInFolder(Context.GetCurrentRow()) && !PinnedView->IsNavigableRow(Context.GetCurrentRow()));
-			});
+		// Repeating keeps the rows which are both in the collection and in the results of the query of the content source. The merge
+		// sorts every row of the query, and the query has no relation condition, so it runs again only when one of its tables gains or
+		// loses a row
+		const TSharedRef<QueryStack::FQueryNode> QueryNode = MakeShared<QueryStack::FQueryNode>(*Storage, QueryDescription);
+		const TSharedRef<QueryStack::IRowNode> QueryResults = MakeShared<QueryStack::FRowQueryResultsNode>(*Storage, QueryNode,
+			QueryStack::FRowQueryResultsNode::ESyncActions::RefreshOnUpdate);
+		Rows = MakeShared<QueryStack::FRowMergeNode>(TArray<TSharedPtr<QueryStack::IRowNode>>({ PickedNode, QueryResults }), QueryStack::FRowMergeNode::EMergeApproach::Repeating);
 	}
 	const TSharedPtr<const FRowTextSearch> UserTextSearch = MakeTextSearch();
 	bShownRowsSearchPaths = UserTextSearch && UserTextSearch->SearchesPaths();
-	if (TSharedPtr<FRowSearchNode> UserSearchNode = MakeSearchNode(Rows, UserTextSearch, MoveTemp(UserBadges)))
+	if (UserTextSearch || UserBadges.HasRowFilters())
 	{
-		SearchNode = UserSearchNode;
+		Rows = MakeShared<FChangedRowsNode>(Rows, FSimpleDelegate());
+		SearchNode = MakeSearchNode(Rows, UserTextSearch, MoveTemp(UserBadges));
+		SearchChain.Add(SearchNode);
+		Rows = SearchNode.ToSharedRef();
 	}
 	ChangedRows = MakeShared<FChangedRowsNode>(Rows, FSimpleDelegate::CreateSPLambda(this, [this]()
 	{
@@ -2041,8 +2583,7 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	}));
 	Rows = ChangedRows.ToSharedRef();
 	NameSortNode.Reset();
-	// Picked items keep the order of the palette
-	if (NameSorter && !bListsPickedRows)
+	if (NameSorter && !bKeepsPickedOrder)
 	{
 		NameSortNode = MakeShared<QueryStack::FRowSortNode>(*Storage, Rows, NameSorter);
 		Rows = NameSortNode.ToSharedRef();
@@ -2066,8 +2607,7 @@ TedsContentBrowser::Private::FRowSearchText SNavigableContentView::ReadRowSearch
 		TOptional<uint32> FolderWordMask;
 		if (!TextSearch.GetPlainWords().IsEmpty() && Hierarchy.IsSet() && Row != RootLocation)
 		{
-			const UE::Editor::DataStorage::RowHandle Parent = Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Row);
-			FolderWordMask = FindSearchedFolderWordMask(Parent, TextSearch);
+			FolderWordMask = FindSearchedFolderWordMask(GetParentRow(Row), TextSearch);
 		}
 		if (FolderWordMask.IsSet())
 		{
@@ -2107,10 +2647,13 @@ TedsContentBrowser::Private::FRowSearchText SNavigableContentView::ReadRowSearch
 
 bool SNavigableContentView::IsSearching() const
 {
-	return Algo::AnyOf(SearchChain, [](const TSharedPtr<TedsContentBrowser::Private::FRowSearchNode>& ChainedSearch)
-	{
-		return ChainedSearch->IsSearching();
-	});
+	// The search tests the rows of BelowLocationsFilter, which come over several frames. IsFiltering is false while a pass waits to
+	// start, such as the first pass, which waits one update, so the progress is read, as it is set for a waiting pass too
+	return (BelowLocationsFilter && BelowLocationsFilter->GetFilterProgress().IsSet())
+		|| Algo::AnyOf(SearchChain, [](const TSharedPtr<TedsContentBrowser::Private::FRowSearchNode>& ChainedSearch)
+		{
+			return ChainedSearch->IsSearching();
+		});
 }
 
 bool SNavigableContentView::IsSearchingOrSorting() const
@@ -2122,6 +2665,10 @@ TOptional<float> SNavigableContentView::GetSearchProgress() const
 {
 	// A search which refines another ends after it
 	float Progress = SearchNode ? SearchNode->GetProgress() : 1.f;
+	if (const TOptional<float> FilterProgress = BelowLocationsFilter ? BelowLocationsFilter->GetFilterProgress() : TOptional<float>())
+	{
+		Progress = FMath::Min(Progress, FilterProgress.GetValue());
+	}
 	for (const TSharedPtr<TedsContentBrowser::Private::FRowSearchNode>& ChainedSearch : SearchChain)
 	{
 		Progress = FMath::Min(Progress, ChainedSearch->GetProgress());
@@ -2258,6 +2805,10 @@ FText SNavigableContentView::GetSearchHintText() const
 	if (IsPalette())
 	{
 		return FText::Format(LOCTEXT("SearchFolderHint", "Search {0}"), ContentSource->GetDisplayName());
+	}
+	if (ActiveCollection.IsSet())
+	{
+		return FText::Format(LOCTEXT("SearchFolderHint", "Search {0}"), FText::FromName(ActiveCollection->Name));
 	}
 	if (CurrentFolders.IsEmpty())
 	{
@@ -2485,6 +3036,8 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	// The last search, which a narrower search refines
 	const TSharedPtr<TedsContentBrowser::Private::FRowSearchNode> LastSearchNode = SearchNode;
 	const TSharedPtr<TedsContentBrowser::Private::FChangedRowsNode> LastQueryRows = QueryRows;
+	const TSharedPtr<TedsContentBrowser::Private::FChangedRowsNode> LastBelowLocationsQueryRows = BelowLocationsQueryRows;
+	const TSharedPtr<QueryStack::FRowFilterNode> LastBelowLocationsFilter = BelowLocationsFilter;
 	TArray<TSharedPtr<TedsContentBrowser::Private::FAllLevelQueryResultsNode>> LastAllLevelQueryResults = MoveTemp(AllLevelQueryResults);
 	TArray<TSharedPtr<TedsContentBrowser::Private::FRowSearchNode>> LastSearchChain = MoveTemp(SearchChain);
 	NameSortNode.Reset();
@@ -2492,6 +3045,8 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	SearchChain.Reset();
 	AllLevelRows.Reset();
 	QueryRows.Reset();
+	BelowLocationsQueryRows.Reset();
+	BelowLocationsFilter.Reset();
 	AllLevelQueryResults.Reset();
 	ChangedRows.Reset();
 	ListedFolders.Reset();
@@ -2505,13 +3060,27 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	}
 	SearchedFolderWordMasks.Reset();
 	MaskedTextSearch = nullptr;
-	if (IsPalette() && Hierarchy.IsSet())
+	if (IsPalette() && Hierarchy.IsSet() && PalettePathKeys.IsSet())
 	{
-		return MakePaletteQueryStack();
+		return MakeItemListQueryStack(FindItemsByPathKey(*PalettePathKeys), /*bKeepsPickedOrder=*/ true);
 	}
+	// A static collection has no order, so the view sorts it by name, as SAssetView
+	ListedCollectionRows.Reset();
+	ListedCollections.Reset();
+	if (IsStaticCollectionActive() && Hierarchy.IsSet())
+	{
+		ListedCollectionRows = TedsContentBrowser::Private::Collections::GetRows(*ContentSource, ActiveCollection.GetValue(), GetActiveCollectionRecursionMode());
+		ListedCollections = TedsContentBrowser::Private::Collections::GetListedCollections(ActiveCollection.GetValue(), GetActiveCollectionRecursionMode());
+		return MakeItemListQueryStack(ListedCollectionRows, /*bKeepsPickedOrder=*/ false);
+	}
+	// A dynamic collection and a palette with no picked item are saved searches of the items of all the levels below the root, so they
+	// run the search of the root, and a longer search refines the last one
+	const bool bSearchesAllItems = SearchesAllItems();
+	const TArray<RowHandle> SearchedLocations = !bSearchesAllItems ? CurrentFolders
+		: (Storage->IsRowAssigned(RootLocation) ? TArray<RowHandle>({ RootLocation }) : TArray<RowHandle>());
 	// A relation condition with InvalidRowHandle matches every row, so the view shows no row with no current folder, such as while the
 	// root is not mapped
-	if (Hierarchy.IsSet() && CurrentFolders.IsEmpty())
+	if (Hierarchy.IsSet() && SearchedLocations.IsEmpty())
 	{
 		return MakeShared<QueryStack::FRowArrayNode>();
 	}
@@ -2521,7 +3090,7 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	TedsContentBrowser::Private::FSearchBadgeFilters BadgeFilters = Search->MakeSearchBadgeFilters(QueryDescription);
 	// A search, or a badge which shows its rows, lists the rows of all the levels below the current folders, as SAssetView does.
 	// Badges which only hide rows keep the rows of the current folders
-	const bool bListsAllLevels = Hierarchy.IsSet() && (TextSearch.IsValid() || Search->HasShowingSearchBadge());
+	const bool bListsAllLevels = Hierarchy.IsSet() && (bSearchesAllItems || TextSearch.IsValid() || Search->HasShowingSearchBadge());
 	FQueryDescription Query = QueryDescription;
 	// The badges with conditions filter in the query, so TEDS tests each table once
 	if (BadgeFilters.QueryConditions.IsSet())
@@ -2542,31 +3111,58 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 		}
 		return MakeShared<QueryStack::FRowQueryResultsNode>(*Storage, QueryNode, QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
 	};
+	// A DescendantOf condition leaves out the extra items, which have no parent in NavigationHierarchy. So the query of all the levels of
+	// a content source with extra items is the query of the root, which runs once, and IsListedBelowCurrentFolders keeps the rows below
+	// the current locations
+	const bool bQueriesEveryLocation = bListsAllLevels && Hierarchy->FindExtraItems;
 	TArray<TSharedPtr<QueryStack::IRowNode>> FolderRows;
 	if (Hierarchy.IsSet())
 	{
 		// The rows of each current folder, as SAssetView shows the items of each selected folder
 		// The children of a folder are few, and a relation condition tests each row of the tables of the query
 		const bool bListsChildren = !bListsAllLevels && TedsContentBrowser::Private::FFolderRowsNode::CanListRowsOf(Query);
-		for (const RowHandle Folder : CurrentFolders)
+		// The extra items are rows of the query too, as IContentSource asks, so the query of all the levels lists them. The badges which
+		// hide rows test the extra items in the search node of the current locations
+		const bool bListsExtraItems = Hierarchy->FindExtraItems && !bListsAllLevels;
+		if (bQueriesEveryLocation)
 		{
-			if (bListsChildren)
+			FolderRows.Add(MakeQueryResults(Query));
+		}
+		else
+		{
+			for (const RowHandle Folder : SearchedLocations)
 			{
-				FolderRows.Add(MakeShared<TedsContentBrowser::Private::FFolderRowsNode>(*Storage, Hierarchy->NavigationHierarchy, Folder, Query.Conditions));
-				continue;
+				if (bListsExtraItems)
+				{
+					// The view keeps the extra items of each location, which OnItemsChanged updates, so no update asks the content source
+					auto FindExtraItems = [WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this))](RowHandle Location)
+					{
+						const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
+						const TArray<RowHandle>* Items = PinnedView ? PinnedView->ExtraItemsByLocation.Find(Location) : nullptr;
+						return Items ? *Items : TArray<RowHandle>();
+					};
+					// The node tests only the conditions of Query. IContentSource asks the content source to select its extra items in the rest of Query
+					FolderRows.Add(MakeShared<TedsContentBrowser::Private::FExtraItemsNode>(*Storage, MoveTemp(FindExtraItems), Folder,
+						Query.Conditions.IsSet() && Query.Conditions->IsCompiled() ? Query.Conditions : NullOpt));
+				}
+				if (bListsChildren)
+				{
+					FolderRows.Add(MakeShared<TedsContentBrowser::Private::FFolderRowsNode>(*Storage, Hierarchy->NavigationHierarchy, Folder, Query.Conditions));
+					continue;
+				}
+				FQueryDescription FolderQuery = Query;
+				if (!bListsAllLevels)
+				{
+					FolderQuery.RelationConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .Role = FQueryDescription::ERelationRole::Subject, .TargetRow = Folder });
+				}
+				// Each row below the root is a descendant of the root, and IsListedBelowCurrentFolders leaves out the other rows of the query.
+				// A DescendantOf condition walks up the parents of each row of the tables, which costs seconds for millions of rows
+				else if (Folder != RootLocation)
+				{
+					FolderQuery.DescendantOfConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .ReferenceRow = Folder });
+				}
+				FolderRows.Add(MakeQueryResults(MoveTemp(FolderQuery)));
 			}
-			FQueryDescription FolderQuery = Query;
-			if (!bListsAllLevels)
-			{
-				FolderQuery.RelationConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .Role = FQueryDescription::ERelationRole::Subject, .TargetRow = Folder });
-			}
-			// Each row below the root is a descendant of the root, and IsListedBelowCurrentFolders leaves out the other rows of the query.
-			// A DescendantOf condition walks up the parents of each row of the tables, which costs seconds for millions of rows
-			else if (Folder != RootLocation)
-			{
-				FolderQuery.DescendantOfConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .ReferenceRow = Folder });
-			}
-			FolderRows.Add(MakeQueryResults(MoveTemp(FolderQuery)));
 		}
 	}
 	else
@@ -2583,41 +3179,8 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	// OnContentSourceItemsChanged names
 	auto AddSearchNode = [this, &TextSearch, &BadgeFilters](TSharedRef<QueryStack::IRowNode>& InOutRows)
 	{
-		const bool bTestsBadgesInParallel = BadgeFilters.HasRowFilters() && BadgeFilters.CanTestOnAnyThread();
-		TFunction<bool(RowHandle)> PassesBadges;
-		if (BadgeFilters.HasRowFilters())
-		{
-			PassesBadges = [BadgeFilters = MoveTemp(BadgeFilters)](RowHandle Row)
-			{
-				return BadgeFilters.PassesFilters(Row);
-			};
-		}
-		TFunction<TedsContentBrowser::Private::FRowSearchText(RowHandle)> ReadSearchedText;
-		if (TextSearch)
-		{
-			// The search node calls it on the game thread, in the updates of the table viewer of this view
-			ReadSearchedText = [WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), TextSearch](RowHandle Row)
-			{
-				const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
-				return PinnedView ? PinnedView->ReadRowSearchText(Row, *TextSearch) : TedsContentBrowser::Private::FRowSearchText();
-			};
-		}
-		SearchNode = MakeShared<TedsContentBrowser::Private::FRowSearchNode>(InOutRows, *Storage, TextSearch, MoveTemp(ReadSearchedText), MoveTemp(PassesBadges));
+		SearchNode = MakeSearchNode(InOutRows, TextSearch, MoveTemp(BadgeFilters));
 		SearchChain.Add(SearchNode);
-		// The name and the path only read TEDS once the paths of the folders are cached. The text of a column can come from a cell
-		// constructor which keeps caches, so a search which tests a column reads on the game thread. The searchers of the name column,
-		// which GetItemName calls on worker threads, must only read TEDS
-		const bool bReadsTextInParallel = TextSearch && !CanSearchTestColumns(*TextSearch);
-		if (bReadsTextInParallel || (!TextSearch && bTestsBadgesInParallel))
-		{
-			SearchNode->ReadRowTextInParallel([WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), TextSearch](TConstArrayView<RowHandle> SearchedRows)
-			{
-				if (const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin(); PinnedView && TextSearch)
-				{
-					PinnedView->CacheSearchedFolderPaths(SearchedRows, TextSearch.Get());
-				}
-			}, bTestsBadgesInParallel);
-		}
 		InOutRows = SearchNode.ToSharedRef();
 	};
 	const bool bHasSearch = TextSearch || BadgeFilters.HasRowFilters();
@@ -2627,16 +3190,30 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	TArray<FString> BadgeQueries = Search->GetSearchBadgeQueries();
 	BadgeQueries.Append(Search->GetActiveSearchPillKeys());
 	const bool bSearchesPaths = TextSearch && TextSearch->SearchesPaths();
+	// Each search of the chain keeps a result for each row of the search below it. A new search joins the chain while the chain keeps at
+	// most three results for each row of the query, else the search starts again from the rows of the query and tests all of them. Each
+	// letter typed usually matches fewer rows, so only a long text which keeps matching most rows starts again
+	auto KeepsFewSearchResults = [&LastSearchChain, &LastQueryRows]()
+	{
+		int64 ChainRowCount = 0;
+		for (const TSharedPtr<TedsContentBrowser::Private::FRowSearchNode>& ChainNode : LastSearchChain)
+		{
+			ChainRowCount += ChainNode->GetRows().Num();
+		}
+		return ChainRowCount <= 2 * static_cast<int64>(LastQueryRows->GetRows().Num());
+	};
 	const bool bRefinesLastSearch = bListsAllLevels && TextSearch && LastSearchNode && LastQueryRows
-		&& RefinedFolders == CurrentFolders && RefinedBadgeQueries == BadgeQueries && bRefinedSearchesPaths == bSearchesPaths
+		&& KeepsFewSearchResults() && RefinedFolders == SearchedLocations && RefinedBadgeQueries == BadgeQueries && bRefinedSearchesPaths == bSearchesPaths
 		&& TedsContentBrowser::Private::NarrowsSearchText(RefinedSearchText, FilteringSearchText);
 	RefinedSearchText = bListsAllLevels && bHasSearch ? FilteringSearchText : FString();
-	RefinedFolders = CurrentFolders;
+	RefinedFolders = SearchedLocations;
 	RefinedBadgeQueries = BadgeQueries;
 	bRefinedSearchesPaths = bSearchesPaths;
 	if (bRefinesLastSearch)
 	{
 		QueryRows = LastQueryRows;
+		BelowLocationsQueryRows = LastBelowLocationsQueryRows;
+		BelowLocationsFilter = LastBelowLocationsFilter;
 		AllLevelQueryResults = MoveTemp(LastAllLevelQueryResults);
 		SearchChain = MoveTemp(LastSearchChain);
 		Rows = LastSearchNode.ToSharedRef();
@@ -2646,6 +3223,35 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	else if (bListsAllLevels)
 	{
 		Rows = AddQueryRowsNode(Rows);
+		// The query of the root holds the rows of every location, and the walk up from a row reads the result of its parent, which
+		// IsListedBelowCurrentFolders keeps. So the rows below the current locations are kept before the search, which reads the text of
+		// far fewer rows. The search of the root keeps most rows, so it tests the matched rows only, below
+		if (bQueriesEveryLocation && bHasSearch && !SearchedLocations.Contains(RootLocation))
+		{
+			// The query of the root runs again with the same rows every half second or more, so the filter tests the rows again only
+			// when they or their tables change, or when OnContentSourceItemsChanged names a row of the query
+			BelowLocationsQueryRows = MakeShared<TedsContentBrowser::Private::FChangedRowsNode>(Rows, FSimpleDelegate(),
+				[Storage = Storage, QueryResults = AllLevelQueryResults]()
+				{
+					uint64 Hash = 0;
+					for (const TSharedPtr<TedsContentBrowser::Private::FAllLevelQueryResultsNode>& Results : QueryResults)
+					{
+						Hash = (Hash ^ Storage->CalculateQueryTablesTopologyHash(Results->GetQuery())) * 0x100000001B3ull;
+					}
+					return Hash;
+				});
+			BelowLocationsFilter = MakeShared<QueryStack::FRowFilterNode>(Storage,
+				BelowLocationsQueryRows,
+				[WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this))](Queries::TConstQueryContext<Queries::CurrentRowInfo> Context)
+				{
+					const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
+					return !PinnedView || PinnedView->IsListedBelowCurrentFolders(Context.GetCurrentRow());
+				});
+			// The query of the root can hold millions of rows, so the filter tests them over several frames, and IsSearching stays true
+			// until the filter ends
+			BelowLocationsFilter->SetMaxFrameDuration(FTimespan::FromMilliseconds(TedsContentBrowser::Private::SearchFrameMilliseconds));
+			Rows = BelowLocationsFilter.ToSharedRef();
+		}
 		// The rows of all the levels can be every row of the content source, and a search keeps few of them, so the row filters below
 		// test only the rows of the search. Each filter tests one row at a time, so the order gives the same rows
 		if (bHasSearch)
@@ -2681,7 +3287,8 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 		{
 			return !Context.CurrentTableHasColumns<FHideRowFromUITag>();
 		});
-	if (Hierarchy.IsSet() && !bShowFolders)
+	// A collection and a palette hold items, so their search of all the items lists no location
+	if (Hierarchy.IsSet() && (!bShowFolders || bSearchesAllItems))
 	{
 		Rows = MakeShared<QueryStack::FRowFilterNode>(Storage,
 			Rows,
@@ -2731,11 +3338,10 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 		OnShownRowsChanged.Broadcast();
 	}));
 	Rows = ChangedRows.ToSharedRef();
-	// The flat views sort by name too, as SAssetView. 15 ms of a frame, as SAssetView filters, since a search can list millions of rows,
-	// whose sort in the default 2 ms of a frame takes many seconds
+	// The flat views sort by name too, as SAssetView
 	if (NameSorter)
 	{
-		NameSortNode = MakeShared<QueryStack::FRowSortNode>(*Storage, Rows, NameSorter, FTimespan::FromMilliseconds(15));
+		NameSortNode = MakeShared<QueryStack::FRowSortNode>(*Storage, Rows, NameSorter, FTimespan::FromMilliseconds(TedsContentBrowser::Private::SearchFrameMilliseconds));
 		Rows = NameSortNode.ToSharedRef();
 		// Descending reverses the whole order, the folders last, as SAssetView
 		if (ViewType == EAssetViewType::Tile && bSortGridDescending)
@@ -2892,6 +3498,7 @@ bool SNavigableContentView::FillItemEntries(FMenuBuilder& MenuBuilder, TConstArr
 	if (!GetFavoritePathKeys(SelectedRows).IsEmpty())
 	{
 		AddPaletteMenuEntries(MenuBuilder, SelectedRows);
+		AddCollectionMenuEntries(MenuBuilder, SelectedRows);
 		bHasEntry = true;
 	}
 	return bHasEntry;
@@ -3038,6 +3645,56 @@ void SNavigableContentView::RemoveNewItemRow(bool bUpdatesRows)
 	}
 }
 
+void SNavigableContentView::AddCollectionMenuEntries(FMenuBuilder& MenuBuilder, TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) const
+{
+	using namespace TedsContentBrowser::Private;
+
+	if (IsPalette())
+	{
+		return;
+	}
+	// A collection holds items, not locations
+	TArray<UE::Editor::DataStorage::RowHandle> ItemRows(SelectedRows);
+	ItemRows.RemoveAll([this](UE::Editor::DataStorage::RowHandle Row) { return IsNavigableRow(Row); });
+	// Remove From needs a selected item which the active collection holds itself: the menu of a favorite in the sources tree also comes
+	// here, and with Show Folders off the view also lists the items of the child collections
+	const TSet<UE::Editor::DataStorage::RowHandle> HeldRows = IsStaticCollectionActive()
+		? TSet<UE::Editor::DataStorage::RowHandle>(ContentSource->GetRowsInCollection(ActiveCollection.GetValue())) : TSet<UE::Editor::DataStorage::RowHandle>();
+	const bool bCanRemoveFromCollection = ItemRows.ContainsByPredicate([&HeldRows](UE::Editor::DataStorage::RowHandle Row)
+	{
+		return HeldRows.Contains(Row);
+	});
+	const bool bCanManageCollections = Collections::CanManageCollections();
+	if (ItemRows.IsEmpty() || (!bCanManageCollections && !bCanRemoveFromCollection))
+	{
+		return;
+	}
+	// The entries of FAssetContextMenu
+	MenuBuilder.BeginSection("Collections", LOCTEXT("CollectionsSection", "Collections"));
+	if (bCanManageCollections)
+	{
+		Collections::AddManageCollectionsEntry(MenuBuilder, ContentSource.ToSharedRef(), ItemRows);
+	}
+	if (bCanRemoveFromCollection)
+	{
+		MenuBuilder.AddMenuEntry(
+			FText::Format(NSLOCTEXT("ContentBrowser", "RemoveFromCollectionFmt", "Remove From {0}"), FText::FromName(ActiveCollection->Name)),
+			NSLOCTEXT("ContentBrowser", "RemoveFromCollection_ToolTip", "Removes the selected item from the current collection."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([ContentSource = ContentSource.ToSharedRef(), Collection = ActiveCollection.GetValue(), ItemRows]()
+				{
+					Collections::RemoveRowsFromCollection(*ContentSource, Collection, ItemRows);
+				}),
+				// As FAssetContextMenu::CanExecuteRemoveFromCollection
+				FCanExecuteAction::CreateLambda([Collection = ActiveCollection.GetValue()]()
+				{
+					return !Collection.Container->IsReadOnly(Collection.Type);
+				})));
+	}
+	MenuBuilder.EndSection();
+}
+
 void SNavigableContentView::AddPaletteMenuEntries(FMenuBuilder& MenuBuilder, TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) const
 {
 	using namespace TedsContentBrowser::Private;
@@ -3164,17 +3821,18 @@ void SNavigableContentView::UpdateUnsavedPaletteSearch()
 		.SearchPills = MoveTemp(Pills) });
 }
 
-TArray<FString> SNavigableContentView::GetPaletteBadgeQueries() const
+TArray<FString> SNavigableContentView::GetBadgeQueriesToSave() const
 {
 	using namespace UE::Editor::DataStorage;
 
 	TArray<FString> Queries = Search->GetActiveSearchBadgeQueries();
-	// A path which hides its rows sets no scope
+	// A path which hides its rows sets no scope. An active collection sets no location either, as SContentBrowser saves only the search
+	// text while a collection shows
 	const bool bHasPath = Algo::AnyOf(Search->GetSearchBadges(), [](const TedsContentBrowser::Private::FSearchBadgeQuery& Badge)
 	{
 		return Badge.bIsActive && !Badge.bHidesRows && Badge.Key.Equals(TEXT("path"), ESearchCase::IgnoreCase);
 	});
-	if (bHasPath || !ContentSource || !NavigationHistory.IsValidIndex(HistoryIndex))
+	if (bHasPath || !ContentSource || !NavigationHistory.IsValidIndex(HistoryIndex) || ActiveCollection.IsSet())
 	{
 		return Queries;
 	}
@@ -3204,11 +3862,36 @@ TArray<FString> SNavigableContentView::GetPaletteBadgeQueries() const
 	return Queries;
 }
 
+TSharedRef<SWidget> SNavigableContentView::MakeSaveSearchMenu()
+{
+	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
+	MenuBuilder.BeginSection("NewPalette", LOCTEXT("NewPaletteMenuHeading", "New Palette"));
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("SaveAsPalette", "Save as Palette"),
+		LOCTEXT("SaveAsPaletteToolTip", "Save this search as a palette in the content sources bar"),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateSP(this, &SNavigableContentView::SaveSearchAsPalette)));
+	MenuBuilder.EndSection();
+	TedsContentBrowser::Private::Collections::AddSaveSearchEntries(MenuBuilder, MakeDynamicCollectionQuery(),
+		[WeakThis = TWeakPtr<SNavigableContentView>(SharedThis(this))](const TedsContentBrowser::Private::Collections::FNewCollection& NewCollection)
+		{
+			if (const TSharedPtr<SNavigableContentView> PinnedThis = WeakThis.Pin())
+			{
+				// The new collection is named in the tree, so the Sources panel and its Collections section show, as SContentBrowser opens
+				// its collection view
+				PinnedThis->SetShowSetting(PinnedThis->bShowSourcesPanel, true);
+				PinnedThis->SetShowsCollections(true);
+				PinnedThis->OnSearchSavedAsCollection.Broadcast(NewCollection);
+			}
+		});
+	return MenuBuilder.MakeWidget();
+}
+
 void SNavigableContentView::SaveSearchAsPalette()
 {
 	using namespace TedsContentBrowser::Private;
 
-	TArray<FString> Queries = GetPaletteBadgeQueries();
+	TArray<FString> Queries = GetBadgeQueriesToSave();
 	FString Text = Search->GetFilteringSearchText();
 	TArray<FNavigableContentViewSearchPill> Pills = MakeSavedSearchPills(*Search, /*bOnlyActive*/ true);
 	FString DefaultName = Text;
@@ -3413,15 +4096,30 @@ bool SNavigableContentView::IsSourcesSectionExpanded(ESourcesSection Section) co
 		return bTreeSectionExpanded;
 	case ESourcesSection::ReadOnlyTree:
 		return bReadOnlyTreeSectionExpanded;
+	case ESourcesSection::Collections:
+		return bCollectionsSectionExpanded;
 	}
 	return true;
 }
 
 void SNavigableContentView::ToggleSourcesSection(ESourcesSection Section)
 {
-	bool& bExpanded = Section == ESourcesSection::Favorites ? bFavoritesSectionExpanded
-		: (Section == ESourcesSection::Tree ? bTreeSectionExpanded : bReadOnlyTreeSectionExpanded);
-	bExpanded = !bExpanded;
+	bool* bExpanded = &bFavoritesSectionExpanded;
+	switch (Section)
+	{
+	case ESourcesSection::Favorites:
+		break;
+	case ESourcesSection::Tree:
+		bExpanded = &bTreeSectionExpanded;
+		break;
+	case ESourcesSection::ReadOnlyTree:
+		bExpanded = &bReadOnlyTreeSectionExpanded;
+		break;
+	case ESourcesSection::Collections:
+		bExpanded = &bCollectionsSectionExpanded;
+		break;
+	}
+	*bExpanded = !*bExpanded;
 	SaveSettings();
 }
 
@@ -3808,7 +4506,7 @@ TSharedRef<SWidget> SNavigableContentView::MakeSearchButtons()
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 		]
-		// Saves the search as a palette of the content sources bar, or the changed search of the palette of the view
+		// Saves the changed search of the palette of the view. A palette always shows it, enabled while its search has unsaved changes
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
@@ -3818,47 +4516,55 @@ TSharedRef<SWidget> SNavigableContentView::MakeSearchButtons()
 			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 			.ToolTipText_Lambda([this]()
 			{
-				if (!IsSearchPalette())
-				{
-					return LOCTEXT("SaveAsPaletteToolTip", "Save this search as a palette in the content sources bar");
-				}
 				return TedsContentBrowser::Private::Palettes::FindUnsavedSearch(PaletteId)
 					? LOCTEXT("SavePaletteSearchToolTip", "Save the changes to the search of this palette")
 					: LOCTEXT("PaletteSearchSavedToolTip", "The search of this palette has no unsaved changes");
 			})
-			// A palette always shows it, enabled while its search has unsaved changes
 			.Visibility_Lambda([this]()
 			{
-				const bool bShows = IsSearchPalette()
-					|| (Hierarchy.IsSet() && !IsPalette()
-						&& (!Search->GetFilteringSearchText().IsEmpty() || !Search->GetActiveSearchBadgeQueries().IsEmpty()
-							|| !Search->GetActiveSearchPillKeys().IsEmpty()));
-				return bShows ? EVisibility::Visible : EVisibility::Collapsed;
+				return IsSearchPalette() ? EVisibility::Visible : EVisibility::Collapsed;
 			})
 			// A search with nothing in it lists picked items, so it is not saved
 			.IsEnabled_Lambda([this]()
 			{
-				return !IsSearchPalette() || TedsContentBrowser::Private::Palettes::CanSaveUnsavedSearch(PaletteId);
+				return TedsContentBrowser::Private::Palettes::CanSaveUnsavedSearch(PaletteId);
 			})
 			.OnClicked_Lambda([this]()
 			{
-				if (IsSearchPalette())
-				{
-					TedsContentBrowser::Private::Palettes::SaveUnsavedSearch(PaletteId);
-				}
-				else
-				{
-					SaveSearchAsPalette();
-				}
+				TedsContentBrowser::Private::Palettes::SaveUnsavedSearch(PaletteId);
 				return FReply::Handled();
 			})
 			[
 				SNew(SImage)
 				.Image_Lambda([this]()
 				{
-					const bool bIsUnsaved = IsSearchPalette() && TedsContentBrowser::Private::Palettes::FindUnsavedSearch(PaletteId);
-					return FAppStyle::Get().GetBrush(bIsUnsaved ? "Icons.SaveChanged" : "Icons.Save");
+					return FAppStyle::Get().GetBrush(TedsContentBrowser::Private::Palettes::FindUnsavedSearch(PaletteId) ? "Icons.SaveChanged" : "Icons.Save");
 				})
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+		]
+		// Saves the search as a palette of the content sources bar or as a dynamic collection, as the save search menu of SContentBrowser
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(4.f, 0.f, 0.f, 0.f)
+		[
+			SNew(SComboButton)
+			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+			.HasDownArrow(false)
+			.ToolTipText(LOCTEXT("SaveSearchToolTip", "Save this search as a palette in the content sources bar, or as a dynamic collection"))
+			.Visibility_Lambda([this]()
+			{
+				const bool bShows = Hierarchy.IsSet() && !IsPalette()
+					&& (!Search->GetFilteringSearchText().IsEmpty() || !Search->GetActiveSearchBadgeQueries().IsEmpty()
+						|| !Search->GetActiveSearchPillKeys().IsEmpty());
+				return bShows ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			.OnGetMenuContent(this, &SNavigableContentView::MakeSaveSearchMenu)
+			.ButtonContent()
+			[
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Icons.Save"))
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 		]
@@ -4015,6 +4721,8 @@ TSharedRef<SWidget> SNavigableContentView::MakeSettingsMenu()
 		const FText DependenciesName = GetDependenciesDisplayName();
 		AddShowEntry(MenuBuilder, DependenciesName,
 			FText::Format(LOCTEXT("ShowDependenciesToolTipFormat", "Show {0} in the sources panel?"), DependenciesName), bShowDependencies);
+		AddShowEntry(MenuBuilder, LOCTEXT("ShowCollections", "Collections"), LOCTEXT("ShowCollectionsToolTip", "Show the collections in the sources panel?"),
+			bShowCollections);
 		const FText RootName = GetRootDisplayName();
 		AddShowEntry(MenuBuilder, FText::Format(LOCTEXT("ShowRootFolderFormat", "{0} Folder"), RootName),
 			FText::Format(LOCTEXT("ShowRootFolderToolTipFormat", "Show the {0} folder in the sources panel?"), RootName), bShowAllFolder);
@@ -4032,8 +4740,8 @@ TSharedRef<SWidget> SNavigableContentView::MakeSettingsMenu()
 	}
 
 	// The Search Path entry of SAssetView, which toggles the same setting of the Content Browser. Search Type Names is left out,
-	// because the type is a column of the content source, which its key searches, and Search Collection Names, because a content
-	// source has no collections
+	// because the type is a column of the content source, which its key searches, and Search Collection Names, because the search has
+	// no key of the collections
 	if (Hierarchy.IsSet())
 	{
 		MenuBuilder.BeginSection("AssetViewSearch", LOCTEXT("SearchHeading", "Search"));
@@ -4139,6 +4847,10 @@ void SNavigableContentView::Tick(const FGeometry& AllottedGeometry, const double
 		// The first root of a view which was made before its root, read before NavigateTo saves the root as the current folder
 		const TArray<FString> SavedFolderPaths = NavigationHistory.IsEmpty() ? GetSavedFolderPaths() : TArray<FString>();
 		RootLocation = MappedRoot;
+		if (!UpdateExtraItemLocations({}).IsEmpty())
+		{
+			OnExtraItemLocationsChanged.Broadcast();
+		}
 		OnRootChanged.Broadcast();
 		NavigateTo(RootLocation);
 		if (!SavedFolderPaths.IsEmpty())
@@ -4228,6 +4940,15 @@ void SNavigableContentView::NavigateTo(UE::Editor::DataStorage::RowHandle Row)
 void SNavigableContentView::NavigateToFolders(TArray<UE::Editor::DataStorage::RowHandle> Folders)
 {
 	SaveSelectionInHistory();
+	// TurnOffFiltersHidingRows can clear the active collection before this navigation, so the flag tells the selection of a collection
+	const bool bWasInCollection = bSelectionIsOfCollection;
+	bSelectionIsOfCollection = false;
+	ClearActiveCollection();
+	// The search of the user comes back with a selection of the items of the collection, which the new locations do not keep
+	if (bWasInCollection)
+	{
+		SelectRowsOnNextTick({});
+	}
 	CurrentPath = Folders.IsEmpty() ? TArray<UE::Editor::DataStorage::RowHandle>() : BuildPathFromRoot(Folders[0]);
 	CurrentFolders = CurrentPath.IsEmpty() ? TArray<UE::Editor::DataStorage::RowHandle>() : MoveTemp(Folders);
 
@@ -4272,6 +4993,8 @@ TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::KeepCurrentFol
 void SNavigableContentView::NavigateToHistoryIndex(int32 Index)
 {
 	SaveSelectionInHistory();
+	bSelectionIsOfCollection = false;
+	ClearActiveCollection();
 	HistoryIndex = Index;
 	// FindHistoryIndex gives an entry with a folder in the navigation tree
 	TArray<UE::Editor::DataStorage::RowHandle> Folders = ResolveHistoryFolders(Index);
@@ -4288,7 +5011,8 @@ void SNavigableContentView::NavigateToHistoryIndex(int32 Index)
 
 void SNavigableContentView::SaveSelectionInHistory()
 {
-	if (!TableViewer || !NavigationHistory.IsValidIndex(HistoryIndex))
+	// A selection in a collection does not belong to the locations of the history entry
+	if (!TableViewer || !NavigationHistory.IsValidIndex(HistoryIndex) || bSelectionIsOfCollection)
 	{
 		return;
 	}
@@ -4347,6 +5071,16 @@ TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::GetChildRows(U
 	return GetRowTree().GetChildRows(Row);
 }
 
+UE::Editor::DataStorage::RowHandle SNavigableContentView::GetParentRow(UE::Editor::DataStorage::RowHandle Row) const
+{
+	return GetRowTree().GetParentRow(Row);
+}
+
+const TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle>& SNavigableContentView::GetExtraItemLocations() const
+{
+	return ExtraItemLocations;
+}
+
 bool SNavigableContentView::HasNavigableChildRows(UE::Editor::DataStorage::RowHandle Row) const
 {
 	using namespace UE::Editor::DataStorage;
@@ -4363,7 +5097,9 @@ bool SNavigableContentView::HasNavigableChildRows(UE::Editor::DataStorage::RowHa
 
 int32 SNavigableContentView::FindHistoryIndex(int32 Direction) const
 {
-	for (int32 Index = HistoryIndex + Direction; NavigationHistory.IsValidIndex(Index); Index += Direction)
+	// Back from a collection goes to the locations which the view showed before it, which are the current entry
+	const int32 FirstIndex = ActiveCollection.IsSet() && Direction < 0 ? HistoryIndex : HistoryIndex + Direction;
+	for (int32 Index = FirstIndex; NavigationHistory.IsValidIndex(Index); Index += Direction)
 	{
 		// After a removal of the current folder, the view goes to another row, which can also be the entry before. An entry with
 		// one of its folders left goes to that folder, as SContentBrowser selects the paths of an entry which still exist
@@ -4450,6 +5186,23 @@ FReply SNavigableContentView::OnMouseButtonDoubleClick(const FGeometry& MyGeomet
 FText SNavigableContentView::GetCrumbLabel(UE::Editor::DataStorage::RowHandle Row) const
 {
 	return Row == RootLocation ? GetRootDisplayName() : FText::FromString(GetItemName(Row));
+}
+
+UE::Editor::DataStorage::RowHandle SNavigableContentView::FindCrumbRow(FStringView Path) const
+{
+	// Two locations of one name in one location, such as a child and an extra item, share a path, which FindItemByPath resolves to one
+	// of them. The breadcrumb shows the path of the current folder, so its rows go first
+	if (!CurrentFolders.IsEmpty())
+	{
+		for (const UE::Editor::DataStorage::RowHandle Row : BuildPathFromRoot(CurrentFolders[0]))
+		{
+			if (Path.Equals(GetItemPath(Row), ESearchCase::CaseSensitive))
+			{
+				return Row;
+			}
+		}
+	}
+	return FindItemByPath(Path);
 }
 
 FText SNavigableContentView::GetRootDisplayName() const

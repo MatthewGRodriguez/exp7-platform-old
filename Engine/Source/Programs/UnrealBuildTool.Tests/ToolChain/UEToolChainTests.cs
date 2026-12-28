@@ -13,7 +13,7 @@ using UnrealBuildTool.XcodeProjectXcconfig;
 namespace UnrealBuildTool.Tests;
 
 /// <summary>
-/// Tests for the root folders that the global environment of a target sets, and for the debugger source maps and the PGO path translations that hold them
+/// Tests for the root folders that the global environment of a target sets, for the debugger source maps and the PGO path translations that hold them, and for the lld-link and pdb strip checks and the link timing argument of VCToolChain
 /// </summary>
 [TestClass]
 public class UEToolChainTests
@@ -187,6 +187,166 @@ public class UEToolChainTests
 	}
 
 	/// <summary>
+	/// Checks that a target links with lld-link only for Clang, EpicClang, ClangCustom and Intel without radlink, for each compiler other than the obsolete VisualStudioUnsupported, with and without radlink
+	/// </summary>
+	/// <param name="compiler">Compiler of the target</param>
+	/// <param name="allowRadLinker">Whether the target links with radlink</param>
+	/// <param name="expected">Whether the target links with lld-link</param>
+	[TestMethod]
+	[DataRow(WindowsCompiler.Default, false, false)]
+	[DataRow(WindowsCompiler.Default, true, false)]
+	[DataRow(WindowsCompiler.Clang, false, true)]
+	[DataRow(WindowsCompiler.Clang, true, false)]
+	[DataRow(WindowsCompiler.EpicClang, false, true)]
+	[DataRow(WindowsCompiler.EpicClang, true, false)]
+	[DataRow(WindowsCompiler.ClangCustom, false, true)]
+	[DataRow(WindowsCompiler.ClangCustom, true, false)]
+	[DataRow(WindowsCompiler.Intel, false, true)]
+	[DataRow(WindowsCompiler.Intel, true, false)]
+	[DataRow(WindowsCompiler.VisualStudio2022, false, false)]
+	[DataRow(WindowsCompiler.VisualStudio2022, true, false)]
+	[DataRow(WindowsCompiler.VisualStudio2026, false, false)]
+	[DataRow(WindowsCompiler.VisualStudio2026, true, false)]
+	public void LldLinkOnlyForClangCompilersWithoutRadLinker(WindowsCompiler compiler, bool allowRadLinker, bool expected)
+	{
+		Assert.AreEqual(expected, VCToolChain.UsesLldLink(compiler, allowRadLinker));
+	}
+
+	/// <summary>
+	/// Checks that an EpicClang executable link with CreateDebugInfo, bStripPrivateSymbols and no DWARF, without radlink, needs the post-link pdb strip action
+	/// </summary>
+	[TestMethod]
+	public void StripActionForEpicClangExeWithoutRadLinker()
+	{
+		Assert.IsTrue(VCToolChain.NeedsPdbStripAction(CreateDebugInfoLinkEnvironment(false), false, true, WindowsCompiler.EpicClang, false));
+	}
+
+	/// <summary>
+	/// Regression guard: checks that an EpicClang link with CreateDebugInfo and no DWARF needs no post-link pdb strip action when it builds a static library, when bStripPrivateSymbols is false, or when it links with radlink
+	/// </summary>
+	/// <param name="isBuildingLibrary">Whether the link builds a static library</param>
+	/// <param name="stripPrivateSymbols">Whether the target strips private symbols</param>
+	/// <param name="allowRadLinker">Whether the target links with radlink</param>
+	[TestMethod]
+	[DataRow(true, true, false)]
+	[DataRow(false, false, false)]
+	[DataRow(false, true, true)]
+	public void NoStripActionForLibraryNoStripOrRadLinker(bool isBuildingLibrary, bool stripPrivateSymbols, bool allowRadLinker)
+	{
+		Assert.IsFalse(VCToolChain.NeedsPdbStripAction(CreateDebugInfoLinkEnvironment(isBuildingLibrary), false, stripPrivateSymbols, WindowsCompiler.EpicClang, allowRadLinker));
+	}
+
+	/// <summary>
+	/// Checks that the link timing argument of a non-library link of a Clang, EpicClang, ClangCustom or Intel target is /time without radlink and rad object files, and /time+ with radlink, without and with rad object files
+	/// </summary>
+	/// <param name="compiler">Compiler of the target</param>
+	/// <param name="allowRadLinker">Whether the target links with radlink</param>
+	/// <param name="allowRadObj">Whether the target writes rad object files</param>
+	/// <param name="expected">Expected argument</param>
+	[TestMethod]
+	[DataRow(WindowsCompiler.Clang, false, false, "/time")]
+	[DataRow(WindowsCompiler.Clang, true, false, "/time+")]
+	[DataRow(WindowsCompiler.Clang, true, true, "/time+")]
+	[DataRow(WindowsCompiler.EpicClang, false, false, "/time")]
+	[DataRow(WindowsCompiler.EpicClang, true, false, "/time+")]
+	[DataRow(WindowsCompiler.EpicClang, true, true, "/time+")]
+	[DataRow(WindowsCompiler.ClangCustom, false, false, "/time")]
+	[DataRow(WindowsCompiler.ClangCustom, true, false, "/time+")]
+	[DataRow(WindowsCompiler.ClangCustom, true, true, "/time+")]
+	[DataRow(WindowsCompiler.Intel, false, false, "/time")]
+	[DataRow(WindowsCompiler.Intel, true, false, "/time+")]
+	[DataRow(WindowsCompiler.Intel, true, true, "/time+")]
+	public void ClangLinkTimingIsTimeForLldLinkAndTimePlusForRadLink(WindowsCompiler compiler, bool allowRadLinker, bool allowRadObj, string expected)
+	{
+		Assert.AreEqual(expected, VCToolChain.GetLinkTimingArgument(compiler, allowRadLinker, allowRadObj, false));
+	}
+
+	/// <summary>
+	/// Regression guard: checks that the link timing argument of a non-library link without rad object files of a VisualStudio2022 or VisualStudio2026 target is /time+ with and without radlink, and that a Default target has none
+	/// </summary>
+	/// <param name="compiler">Compiler of the target</param>
+	/// <param name="allowRadLinker">Whether the target links with radlink</param>
+	/// <param name="expected">Expected argument, or null for none</param>
+	[TestMethod]
+	[DataRow(WindowsCompiler.Default, false, null)]
+	[DataRow(WindowsCompiler.Default, true, null)]
+	[DataRow(WindowsCompiler.VisualStudio2022, false, "/time+")]
+	[DataRow(WindowsCompiler.VisualStudio2022, true, "/time+")]
+	[DataRow(WindowsCompiler.VisualStudio2026, false, "/time+")]
+	[DataRow(WindowsCompiler.VisualStudio2026, true, "/time+")]
+	public void MsvcLinkTimingIsTimePlusAndDefaultHasNone(WindowsCompiler compiler, bool allowRadLinker, string? expected)
+	{
+		Assert.AreEqual(expected, VCToolChain.GetLinkTimingArgument(compiler, allowRadLinker, false, false));
+	}
+
+	/// <summary>
+	/// Regression guard: checks that a library link of a Clang, EpicClang, ClangCustom or Intel target has no link timing argument, without radlink and rad object files and with both
+	/// </summary>
+	/// <param name="compiler">Compiler of the target</param>
+	/// <param name="allowRadLinker">Whether the target links with radlink</param>
+	/// <param name="allowRadObj">Whether the target writes rad object files</param>
+	[TestMethod]
+	[DataRow(WindowsCompiler.Clang, false, false)]
+	[DataRow(WindowsCompiler.Clang, true, true)]
+	[DataRow(WindowsCompiler.EpicClang, false, false)]
+	[DataRow(WindowsCompiler.EpicClang, true, true)]
+	[DataRow(WindowsCompiler.ClangCustom, false, false)]
+	[DataRow(WindowsCompiler.ClangCustom, true, true)]
+	[DataRow(WindowsCompiler.Intel, false, false)]
+	[DataRow(WindowsCompiler.Intel, true, true)]
+	public void ClangLibraryLinkHasNoTimingArgument(WindowsCompiler compiler, bool allowRadLinker, bool allowRadObj)
+	{
+		Assert.IsNull(VCToolChain.GetLinkTimingArgument(compiler, allowRadLinker, allowRadObj, true));
+	}
+
+	/// <summary>
+	/// Checks that a library link of a VisualStudio2022 or VisualStudio2026 target with radlink and rad object files has no link timing argument
+	/// </summary>
+	/// <param name="compiler">Compiler of the target</param>
+	[TestMethod]
+	[DataRow(WindowsCompiler.VisualStudio2022)]
+	[DataRow(WindowsCompiler.VisualStudio2026)]
+	public void MsvcLibraryLinkWithRadObjHasNoTimingArgument(WindowsCompiler compiler)
+	{
+		Assert.IsNull(VCToolChain.GetLinkTimingArgument(compiler, true, true, true));
+	}
+
+	/// <summary>
+	/// Regression guard: checks that the link timing argument of a VisualStudio2022 or VisualStudio2026 target is /time+ for a library link without rad object files, with and without radlink, and for a non-library link with radlink and rad object files
+	/// </summary>
+	/// <param name="compiler">Compiler of the target</param>
+	/// <param name="allowRadLinker">Whether the target links with radlink</param>
+	/// <param name="allowRadObj">Whether the target writes rad object files</param>
+	/// <param name="isLibrary">Whether the link builds a static library or an import library</param>
+	[TestMethod]
+	[DataRow(WindowsCompiler.VisualStudio2022, false, false, true)]
+	[DataRow(WindowsCompiler.VisualStudio2022, true, false, true)]
+	[DataRow(WindowsCompiler.VisualStudio2022, true, true, false)]
+	[DataRow(WindowsCompiler.VisualStudio2026, false, false, true)]
+	[DataRow(WindowsCompiler.VisualStudio2026, true, false, true)]
+	[DataRow(WindowsCompiler.VisualStudio2026, true, true, false)]
+	public void MsvcLinkTimingIsTimePlusUnlessLibraryWithRadObj(WindowsCompiler compiler, bool allowRadLinker, bool allowRadObj, bool isLibrary)
+	{
+		Assert.AreEqual("/time+", VCToolChain.GetLinkTimingArgument(compiler, allowRadLinker, allowRadObj, isLibrary));
+	}
+
+	/// <summary>
+	/// Regression guard: checks that an EpicClang executable link with bStripPrivateSymbols, without radlink, needs no post-link pdb strip action when it writes DWARF with CreateDebugInfo, or when it has no CreateDebugInfo
+	/// </summary>
+	/// <param name="createDebugInfo">Whether the link creates debug info</param>
+	/// <param name="useDwarf">Whether the link writes DWARF instead of a pdb</param>
+	[TestMethod]
+	[DataRow(true, true)]
+	[DataRow(false, false)]
+	public void NoStripActionForDwarfOrWithoutDebugInfo(bool createDebugInfo, bool useDwarf)
+	{
+		LinkEnvironment linkEnvironment = CreateDebugInfoLinkEnvironment(false);
+		linkEnvironment.CreateDebugInfo = createDebugInfo;
+
+		Assert.IsFalse(VCToolChain.NeedsPdbStripAction(linkEnvironment, useDwarf, true, WindowsCompiler.EpicClang, false));
+	}
+
+	/// <summary>
 	/// Creates the TestStub game target with its project in a test directory, and its host platform rules for project generation with bUseVFS
 	/// </summary>
 	/// <param name="testDirectory">The test directory</param>
@@ -261,6 +421,16 @@ public class UEToolChainTests
 		buildRules.bPGOProfile = pgoProfile;
 		buildRules.bPGOOptimize = pgoOptimize;
 		return VCToolChain.GetPgoPathTranslation(new ReadOnlyTargetRules(buildRules), inheritedTranslation);
+	}
+
+	/// <summary>
+	/// Creates the Win64 x64 Development link environment of an executable or a static library with CreateDebugInfo
+	/// </summary>
+	/// <param name="isBuildingLibrary">Whether the link builds a static library</param>
+	/// <returns>The link environment</returns>
+	private static LinkEnvironment CreateDebugInfoLinkEnvironment(bool isBuildingLibrary)
+	{
+		return new LinkEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64)) { CreateDebugInfo = true, IsBuildingLibrary = isBuildingLibrary };
 	}
 
 	/// <summary>

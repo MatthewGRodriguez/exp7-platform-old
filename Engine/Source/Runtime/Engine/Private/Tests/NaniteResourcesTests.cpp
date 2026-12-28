@@ -21,9 +21,11 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
+#include "Nanite/NaniteMeshDataSection.h"
 #include "Nanite/NaniteMeshDataStats.h"
 #include "Rendering/NaniteResources.h"
 #include "Rendering/NaniteStreamingManager.h"
+#include "Rendering/SkeletalMeshLODModel.h"
 #include "RenderingThread.h"
 #include "RenderUtils.h"
 #include "RHIShaderPlatform.h"
@@ -31,10 +33,11 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-#include "StaticMeshBuild/StaticMeshBuildEvents.h"
+#include "StaticMeshDerivedData.h"
 #include "StaticMeshEngineRenderData.h"
 #include "StaticMeshNaniteBuildData.h"
 #include "StaticMeshNaniteData.h"
+#include "StaticMeshRenderSceneResources.h"
 #include "StaticMeshResources.h"
 #include "UObject/Package.h"
 
@@ -342,7 +345,7 @@ bool FNaniteResourcesStreamingManagerEditorInfoTest::RunTest(const FString& Para
 		Owner->SetRenderData(MakeUnique<FStaticMeshRenderData>());
 		FStaticMeshRenderData& RenderData = *Owner->GetRenderData();
 		FStaticMeshNaniteData& NaniteData = *RenderData.NaniteData;
-		const FStaticMeshRenderDataBuildData* BuildData = Owner->GetPartial<FStaticMeshBuildEvents>().FindBuildData(RenderData);
+		const FStaticMeshRenderDataBuildData* BuildData = Owner->GetPartial<FStaticMeshDerivedData>().FindBuildData(RenderData);
 		UTEST_NOT_NULL(TEXT("The running render data has build data"), BuildData);
 		// Set what caching the render data through the derived data cache would write into its build data.
 		FStaticMeshRenderDataBuildData& WritableBuildData = *const_cast<FStaticMeshRenderDataBuildData*>(BuildData);
@@ -352,7 +355,7 @@ bool FNaniteResourcesStreamingManagerEditorInfoTest::RunTest(const FString& Para
 		EditorData.DDCKey = UE::DerivedData::FCacheKeyProxy(Key);
 		EditorData.DDCRawHash = RawHash;
 
-		UE::StaticMesh::FRenderDataEngine::InitResources(RenderData, Owner);
+		RenderData.InitResources(Owner);
 		FlushRenderingCommands();
 		ON_SCOPE_EXIT { ReleaseIfRegistered(NaniteData.Resources); };
 		const uint32 RuntimeResourceID = NaniteData.Resources.RuntimeResourceID;
@@ -369,7 +372,7 @@ bool FNaniteResourcesStreamingManagerEditorInfoTest::RunTest(const FString& Para
 		const FEditorInfoSnapshot Readded = ReadEditorInfo(RuntimeResourceID);
 		UTEST_TRUE(TEXT("A second add keeps the editor info"), Readded.bFound && Readded.Key == Key && Readded.RawHash == RawHash);
 
-		UE::StaticMesh::FRenderDataEngine::ReleaseResources(RenderData);
+		RenderData.ReleaseResources(Owner);
 		FlushRenderingCommands();
 		UTEST_EQUAL(TEXT("The resources are unregistered"), NaniteData.Resources.RuntimeResourceID, uint32(INDEX_NONE));
 		UTEST_FALSE(TEXT("Removing the resources drops their editor info"), ReadEditorInfo(RuntimeResourceID).bFound);
@@ -378,7 +381,7 @@ bool FNaniteResourcesStreamingManagerEditorInfoTest::RunTest(const FString& Para
 		const UE::DerivedData::FCacheKey RebuiltKey = MakeTestCacheKey();
 		EditorData.DDCKey = UE::DerivedData::FCacheKeyProxy(RebuiltKey);
 		EditorData.DDCRawHash = RebuiltKey.Hash;
-		UE::StaticMesh::FRenderDataEngine::InitResources(RenderData, Owner);
+		RenderData.InitResources(Owner);
 		FlushRenderingCommands();
 		const FEditorInfoSnapshot Reregistered = ReadEditorInfo(NaniteData.Resources.RuntimeResourceID);
 		UTEST_TRUE(TEXT("Registering again uses the current cache state"), Reregistered.bFound && Reregistered.Key == RebuiltKey && Reregistered.RawHash == RebuiltKey.Hash);
@@ -390,7 +393,7 @@ bool FNaniteResourcesStreamingManagerEditorInfoTest::RunTest(const FString& Para
 		FStaticMeshNaniteData& NaniteData = *RenderData.NaniteData;
 		FillTestResources(NaniteData.Resources);
 
-		UE::StaticMesh::FRenderDataEngine::InitResources(RenderData, Owner);
+		RenderData.InitResources(Owner);
 		FlushRenderingCommands();
 		ON_SCOPE_EXIT { ReleaseIfRegistered(NaniteData.Resources); };
 		const FEditorInfoSnapshot Added = ReadEditorInfo(NaniteData.Resources.RuntimeResourceID);
@@ -398,10 +401,10 @@ bool FNaniteResourcesStreamingManagerEditorInfoTest::RunTest(const FString& Para
 		UTEST_TRUE(TEXT("An unowned render data has an empty cache key"), Added.Key.Hash.IsZero());
 		UTEST_TRUE(TEXT("An unowned render data has an empty raw hash"), Added.RawHash.IsZero());
 
-		UE::StaticMesh::FRenderDataEngine::ReleaseResources(RenderData);
+		RenderData.ReleaseResources(Owner);
 		FlushRenderingCommands();
 		// The stack local dies here: free the vertex factories InitResources made, now that the release has completed
-		UE::StaticMesh::FRenderDataEngine::FreeVertexFactories(RenderData);
+		FStaticMeshRenderResources::DeleteVertexFactories(RenderData);
 	}
 	FlushRenderingCommands();
 	Owner->SetRenderData(nullptr);
@@ -632,6 +635,93 @@ bool FStaticMeshNaniteBuildDataTest::RunTest(const FString& Parameters)
 		UTEST_EQUAL(TEXT("Without a derived data key, the derived data's flag decides"), UE::StaticMesh::FRenderDataEngine::HasNaniteFallbackMesh(RenderData, Platform, &BuildData), bPlatformHasFallbacks);
 		RenderData.NaniteData->bHasNaniteFallbackMesh = true;
 		UTEST_TRUE(TEXT("Without a derived data key, a cooked fallback mesh is reported"), UE::StaticMesh::FRenderDataEngine::HasNaniteFallbackMesh(RenderData, Platform, &BuildData));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNaniteMeshDataSectionSkinningTest,
+	"System.Engine.Nanite.MeshDataSectionSkinning",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNaniteMeshDataSectionSkinningTest::RunTest(const FString& Parameters)
+{
+	// A skeletal mesh section with every skinning field set to a distinct value.
+	FSkelMeshSection SkelSection;
+	SkelSection.MaterialIndex = 2;
+	SkelSection.BaseIndex = 30;
+	SkelSection.NumTriangles = 4;
+	SkelSection.BaseVertexIndex = 10;
+	SkelSection.NumVertices = 2;
+	SkelSection.SoftVertices.SetNumZeroed(2);
+	SkelSection.SoftVertices[0].Position = FVector3f(1.0f, 2.0f, 3.0f);
+	SkelSection.SoftVertices[1].Position = FVector3f(4.0f, 5.0f, 6.0f);
+	SkelSection.MaxBoneInfluences = 3;
+	SkelSection.RecomputeTangentsVertexMaskChannel = ESkinVertexColorChannel::Green;
+	SkelSection.OverlappingVertices.Add(0, { 1 });
+	SkelSection.BoneMap = { 5, 7 };
+	FMeshToMeshVertData ClothMapping;
+	FMemory::Memzero(ClothMapping);
+	ClothMapping.Weight = 0.5f;
+	SkelSection.ClothMappingDataLODs.SetNum(1);
+	SkelSection.ClothMappingDataLODs[0].Add(ClothMapping);
+	SkelSection.ClothingData.AssetGuid = FGuid(1, 2, 3, 4);
+	SkelSection.ClothingData.AssetLodIndex = 1;
+	SkelSection.CorrespondClothAssetIndex = 6;
+	SkelSection.GenerateUpToLodIndex = 2;
+	SkelSection.OriginalDataSectionIndex = 8;
+	SkelSection.ChunkedParentSectionIndex = 9;
+
+	Nanite::FMeshDataSectionArray Sections = Nanite::BuildMeshSections(TConstArrayView<const FSkelMeshSection>(&SkelSection, 1));
+	UTEST_EQUAL(TEXT("One section"), Sections.Num(), 1);
+	UTEST_TRUE(TEXT("A section built from a skeletal mesh section has skinning data"), Sections[0].Skinning.IsValid());
+
+	// A copy of a section owns its own skinning data: changing the copy leaves the original as it was.
+	{
+		Nanite::FMeshDataSectionArray Copy = Sections;
+		UTEST_TRUE(TEXT("The copy has skinning data"), Copy[0].Skinning.IsValid());
+		UTEST_NOT_EQUAL(TEXT("The copy has its own skinning data"), Copy[0].Skinning.Get(), Sections[0].Skinning.Get());
+		Copy[0].Skinning->BoneMap.Add(11);
+		Copy[0].Skinning->SoftVertices[0].Position = FVector3f(9.0f, 9.0f, 9.0f);
+		UTEST_EQUAL(TEXT("The original keeps its bone map"), Sections[0].Skinning->BoneMap.Num(), 2);
+		UTEST_EQUAL(TEXT("The original keeps its vertices"), Sections[0].Skinning->SoftVertices[0].Position, FVector3f(1.0f, 2.0f, 3.0f));
+	}
+
+	// Converting back gives the skinning data of the skeletal mesh section.
+	FSkelMeshSectionArray RoundTrip = Nanite::BuildSkeletalMeshSections(Sections);
+	UTEST_EQUAL(TEXT("One skeletal mesh section"), RoundTrip.Num(), 1);
+	const FSkelMeshSection& Out = RoundTrip[0];
+	UTEST_EQUAL(TEXT("NumVertices"), Out.NumVertices, 2);
+	UTEST_EQUAL(TEXT("SoftVertices"), Out.SoftVertices.Num(), 2);
+	UTEST_EQUAL(TEXT("SoftVertices[1]"), Out.SoftVertices[1].Position, FVector3f(4.0f, 5.0f, 6.0f));
+	UTEST_EQUAL(TEXT("MaxBoneInfluences"), Out.MaxBoneInfluences, 3);
+	UTEST_TRUE(TEXT("RecomputeTangentsVertexMaskChannel"), Out.RecomputeTangentsVertexMaskChannel == ESkinVertexColorChannel::Green);
+	const TArray<int32> ExpectedOverlapping = { 1 };
+	const TArray<FBoneIndexType> ExpectedBoneMap = { 5, 7 };
+	UTEST_TRUE(TEXT("OverlappingVertices"), Out.OverlappingVertices.Num() == 1 && Out.OverlappingVertices.FindRef(0) == ExpectedOverlapping);
+	UTEST_TRUE(TEXT("BoneMap"), Out.BoneMap == ExpectedBoneMap);
+	UTEST_TRUE(TEXT("ClothMappingDataLODs"), Out.ClothMappingDataLODs.Num() == 1 && Out.ClothMappingDataLODs[0].Num() == 1 && Out.ClothMappingDataLODs[0][0] == ClothMapping);
+	UTEST_EQUAL(TEXT("ClothingData.AssetGuid"), Out.ClothingData.AssetGuid, FGuid(1, 2, 3, 4));
+	UTEST_EQUAL(TEXT("ClothingData.AssetLodIndex"), Out.ClothingData.AssetLodIndex, 1);
+	UTEST_EQUAL(TEXT("CorrespondClothAssetIndex"), Out.CorrespondClothAssetIndex, int16(6));
+	UTEST_EQUAL(TEXT("GenerateUpToLodIndex"), Out.GenerateUpToLodIndex, 2);
+	UTEST_EQUAL(TEXT("OriginalDataSectionIndex"), Out.OriginalDataSectionIndex, 8);
+	UTEST_EQUAL(TEXT("ChunkedParentSectionIndex"), Out.ChunkedParentSectionIndex, 9);
+
+	// A section built from a static mesh section has no skinning data, and converts to a skeletal mesh section without any.
+	{
+		FStaticMeshSectionArray StaticSections;
+		FStaticMeshSection& StaticSection = StaticSections.AddDefaulted_GetRef();
+		StaticSection.MaterialIndex = 1;
+		StaticSection.NumTriangles = 4;
+		Nanite::FMeshDataSectionArray FromStatic = Nanite::BuildMeshSections(StaticSections);
+		UTEST_EQUAL(TEXT("One section from the static mesh section"), FromStatic.Num(), 1);
+		UTEST_FALSE(TEXT("A section built from a static mesh section has no skinning data"), FromStatic[0].Skinning.IsValid());
+
+		FSkelMeshSectionArray FromStaticSkel = Nanite::BuildSkeletalMeshSections(FromStatic);
+		UTEST_EQUAL(TEXT("One skeletal mesh section from the static section"), FromStaticSkel.Num(), 1);
+		UTEST_EQUAL(TEXT("No vertices"), FromStaticSkel[0].SoftVertices.Num(), 0);
+		UTEST_EQUAL(TEXT("No bones"), FromStaticSkel[0].BoneMap.Num(), 0);
 	}
 
 	return true;

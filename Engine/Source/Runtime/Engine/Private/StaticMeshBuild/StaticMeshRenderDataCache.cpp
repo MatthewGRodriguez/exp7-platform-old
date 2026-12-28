@@ -5,7 +5,6 @@
 
 #include "DistanceFieldAtlas.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/StaticMeshSourceData.h"
 #include "Logging/StructuredLog.h"
 #include "MeshCardBuild.h"
 #include "ProfilingDebugging/CookStats.h"
@@ -17,6 +16,7 @@
 #include "StaticMeshDescription.h"
 #include "StaticMeshEngineRenderData.h"
 #include "StaticMeshNaniteData.h"
+#include "StaticMeshRenderSceneResources.h"
 #include "StaticMeshResources.h"
 #include "UObject/Package.h"
 
@@ -25,16 +25,18 @@
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
+#include "Engine/StaticMeshSourceData.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Serialization/CompactBinary.h"
 #include "StaticMeshBuild/IStaticMeshBuildHost.h"
-#include "StaticMeshBuild/StaticMeshBuildEvents.h"
 #include "StaticMeshBuildParameters.h"
 #include "StaticMeshDescriptionCache.h"
+#include "StaticMeshEditorData.h"
 #include "StaticMeshLODCache.h"
 #include "StaticMeshLODGroup.h"
 #include "StaticMeshNaniteBuildData.h"
 #include "StaticMeshNaniteCacheIds.h"
+#include "StaticMeshRenderDataBuildData.h"
 #include "Streaming/UVChannelDensity.h"
 #endif // WITH_EDITOR
 
@@ -43,6 +45,7 @@
 void UE::StaticMesh::FRenderDataEngine::ComputeUVDensities(FStaticMeshRenderData& RenderData, UStaticMesh* Mesh)
 {
 #if WITH_EDITORONLY_DATA
+	FStaticMeshEditorData& EditorData = Mesh->GetPartial<FStaticMeshEditorData>();
 	for (int32 LODIndex = 0; LODIndex < RenderData.LODResources.Num(); ++LODIndex)
 	{
 		FStaticMeshLODResources& LODModel = RenderData.LODResources[LODIndex];
@@ -56,7 +59,7 @@ void UE::StaticMesh::FRenderDataEngine::ComputeUVDensities(FStaticMeshRenderData
 			bool bComputedFromSourceModel = false;
 			if (LODIndex == 0 && UE::MeshBuild::FNaniteBuildSettings::ShouldUseSourceMeshForUVDensity(Mesh->GetNaniteSettings()))
 			{
-				if (FMeshDescription* MeshDescription = Mesh->GetMeshDescription(0))
+				if (FMeshDescription* MeshDescription = EditorData.GetMeshDescription(0))
 				{
 					const TArray<FStaticMaterial>& MeshMaterials = Mesh->GetStaticMaterials();
 					if (MeshMaterials.IsValidIndex(SectionInfo.MaterialIndex))
@@ -82,7 +85,7 @@ void UE::StaticMesh::FRenderDataEngine::ComputeUVDensities(FStaticMeshRenderData
 							continue;
 						}
 
-						FMeshDescription* MeshDescription = PartMesh->GetMeshDescription(0);
+						FMeshDescription* MeshDescription = PartMesh->GetPartial<FStaticMeshEditorData>().GetMeshDescription(0);
 						if (MeshDescription == nullptr)
 						{
 							continue;
@@ -199,20 +202,15 @@ UE_TRACE_EVENT_BEGIN(Cpu, StaticMeshCache, NoSync)
 UE_TRACE_EVENT_FIELD(UE::Trace::WideString, KeySuffix)
 UE_TRACE_EVENT_END()
 
-bool UStaticMesh::IsLoadedFromCookedPackage() const
-{
-	const UPackage* Package = GetOutermost();
-	return bLoadedCookedRenderData || Package->bIsCookedForEditor || Package->HasAnyPackageFlags(PKG_Cooked);
-}
-
-void UStaticMesh::ApplyBuildOutputs(const FStaticMeshBuildOutputs& BuildOutputs)
+/** Commits the section info maps a render data build produced back onto the mesh. */
+static void ApplyBuildOutputs(UStaticMesh& Mesh, const FStaticMeshBuildOutputs& BuildOutputs)
 {
 	if (BuildOutputs.bSectionInfoMapModified)
 	{
 		// The build's working maps are seeded from the live maps and only gain entries, so merging
 		// them in commits the section info the build produced for generated/reduced LODs.
-		GetSectionInfoMap().CopyFrom(BuildOutputs.SectionInfoMap);
-		GetOriginalSectionInfoMap().CopyFrom(BuildOutputs.OriginalSectionInfoMap);
+		Mesh.GetSectionInfoMap().CopyFrom(BuildOutputs.SectionInfoMap);
+		Mesh.GetOriginalSectionInfoMap().CopyFrom(BuildOutputs.OriginalSectionInfoMap);
 	}
 }
 
@@ -240,7 +238,8 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 
 		COOK_STAT(auto Timer = StaticMeshCookStats::UsageStats.TimeSyncWork());
 		double T0 = FPlatformTime::Seconds();
-		int32 NumLODs = Owner->GetNumSourceModels();
+		FStaticMeshEditorData& EditorData = Owner->GetPartial<FStaticMeshEditorData>();
+		int32 NumLODs = EditorData.GetNumSourceModels();
 		const FStaticMeshLODGroup& LODGroup = LODSettings.GetLODGroup(Owner->GetLODGroup());
 		UE::DerivedData::FCacheKey NaniteMeshKey;
 		const FString KeySuffix = UE::StaticMesh::Private::BuildStaticMeshDerivedDataKeySuffix(TargetPlatform, Owner, LODGroup, &NaniteMeshKey);
@@ -367,8 +366,8 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 		// mesh always needs its fallback. Render data violating this is neither trusted from the cache nor
 		// written to it. The count cache is populated before key computation (EnsureMeshDescriptionCountCache)
 		// and stays unknown when the source payload could not be read; a payload that exists is then assumed to hold geometry.
-		const uint32 SourceLOD0Triangles = Owner->GetNumSourceModels() > 0 ? Owner->GetSourceModel(0).CacheMeshDescriptionTrianglesCount : 0;
-		const bool bSourceLOD0HasTriangles = SourceLOD0Triangles == MAX_uint32 ? Owner->IsMeshDescriptionValid(0) : SourceLOD0Triangles > 0;
+		const uint32 SourceLOD0Triangles = EditorData.GetNumSourceModels() > 0 ? EditorData.GetSourceModel(0).CacheMeshDescriptionTrianglesCount : 0;
+		const bool bSourceLOD0HasTriangles = SourceLOD0Triangles == MAX_uint32 ? EditorData.IsMeshDescriptionValid(0) : SourceLOD0Triangles > 0;
 		auto IsEmptyLOD0Rejected = [&RenderData, bUsesNaniteBuild, bSourceLOD0HasTriangles]()
 		{
 			return (RenderData.LODResources.IsEmpty() || RenderData.LODResources[0].Sections.IsEmpty()) && (bUsesNaniteBuild || bSourceLOD0HasTriangles);
@@ -378,7 +377,7 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 		auto ResetRenderData = [&RenderData, &BuildData, bForceGenerateNaniteFallbackMesh]()
 		{
 			// The vertex factories first (the render data's and the proxy's): FreeLODResources and the proxy delete don't free them
-			UE::StaticMesh::FRenderDataEngine::FreeVertexFactories(RenderData);
+			FStaticMeshRenderResources::DeleteVertexFactories(RenderData);
 			RenderData.FreeLODResources();
 			if (RenderData.RayTracingProxy != nullptr)
 			{
@@ -395,7 +394,7 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 		if (!MeshDataBuffer.IsNull() && bNaniteRecordComplete)
 		{
 			FMemoryReaderView Ar(MeshDataBuffer.GetView(), /*bIsPersistent=*/ true);
-			UE::StaticMesh::FRenderDataEngine::Serialize(RenderData, Ar, Owner, /*bCooked=*/ false);
+			RenderData.Serialize(Ar, Owner, /*bCooked=*/ false);
 
 			if (bUsesNaniteBuild)
 			{
@@ -529,11 +528,11 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 
 			FFormatNamedArguments Args;
 			Args.Add(TEXT("StaticMeshName"), FText::FromString( Owner->GetName() ) );
-			Args.Add(TEXT("EstimatedMemory"), FText::FromString( FString::SanitizeFloat(double(Owner->GetBuildRequiredMemoryEstimate()) / (1024.0 * 1024.0), 3) ));
+			Args.Add(TEXT("EstimatedMemory"), FText::FromString( FString::SanitizeFloat(double(EditorData.GetBuildRequiredMemoryEstimate()) / (1024.0 * 1024.0), 3) ));
 			UE::StaticMesh::Private::FStaticMeshStatusMessageContext StatusContext( FText::Format( NSLOCTEXT("Engine", "BuildingStaticMeshStatus", "Building static mesh {StaticMeshName} (Required Memory Estimate: {EstimatedMemory} MB)..."), Args ) );
 
 			checkf(!Owner->HasAnyFlags(RF_NeedLoad), TEXT("StaticMesh %s being PostLoaded before having been serialized - this suggests an async loading problem."), *GetPathNameSafe(Owner));
-			if (!Owner->IsMeshDescriptionValid(0))
+			if (!EditorData.IsMeshDescriptionValid(0))
 			{
 				UE_LOGF(LogStaticMesh, Error, "Bad MeshDescription on %ls", *GetPathNameSafe(Owner));
 				return false;
@@ -542,18 +541,18 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 			if (Owner->bDoFastBuild)
 			{
 				// If the mesh is built via the FastBuild path, just build it each time here instead of using the DDC as a cache.
-				const int32 NumSourceModels = Owner->GetNumSourceModels();
+				const int32 NumSourceModels = EditorData.GetNumSourceModels();
 				RenderData.AllocateLODResources(NumSourceModels);
 				for (int32 LodIndex = 0; LodIndex < NumSourceModels; LodIndex++)
 				{
-					if (Owner->IsMeshDescriptionValid(LodIndex))
+					if (EditorData.IsMeshDescriptionValid(LodIndex))
 					{
 						if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 						{
 							return false;
 						}
 
-						const FMeshDescription* MeshDescription = Owner->GetMeshDescription(LodIndex);
+						const FMeshDescription* MeshDescription = EditorData.GetMeshDescription(LodIndex);
 						if (MeshDescription == nullptr)
 						{
 							UE_LOGF(LogStaticMesh, Error, "Cannot build static mesh %ls: the LOD %d source mesh description could not be read. See previous line(s) for details.", *GetPathNameSafe(Owner), LodIndex);
@@ -569,7 +568,7 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 				}
 
 				// Safe to call since checked above, init bounds
-				RenderData.Bounds = Owner->GetMeshDescription(0)->GetBounds();
+				RenderData.Bounds = EditorData.GetMeshDescription(0)->GetBounds();
 
 #if RHI_RAYTRACING
 				if (Owner->bSupportRayTracing && UStaticMesh::DoesTargetPlatformUseRayTracing(TargetPlatform))
@@ -599,7 +598,7 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 				// Commit asset-facing build outputs before anything observes the asset again: the
 				// DDC put below serializes through ResolveSectionInfo(Owner), which reads the live
 				// section info map, and any subsequent key computation must see the same state.
-				Owner->ApplyBuildOutputs(BuildOutputs);
+				ApplyBuildOutputs(*Owner, BuildOutputs);
 
 				UE::StaticMesh::FRenderDataEngine::ComputeUVDensities(RenderData, Owner);
 
@@ -620,11 +619,11 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 				{
 					FRequestOwner MeshDescriptionPutOwner(EPriority::Normal);
 					const FSharedString OwnerName(Owner->GetPathName());
-					for (int32 LodIndex = 0; LodIndex < Owner->GetNumSourceModels(); ++LodIndex)
+					for (int32 LodIndex = 0; LodIndex < EditorData.GetNumSourceModels(); ++LodIndex)
 					{
-						UE::StaticMesh::PutMeshDescriptionCacheRecord(MeshDescriptionPutOwner, OwnerName, Owner->GetSourceModel(LodIndex));
+						UE::StaticMesh::PutMeshDescriptionCacheRecord(MeshDescriptionPutOwner, OwnerName, EditorData.GetSourceModel(LodIndex));
 					}
-					UE::StaticMesh::PutMeshDescriptionCacheRecord(MeshDescriptionPutOwner, OwnerName, Owner->GetHiResSourceModel());
+					UE::StaticMesh::PutMeshDescriptionCacheRecord(MeshDescriptionPutOwner, OwnerName, EditorData.GetHiResSourceModel());
 					MeshDescriptionPutOwner.KeepAlive();
 				}
 			}
@@ -645,9 +644,9 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 				return false;
 			}
 
-			RenderData.bLODsShareStaticLighting = Owner->CanLODsShareStaticLighting();
+			RenderData.bLODsShareStaticLighting = EditorData.CanLODsShareStaticLighting();
 			FLargeMemoryWriter Ar(0, /*bIsPersistent=*/ true);
-			UE::StaticMesh::FRenderDataEngine::Serialize(RenderData, Ar, Owner, /*bCooked=*/ false);
+			RenderData.Serialize(Ar, Owner, /*bCooked=*/ false);
 
 			// In per-LOD-record framing each non-inlined LOD's buffers are stored in their own
 			// record (keyed by the per-LOD derived data key, which the framing token folds into
@@ -780,13 +779,13 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 							UE::FAssetLog(Owner), CacheKey);
 
 						FMemoryReaderView ReadAr(MeshDataBuffer.GetView(), /*bIsPersistent=*/ true);
-						UE::StaticMesh::FRenderDataEngine::Serialize(RenderData, ReadAr, Owner, /*bCooked=*/ false);
+						RenderData.Serialize(ReadAr, Owner, /*bCooked=*/ false);
 
 						if (RenderData.NaniteData->HasValidNaniteData() && (RenderData.LODResources.IsEmpty() || RenderData.LODResources[0].Sections.IsEmpty()))
 						{
 							UE_LOGFMT(LogStaticMesh, Warning, "Cached render data has an empty Nanite fallback LOD0, keeping the freshly built data instead. Asset: {Asset}. Cache Key: {CacheKey}", UE::FAssetLog(Owner), CacheKey);
 							FMemoryReaderView FreshAr(MakeMemoryView(Ar.GetData(), Ar.TotalSize()), /*bIsPersistent=*/ true);
-							UE::StaticMesh::FRenderDataEngine::Serialize(RenderData, FreshAr, Owner, /*bCooked=*/ false);
+							RenderData.Serialize(FreshAr, Owner, /*bCooked=*/ false);
 						}
 					}
 				}

@@ -22,6 +22,7 @@
 #include "StaticMeshAttributes.h"
 #include "StaticMeshCompiler.h"
 #include "StaticMeshComponentLODInfo.h"
+#include "StaticMeshEditorData.h"
 #include "StaticMeshEngineRenderData.h"
 #include "StaticMeshLODGroup.h"
 #include "StaticMeshResources.h"
@@ -95,12 +96,12 @@ UStaticMesh* CreateTestStaticMesh()
 
 	UStaticMesh* StaticMesh = NewObject<UStaticMesh>(GetTransientPackage(), NAME_None, RF_Transient);
 	StaticMesh->GetStaticMaterials().Add(FStaticMaterial(UMaterial::GetDefaultMaterial(MD_Surface), MaterialSlotName, MaterialSlotName));
-	StaticMesh->SetNumSourceModels(2);
+	StaticMesh->GetPartial<FStaticMeshEditorData>().SetNumSourceModels(2);
 	for (int32 LODIndex = 0; LODIndex < 2; ++LODIndex)
 	{
-		FMeshDescription* MeshDescription = StaticMesh->CreateMeshDescription(LODIndex);
+		FMeshDescription* MeshDescription = StaticMesh->GetPartial<FStaticMeshEditorData>().CreateMeshDescription(LODIndex);
 		*MeshDescription = CreateBoxWithUnsharedVertexInstances(50.0f / (LODIndex + 1), MaterialSlotName);
-		StaticMesh->CommitMeshDescription(LODIndex);
+		StaticMesh->GetPartial<FStaticMeshEditorData>().CommitMeshDescription(LODIndex);
 	}
 	StaticMesh->GetNumStreamedLODs().Default = 1;
 	return StaticMesh;
@@ -127,7 +128,7 @@ void TestWedgeMaps(FAutomationTestBase& Test, const TCHAR* What, const FStaticMe
 	for (int32 LODIndex = 0; LODIndex < RenderData.LODResources.Num(); ++LODIndex)
 	{
 		const TArray<int32>& WedgeMap = RenderData.LODEditorData[LODIndex].WedgeMap;
-		const FMeshDescription* MeshDescription = StaticMesh.GetMeshDescription(LODIndex);
+		const FMeshDescription* MeshDescription = StaticMesh.GetPartial<FStaticMeshEditorData>().GetMeshDescription(LODIndex);
 		if (!Test.TestNotNull(FString::Printf(TEXT("%s: LOD %d has a mesh description"), What, LODIndex), MeshDescription))
 		{
 			continue;
@@ -145,7 +146,7 @@ void SaveRenderData(FStaticMeshRenderData& RenderData, UStaticMesh& StaticMesh, 
 	FMemoryWriter Writer(OutBytes, /*bIsPersistent=*/ true);
 	if (TargetPlatform == nullptr)
 	{
-		UE::StaticMesh::FRenderDataEngine::Serialize(RenderData, Writer, &StaticMesh, /*bCooked=*/ false);
+		RenderData.Serialize(Writer, &StaticMesh, /*bCooked=*/ false);
 		return;
 	}
 	UPackage* Package = StaticMesh.GetPackage();
@@ -154,7 +155,7 @@ void SaveRenderData(FStaticMeshRenderData& RenderData, UStaticMesh& StaticMesh, 
 	FArchiveCookContext CookContext(Package, UE::Cook::ECookType::ByTheBook, UE::Cook::ECookingDLC::No, TargetPlatform, nullptr);
 	FArchiveSavePackageData SavePackageData(SerializeContext, TargetPlatform, &CookContext);
 	Writer.SetSavePackageData(&SavePackageData);
-	UE::StaticMesh::FRenderDataEngine::Serialize(RenderData, Writer, &StaticMesh, /*bCooked=*/ true);
+	RenderData.Serialize(Writer, &StaticMesh, /*bCooked=*/ true);
 }
 
 } // namespace UE::Private::StaticMeshLODEditorDataTest
@@ -180,7 +181,7 @@ bool FStaticMeshLODEditorDataTest::RunTest(const FString& Parameters)
 		SaveRenderData(*RenderData, *StaticMesh, nullptr, Bytes);
 		FStaticMeshRenderData Loaded;
 		FMemoryReader Reader(Bytes, /*bIsPersistent=*/ true);
-		UE::StaticMesh::FRenderDataEngine::Serialize(Loaded, Reader, StaticMesh, /*bCooked=*/ false);
+		Loaded.Serialize(Reader, StaticMesh, /*bCooked=*/ false);
 		UTEST_FALSE(TEXT("The saved render data loads"), Reader.IsError());
 		TestWedgeMaps(*this, TEXT("Loaded"), Loaded, *StaticMesh);
 		for (int32 LODIndex = 0; LODIndex < FMath::Min(Loaded.LODEditorData.Num(), RenderData->LODEditorData.Num()); ++LODIndex)
@@ -263,11 +264,11 @@ bool FStaticMeshLODEditorDataTest::RunTest(const FString& Parameters)
 		delete LODInfo.OverrideVertexColors;
 		LODInfo.OverrideVertexColors = nullptr;
 
-		FStaticMeshAttributes Attributes(*StaticMesh->GetMeshDescription(0));
+		FStaticMeshAttributes Attributes(*StaticMesh->GetPartial<FStaticMeshEditorData>().GetMeshDescription(0));
 		const TVertexInstanceAttributesConstRef<FVector4f> Colors = Attributes.GetVertexInstanceColors();
 		int32 VertexInstanceIndex = 0;
 		int32 NumWrongColors = 0;
-		for (const FVertexInstanceID VertexInstanceID : StaticMesh->GetMeshDescription(0)->VertexInstances().GetElementIDs())
+		for (const FVertexInstanceID VertexInstanceID : StaticMesh->GetPartial<FStaticMeshEditorData>().GetMeshDescription(0)->VertexInstances().GetElementIDs())
 		{
 			const int32 VertexIndex = WedgeMap[VertexInstanceIndex++];
 			const FLinearColor Expected = (VertexIndex != INDEX_NONE) ? FLinearColor(VertexColors[VertexIndex]) : FLinearColor::White;

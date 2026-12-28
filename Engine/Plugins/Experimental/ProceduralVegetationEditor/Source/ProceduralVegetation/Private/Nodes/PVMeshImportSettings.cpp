@@ -13,8 +13,12 @@
 #include "PCGPin.h"
 #include "Graph/IPCGGraphCache.h"
 #include "Engine/StaticMesh.h"
-#include "StaticMeshBuild/StaticMeshBuildEvents.h"
 #include "StaticMeshResources.h"
+
+#if WITH_EDITOR
+#include "StaticMeshDerivedData.h"
+#include "StaticMeshEditorData.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "PVMeshImportSettings"
 
@@ -40,7 +44,7 @@ namespace PVMeshImportSettings::Private
 #if WITH_EDITOR
 		if (Params.StaticMeshAsset && Params.StaticMeshAsset->GetRenderData())
 		{
-			Crc.Combine(GetTypeHash(Params.StaticMeshAsset->GetPartial<FStaticMeshBuildEvents>().GetRenderDataDerivedDataKey()));
+			Crc.Combine(GetTypeHash(Params.StaticMeshAsset->GetPartial<FStaticMeshDerivedData>().GetRenderDataDerivedDataKey()));
 		}
 #endif
 
@@ -64,7 +68,7 @@ namespace PVMeshImportSettings::Private
 	int32 GetNumImportableLODs(const UStaticMesh* InStaticMesh)
 	{
 #if WITH_EDITOR
-		return InStaticMesh->GetNumSourceModels();
+		return InStaticMesh->GetPartial<FStaticMeshEditorData>().GetNumSourceModels();
 #else
 		return InStaticMesh->GetNumLODs();
 #endif

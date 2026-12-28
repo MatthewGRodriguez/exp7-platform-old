@@ -12,6 +12,7 @@
 #include "Containers/Set.h"
 #include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
+#include "Internationalization/Text.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
@@ -48,6 +49,9 @@ namespace
 	// Real engine asset the fake provider is keyed on. DefaultMaterial is tiny, always loaded at editor
 	// startup, and lives in /Engine so it never collides with project content.
 	const TCHAR* const TestAssetPath = TEXT("/Engine/EngineMaterials/DefaultMaterial");
+
+	// Menu used to enable or configure the provider.
+	const TCHAR* const SourceControlOffAction = TEXT("Revision Control > Connect to Revision Control");
 #if WITH_EDITOR
 	const TCHAR* const ValidatorErrorText = TEXT("fake validator error");
 #endif
@@ -113,6 +117,9 @@ namespace SourceControlHelpersSpecToolset
 			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, CreateChangelist),
 			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, MoveFilesToChangelist),
 			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, EditChangelistDescription),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, ShelveChangelist),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, UnshelveChangelist),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, DeleteShelvedFiles),
 			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, Download),
 			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, LoadAssetFromFile),
 			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, Delete),
@@ -238,14 +245,14 @@ void FSourceControlHelpersSpec::Define()
 
 	Describe(TEXT("ListAssetRevisions"), [this]()
 	{
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultSourceControlRevisions> Result(
 				USourceControlHelpers::ListAssetRevisions(TestAssetPath));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"), Result->Error.Contains(TEXT("source control")));
+			TestTrue(TEXT("Error says where to turn it on"), Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors on an empty AssetPath"), [this]()
@@ -407,6 +414,16 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Only the asset is listed"), Result, TArray<FString>{ TestAssetPath });
 		});
 
+		It(TEXT("Raises when source control is off"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsEnabled = false;
+			ExpectRaised(SourceControlOffAction, []()
+			{
+				USourceControlHelpers::GetCheckedOutAssets();
+			});
+		});
+
 		It(TEXT("Omits a config file under the mounted /Config/ root"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
@@ -442,11 +459,21 @@ void FSourceControlHelpersSpec::Define()
 
 	Describe(TEXT("ListChangelists"), [this]()
 	{
-		It(TEXT("Raises when source control is unavailable"), [this]()
+		It(TEXT("Raises when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			ExpectRaised(TEXT("source control is not enabled or available"), []()
+			ExpectRaised(SourceControlOffAction, []()
+			{
+				USourceControlHelpers::ListChangelists();
+			});
+		});
+
+		It(TEXT("Raises that Connect reconnects a provider that is on but offline"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsAvailable = false;
+			ExpectRaised(TEXT("call Connect to reconnect"), []()
 			{
 				USourceControlHelpers::ListChangelists();
 			});
@@ -517,11 +544,11 @@ void FSourceControlHelpersSpec::Define()
 
 	Describe(TEXT("GetChangelistFiles"), [this]()
 	{
-		It(TEXT("Raises when source control is unavailable"), [this]()
+		It(TEXT("Raises when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			ExpectRaised(TEXT("source control is not enabled or available"), []()
+			ExpectRaised(SourceControlOffAction, []()
 			{
 				USourceControlHelpers::GetChangelistFiles(TEXT("111"));
 			});
@@ -650,14 +677,14 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Moved the local file"), Scoped.GetFake().LastMovedFiles, TArray<FString>{ LocalFile });
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultString> Result(
 				USourceControlHelpers::CreateChangelist({ TestAssetPath }, TEXT("desc")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"), Result->Error.Contains(TEXT("source control")));
+			TestTrue(TEXT("Error says where to turn it on"), Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors when the provider does not use changelists"), [this]()
@@ -767,14 +794,14 @@ void FSourceControlHelpersSpec::Define()
 			TestTrue(TEXT("Error mentions files"), Result->Error.Contains(TEXT("at least one file required")));
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
 				USourceControlHelpers::MoveFilesToChangelist(TEXT("111"), { TestAssetPath }));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"), Result->Error.Contains(TEXT("source control")));
+			TestTrue(TEXT("Error says where to turn it on"), Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors when the changelist does not exist"), [this, SeedCheckedOut]()
@@ -881,14 +908,14 @@ void FSourceControlHelpersSpec::Define()
 			TestTrue(TEXT("Error mentions description"), Result->Error.Contains(TEXT("description must not be empty")));
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
 				USourceControlHelpers::EditChangelistDescription(TEXT("111"), TEXT("new")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"), Result->Error.Contains(TEXT("source control")));
+			TestTrue(TEXT("Error says where to turn it on"), Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors when the changelist does not exist"), [this]()
@@ -963,7 +990,7 @@ void FSourceControlHelpersSpec::Define()
 
 	Describe(TEXT("ValidateChangelist"), [this]()
 	{
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			if (!IsAssetRegistryIdle())
 			{
@@ -975,8 +1002,8 @@ void FSourceControlHelpersSpec::Define()
 			TStrongObjectPtr<UAsyncFunctionResultSourceControlChangelistValidation> Result(
 				USourceControlHelpers::ValidateChangelist(TEXT("12345")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors when the provider does not use changelists"), [this]()
@@ -1085,6 +1112,413 @@ void FSourceControlHelpersSpec::Define()
 	});
 
 #if WITH_EDITOR
+	Describe(TEXT("ShelveChangelist"), [this]()
+	{
+		It(TEXT("Errors when the changelist identifier is empty"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ShelveChangelist(TEXT("")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions identifier"), Result->Error.Contains(TEXT("identifier must not be empty")));
+		});
+
+		It(TEXT("Errors when source control is unavailable"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsEnabled = false;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ShelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions source control"), Result->Error.Contains(TEXT("source control")));
+		});
+
+		It(TEXT("Errors when the changelist does not exist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ShelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions missing changelist"), Result->Error.Contains(TEXT("changelist does not exist")));
+		});
+
+		It(TEXT("Errors when the provider cannot shelve"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111") });
+			Scoped.GetFake().UnsupportedOperations = { FName("Shelve") };
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ShelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions the provider"), Result->Error.Contains(TEXT("provider cannot shelve")));
+			TestEqual(TEXT("Nothing was shelved"), Scoped.GetFake().LastShelvedChangelistId, FString());
+		});
+
+		It(TEXT("Errors for the default changelist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			FFakeChangelistData Data{ TEXT("default") };
+			Data.bIsDefault = true;
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ShelveChangelist(TEXT("default")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions the default changelist"), Result->Error.Contains(TEXT("is the default changelist")));
+			TestTrue(TEXT("Error points at CreateChangelist"), Result->Error.Contains(TEXT("CreateChangelist")));
+			TestEqual(TEXT("Nothing was shelved"), Scoped.GetFake().LastShelvedChangelistId, FString());
+		});
+
+		It(TEXT("Errors when the changelist has no files"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.NumFiles = 0;
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ShelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions no files"), Result->Error.Contains(TEXT("has no files to shelve")));
+			TestEqual(TEXT("Nothing was shelved"), Scoped.GetFake().LastShelvedChangelistId, FString());
+		});
+
+		It(TEXT("Includes the provider's error messages when the async operation fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111") });
+			Scoped.GetFake().bAsyncOperationFails = true;
+			Scoped.GetFake().FailureErrorMessages = { INVTEXT("p4 says no") };
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ShelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions shelve failure"), Result->Error.Contains(TEXT("failed to shelve changelist 111")));
+			TestTrue(TEXT("Error includes the provider's message"), Result->Error.Contains(TEXT("p4 says no")));
+		});
+
+		It(TEXT("Fails once when the provider fails the operation and also fails the dispatch"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111") });
+			Scoped.GetFake().bAsyncOperationFailsAndDispatchFails = true;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ShelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions shelve failure"), Result->Error.Contains(TEXT("failed to shelve changelist 111")));
+		});
+
+		It(TEXT("Errors with the provider's reason when the shelve succeeds for only some files"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111") });
+			Scoped.GetFake().PartialSuccessErrorMessages.Add(TEXT("Shelve"), { FText::FromString(TEXT("p4 skipped a file")) });
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ShelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions shelve failure"), Result->Error.Contains(TEXT("failed to shelve changelist 111")));
+			TestTrue(TEXT("Error includes the provider's message"), Result->Error.Contains(TEXT("p4 skipped a file")));
+		});
+
+		It(TEXT("Errors when the provider fails the shelve without a reason"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111") });
+			Scoped.GetFake().OperationsToFail = { FName("Shelve") };
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ShelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions shelve failure"), Result->Error.Contains(TEXT("failed to shelve changelist 111")));
+			TestEqual(TEXT("Nothing was shelved"), Scoped.GetFake().LastShelvedChangelistId, FString());
+		});
+
+		It(TEXT("Shelves every file of the changelist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString FileA = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ShelveFileA.txt"));
+			const FString FileB = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ShelveFileB.txt"));
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.Files = { FileA, FileB };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ShelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestEqual(TEXT("Shelved changelist"), Scoped.GetFake().LastShelvedChangelistId, FString(TEXT("111")));
+			TestEqual(TEXT("Shelved the changelist's files by name"), Scoped.GetFake().LastShelvedFiles, TArray<FString>{ FileA, FileB });
+		});
+
+		It(TEXT("Passes the changelist description to the provider"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			FFakeChangelistData Data{ TEXT("111"), TEXT("Work in progress") };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ShelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestEqual(TEXT("Shelve carried the description"), Scoped.GetFake().LastShelvedDescription, FString(TEXT("Work in progress")));
+		});
+	});
+
+	Describe(TEXT("UnshelveChangelist"), [this]()
+	{
+		It(TEXT("Errors when the changelist identifier is empty"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::UnshelveChangelist(TEXT("")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions identifier"), Result->Error.Contains(TEXT("identifier must not be empty")));
+		});
+
+		It(TEXT("Errors when the changelist does not exist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::UnshelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions missing changelist"), Result->Error.Contains(TEXT("changelist does not exist")));
+		});
+
+		It(TEXT("Errors when the provider cannot unshelve"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.ShelvedFiles = { TEXT("D:/Project/Content/ShelvedFile.uasset") };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			Scoped.GetFake().UnsupportedOperations = { FName("Unshelve") };
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::UnshelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions the provider"), Result->Error.Contains(TEXT("provider cannot unshelve")));
+			TestEqual(TEXT("Nothing was unshelved"), Scoped.GetFake().LastUnshelvedChangelistId, FString());
+		});
+
+		It(TEXT("Errors when the changelist has no shelved files"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111") });
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::UnshelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions no shelved files"), Result->Error.Contains(TEXT("has no shelved files")));
+			TestEqual(TEXT("Nothing was unshelved"), Scoped.GetFake().LastUnshelvedChangelistId, FString());
+		});
+
+		It(TEXT("Errors without unshelving when a shelved loaded package has unsaved changes"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			UPackage* DirtyPackage = CreatePackage(TEXT("/Game/SourceControlUnshelveTest/DirtyPackage"));
+			DirtyPackage->SetDirtyFlag(true);
+			ON_SCOPE_EXIT
+			{
+				DirtyPackage->SetDirtyFlag(false);
+				DirtyPackage->MarkAsGarbage();
+			};
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.ShelvedFiles = {
+				FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(DirtyPackage->GetName(), FPackageName::GetAssetPackageExtension()))
+			};
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::UnshelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions unsaved changes"), Result->Error.Contains(TEXT("the operation would discard unsaved changes")));
+			TestEqual(TEXT("Nothing was unshelved"), Scoped.GetFake().LastUnshelvedChangelistId, FString());
+		});
+
+		It(TEXT("Includes the provider's error messages when the unshelve fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.ShelvedFiles = { FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("UnshelveFile.txt")) };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			Scoped.GetFake().OperationsToFail = { FName("Unshelve") };
+			Scoped.GetFake().FailureErrorMessages = { INVTEXT("p4 says no") };
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::UnshelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions unshelve failure"), Result->Error.Contains(TEXT("failed to unshelve changelist 111")));
+			TestTrue(TEXT("Error includes the provider's message"), Result->Error.Contains(TEXT("p4 says no")));
+		});
+
+		It(TEXT("Includes the provider's info messages and how to recover when the unshelve fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.ShelvedFiles = { FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("UnshelveFile.txt")) };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			Scoped.GetFake().OperationsToFail = { FName("Unshelve") };
+			Scoped.GetFake().FailureInfoMessages = { INVTEXT("UnshelveFile.txt - can't unshelve (already opened for add)\n") };
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::UnshelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error includes the provider's info message"), Result->Error.Contains(TEXT("can't unshelve (already opened for add)\nA file")));
+			TestTrue(TEXT("Error says how to recover"), Result->Error.Contains(TEXT("revert it first")));
+			TestEqual(TEXT("Nothing was unshelved"), Scoped.GetFake().LastUnshelvedChangelistId, FString());
+		});
+
+		It(TEXT("Unshelves the shelved files into the changelist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("UnshelveFile.txt"));
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.ShelvedFiles = { File };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::UnshelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestEqual(TEXT("Unshelved changelist"), Scoped.GetFake().LastUnshelvedChangelistId, FString(TEXT("111")));
+			TestEqual(TEXT("Unshelved the shelved files"), Scoped.GetFake().LastUnshelvedFiles, TArray<FString>{ File });
+		});
+
+		It(TEXT("Errors without unshelving when a shelved file is open for add in the changelist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString AddedFile = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("UnshelveAddedFile.txt"));
+			const FString OtherFile = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("UnshelveOtherFile.txt"));
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.Files = { AddedFile };
+			Data.ShelvedFiles = { AddedFile, OtherFile };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			FFakeSourceControlStateData AddedState;
+			AddedState.bIsAdded = true;
+			Scoped.GetFake().SetStateFor(AddedFile, MoveTemp(AddedState));
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::UnshelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions open for add"), Result->Error.Contains(TEXT("these files are open for add")));
+			TestTrue(TEXT("Error names the file open for add"), Result->Error.Contains(AddedFile));
+			TestFalse(TEXT("Error does not name the other file"), Result->Error.Contains(OtherFile));
+			TestEqual(TEXT("Nothing was unshelved"), Scoped.GetFake().LastUnshelvedChangelistId, FString());
+		});
+
+		It(TEXT("Errors without unshelving when a shelved file is open for add in another changelist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString AddedFile = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("UnshelveAddedElsewhere.txt"));
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.ShelvedFiles = { AddedFile };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			FFakeSourceControlStateData AddedState;
+			AddedState.bIsAdded = true;
+			Scoped.GetFake().SetStateFor(AddedFile, MoveTemp(AddedState));
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::UnshelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error names the file open for add"), Result->Error.Contains(AddedFile));
+			TestEqual(TEXT("Nothing was unshelved"), Scoped.GetFake().LastUnshelvedChangelistId, FString());
+		});
+
+		It(TEXT("Errors with the provider's reason when the unshelve succeeds for only some files"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("UnshelvePartialFile.txt"));
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.ShelvedFiles = { File };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			Scoped.GetFake().PartialSuccessErrorMessages.Add(TEXT("Unshelve"), { FText::FromString(TEXT("p4 skipped a file")) });
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::UnshelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions unshelve failure"), Result->Error.Contains(TEXT("failed to unshelve changelist 111")));
+			TestTrue(TEXT("Error includes the provider's message"), Result->Error.Contains(TEXT("p4 skipped a file")));
+		});
+
+		It(TEXT("Unshelves when a shelved file is open for edit in the changelist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString EditedFile = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("UnshelveEditedFile.txt"));
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.Files = { EditedFile };
+			Data.ShelvedFiles = { EditedFile };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			FFakeSourceControlStateData EditedState;
+			EditedState.bIsCheckedOut = true;
+			Scoped.GetFake().SetStateFor(EditedFile, MoveTemp(EditedState));
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::UnshelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestEqual(TEXT("Unshelved the shelved file"), Scoped.GetFake().LastUnshelvedFiles, TArray<FString>{ EditedFile });
+		});
+
+		It(TEXT("Says how to recover when the provider refuses a file open in the changelist without a reason"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString EditedFile = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("UnshelveEditedFile.txt"));
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.Files = { EditedFile };
+			Data.ShelvedFiles = { EditedFile };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			Scoped.GetFake().OperationsToFail = { FName("Unshelve") };
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::UnshelveChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions unshelve failure"), Result->Error.StartsWith(TEXT("failed to unshelve changelist 111\nA file")));
+			TestTrue(TEXT("Error says how to recover"), Result->Error.Contains(TEXT("revert it first")));
+			TestEqual(TEXT("Nothing was unshelved"), Scoped.GetFake().LastUnshelvedChangelistId, FString());
+		});
+	});
+
+	Describe(TEXT("DeleteShelvedFiles"), [this]()
+	{
+		It(TEXT("Errors when the changelist identifier is empty"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::DeleteShelvedFiles(TEXT("")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions identifier"), Result->Error.Contains(TEXT("identifier must not be empty")));
+		});
+
+		It(TEXT("Errors when the changelist does not exist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::DeleteShelvedFiles(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions missing changelist"), Result->Error.Contains(TEXT("changelist does not exist")));
+		});
+
+		It(TEXT("Errors when the provider cannot delete shelved files"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.ShelvedFiles = { TEXT("D:/Project/Content/ShelvedFile.uasset") };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			Scoped.GetFake().UnsupportedOperations = { FName("DeleteShelved") };
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::DeleteShelvedFiles(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions the provider"), Result->Error.Contains(TEXT("provider cannot delete shelved files")));
+			TestEqual(TEXT("Nothing was deleted"), Scoped.GetFake().LastDeletedShelvedChangelistId, FString());
+		});
+
+		It(TEXT("Errors when the changelist has no shelved files"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111") });
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::DeleteShelvedFiles(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions no shelved files"), Result->Error.Contains(TEXT("has no shelved files")));
+			TestEqual(TEXT("Nothing was deleted"), Scoped.GetFake().LastDeletedShelvedChangelistId, FString());
+		});
+
+		It(TEXT("Includes the provider's error messages when the async operation fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.ShelvedFiles = { TEXT("D:/Project/Content/ShelvedFileA.uasset"), TEXT("D:/Project/Content/ShelvedFileB.uasset") };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			Scoped.GetFake().bAsyncOperationFails = true;
+			Scoped.GetFake().FailureErrorMessages = { INVTEXT("p4 says no") };
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::DeleteShelvedFiles(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions delete failure"), Result->Error.Contains(TEXT("failed to delete the shelved files of changelist 111")));
+			TestTrue(TEXT("Error includes the provider's message"), Result->Error.Contains(TEXT("p4 says no")));
+		});
+
+		It(TEXT("Errors with the provider's reason when the delete succeeds for only some files"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.ShelvedFiles = { TEXT("D:/Project/Content/ShelvedFileA.uasset"), TEXT("D:/Project/Content/ShelvedFileB.uasset") };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			Scoped.GetFake().PartialSuccessErrorMessages.Add(TEXT("DeleteShelved"), { FText::FromString(TEXT("p4 skipped a file")) });
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::DeleteShelvedFiles(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions delete failure"), Result->Error.Contains(TEXT("failed to delete the shelved files of changelist 111")));
+			TestTrue(TEXT("Error includes the provider's message"), Result->Error.Contains(TEXT("p4 skipped a file")));
+		});
+
+		It(TEXT("Deletes every shelved file of the changelist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString FileA = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ShelvedFileA.txt"));
+			const FString FileB = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ShelvedFileB.txt"));
+			FFakeChangelistData Data{ TEXT("111") };
+			Data.ShelvedFiles = { FileA, FileB };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::DeleteShelvedFiles(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestEqual(TEXT("Deleted from changelist"), Scoped.GetFake().LastDeletedShelvedChangelistId, FString(TEXT("111")));
+			TestEqual(TEXT("Deleted the shelved files by name"), Scoped.GetFake().LastDeletedShelvedFiles, TArray<FString>{ FileA, FileB });
+		});
+	});
+
 	Describe(TEXT("ListSubmittedChangelists"), [this]()
 	{
 		It(TEXT("Errors when the length is not positive"), [this]()
@@ -1095,14 +1529,14 @@ void FSourceControlHelpersSpec::Define()
 			TestTrue(TEXT("Error mentions the length"), Result->Error.Contains(TEXT("length must be positive")));
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultStringArray> Result(USourceControlHelpers::ListSubmittedChangelists());
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Returns the identifiers of the latest page by default"), [this]()
@@ -1169,14 +1603,14 @@ void FSourceControlHelpersSpec::Define()
 			TestTrue(TEXT("Error mentions the revision"), Result->Error.Contains(TEXT("revision must not be empty")));
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultSourceControlStringMap> Result(USourceControlHelpers::QueryChangelistDetails(TEXT("200")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors when the repository directory does not exist"), [this]()
@@ -1243,15 +1677,15 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing added"), Scoped.GetFake().NumMarkForAdds, 0);
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::Add(
 				{ FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("AddFile.txt")) }));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 			TestEqual(TEXT("Nothing added"), Scoped.GetFake().NumMarkForAdds, 0);
 		});
 
@@ -1290,15 +1724,15 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing checked out"), Scoped.GetFake().NumCheckOuts, 0);
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::CheckOut(
 				{ FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("CheckOutFile.txt")) }));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 			TestEqual(TEXT("Nothing checked out"), Scoped.GetFake().NumCheckOuts, 0);
 		});
 
@@ -1337,15 +1771,15 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing resolved"), Scoped.GetFake().NumResolves, 0);
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::Resolve(
 				{ FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ResolveMerged.verse")) }));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 			TestEqual(TEXT("Nothing resolved"), Scoped.GetFake().NumResolves, 0);
 		});
 
@@ -1384,15 +1818,15 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing completed"), Scoped.GetFake().NumResolveCompletes, 0);
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::ResolveComplete(
 				{ FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ResolveComplete.verse")) }));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 			TestEqual(TEXT("Nothing completed"), Scoped.GetFake().NumResolveCompletes, 0);
 		});
 
@@ -1431,14 +1865,14 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing created"), Scoped.GetFake().NumBranchCreates, 0);
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::CreateBranch(TEXT("Feature")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors when the repository directory does not exist"), [this]()
@@ -1495,14 +1929,14 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing deleted"), Scoped.GetFake().NumBranchDeletes, 0);
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::DeleteBranch(TEXT("Feature")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors when the repository directory does not exist"), [this]()
@@ -1559,14 +1993,14 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing restored"), Scoped.GetFake().NumBranchRestores, 0);
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::RestoreBranch(TEXT("Feature")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors when the repository directory does not exist"), [this]()
@@ -1614,14 +2048,14 @@ void FSourceControlHelpersSpec::Define()
 
 	Describe(TEXT("PushBranch"), [this]()
 	{
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::PushBranch(TEXT("")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors when the repository directory does not exist"), [this]()
@@ -1670,14 +2104,14 @@ void FSourceControlHelpersSpec::Define()
 
 	Describe(TEXT("ListBranches"), [this]()
 	{
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultSourceControlStringMap> Result(USourceControlHelpers::ListBranches());
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors when the repository directory does not exist"), [this]()
@@ -1724,14 +2158,14 @@ void FSourceControlHelpersSpec::Define()
 
 	Describe(TEXT("QueryBranch"), [this]()
 	{
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultSourceControlStringMap> Result(USourceControlHelpers::QueryBranch());
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors when the repository directory does not exist"), [this]()
@@ -1879,15 +2313,15 @@ void FSourceControlHelpersSpec::Define()
 			TestTrue(TEXT("Error mentions the files"), Result->Error.Contains(TEXT("at least one file required")));
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultSourceControlStates> Result(USourceControlHelpers::QueryStates(
 				{ FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("QueryStatesFile.txt")) }));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors when the status update fails"), [this]()
@@ -2026,13 +2460,13 @@ void FSourceControlHelpersSpec::Define()
 
 	Describe(TEXT("Connect"), [this]()
 	{
-		It(TEXT("Errors when source control is not enabled"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::Connect());
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"), Result->Error.Contains(TEXT("source control is not enabled")));
+			TestTrue(TEXT("Error says where to turn it on"), Result->Error.Contains(SourceControlOffAction));
 			TestEqual(TEXT("Nothing connected"), Scoped.GetFake().NumConnects, 0);
 		});
 
@@ -2098,15 +2532,15 @@ void FSourceControlHelpersSpec::Define()
 			TestTrue(TEXT("Error mentions the file"), Result->Error.Contains(TEXT("file must not be empty")));
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultSourceControlRevisions> Result(USourceControlHelpers::QueryHistory(
 				FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("QueryHistory.verse"))));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Returns the revisions of a file that is not an asset, newest first"), [this]()
@@ -2204,15 +2638,15 @@ void FSourceControlHelpersSpec::Define()
 			TestTrue(TEXT("Error mentions the file"), Result->Error.Contains(TEXT("file must not be empty")));
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this, SeedHistory]()
+		It(TEXT("Errors when source control is off"), [this, SeedHistory]()
 		{
 			FScopedFakeSourceControl Scoped;
 			const FString File = SeedHistory(Scoped);
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultString> Result(USourceControlHelpers::Download(File));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors without downloading when the destination already exists"), [this, SeedHistory]()
@@ -2301,14 +2735,14 @@ void FSourceControlHelpersSpec::Define()
 			return ChangedFile;
 		};
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultSourceControlChangelistValidation> Result(USourceControlHelpers::ValidateChanges());
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Validates the pending changes silently and returns the verdict"), [this, SeedChanges]()
@@ -2422,11 +2856,11 @@ void FSourceControlHelpersSpec::Define()
 			});
 		});
 
-		It(TEXT("Raises when source control is unavailable"), [this]()
+		It(TEXT("Raises when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			ExpectRaised(TEXT("source control is not enabled or available"), []()
+			ExpectRaised(SourceControlOffAction, []()
 			{
 				USourceControlHelpers::SubmitChanges(TEXT("desc"));
 			});
@@ -2590,6 +3024,19 @@ void FSourceControlHelpersSpec::Define()
 			TestFalse(TEXT("bIsValid"), State.bIsValid);
 			TestTrue(TEXT("Last error includes the provider's message"),
 				USourceControlHelpers::LastErrorMsg().ToString().Contains(TEXT("p4 says no")));
+		});
+	});
+
+	Describe(TEXT("CheckOutFile"), [this]()
+	{
+		It(TEXT("Points to provider settings when revision control is disabled"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsEnabled = false;
+			TestFalse(TEXT("Check out fails"), USourceControlHelpers::CheckOutFile(TestAssetPath, /*bSilent=*/true));
+			TestTrue(TEXT("Last error points to provider settings"),
+				FTextInspector::GetSourceStringRef(USourceControlHelpers::LastErrorMsg()).Contains(SourceControlOffAction));
+			TestEqual(TEXT("Nothing checked out"), Scoped.GetFake().NumCheckOuts, 0);
 		});
 	});
 
@@ -2852,6 +3299,9 @@ void FSourceControlHelpersSpec::Define()
 				TEXT("CreateChangelist"),
 				TEXT("MoveFilesToChangelist"),
 				TEXT("EditChangelistDescription"),
+				TEXT("ShelveChangelist"),
+				TEXT("UnshelveChangelist"),
+				TEXT("DeleteShelvedFiles"),
 				TEXT("ValidateChangelist"),
 				TEXT("ListSubmittedChangelists"),
 				TEXT("QueryChangelistDetails"),
@@ -3143,11 +3593,11 @@ void FSourceControlHelpersSpec::Define()
 
 	Describe(TEXT("Sync"), [this]()
 	{
-		It(TEXT("Raises when source control is unavailable"), [this]()
+		It(TEXT("Raises when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			ExpectRaised(TEXT("source control is not enabled or available"), []()
+			ExpectRaised(SourceControlOffAction, []()
 			{
 				USourceControlHelpers::Sync();
 			});
@@ -3254,11 +3704,11 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing reverted"), Scoped.GetFake().NumReverts, 0);
 		});
 
-		It(TEXT("Raises when source control is unavailable"), [this]()
+		It(TEXT("Raises when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			ExpectRaised(TEXT("source control is not enabled or available"), []()
+			ExpectRaised(SourceControlOffAction, []()
 			{
 				USourceControlHelpers::Revert({ FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("RevertFile.txt")) });
 			});
@@ -3306,11 +3756,11 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing reverted"), Scoped.GetFake().NumReverts, 0);
 		});
 
-		It(TEXT("Raises when source control is unavailable"), [this]()
+		It(TEXT("Raises when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			ExpectRaised(TEXT("source control is not enabled or available"), []()
+			ExpectRaised(SourceControlOffAction, []()
 			{
 				USourceControlHelpers::RevertUnchanged({ FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("RevertUnchangedFile.txt")) });
 			});
@@ -3392,11 +3842,11 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing resolved"), Scoped.GetFake().NumResolveMines, 0);
 		});
 
-		It(TEXT("Raises when source control is unavailable"), [this]()
+		It(TEXT("Raises when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			ExpectRaised(TEXT("source control is not enabled or available"), []()
+			ExpectRaised(SourceControlOffAction, []()
 			{
 				USourceControlHelpers::ResolveMine({ FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ResolveMineFile.txt")) });
 			});
@@ -3465,11 +3915,11 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing resolved"), Scoped.GetFake().NumResolveTheirs, 0);
 		});
 
-		It(TEXT("Raises when source control is unavailable"), [this]()
+		It(TEXT("Raises when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			ExpectRaised(TEXT("source control is not enabled or available"), []()
+			ExpectRaised(SourceControlOffAction, []()
 			{
 				USourceControlHelpers::ResolveTheirs({ FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ResolveTheirsFile.txt")) });
 			});
@@ -3538,11 +3988,11 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing deleted"), Scoped.GetFake().NumDeletes, 0);
 		});
 
-		It(TEXT("Raises when source control is unavailable"), [this]()
+		It(TEXT("Raises when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			ExpectRaised(TEXT("source control is not enabled or available"), []()
+			ExpectRaised(SourceControlOffAction, []()
 			{
 				USourceControlHelpers::Delete({ FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DeleteFile.txt")) });
 			});
@@ -3590,11 +4040,11 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing switched"), Scoped.GetFake().NumBranchSwitches, 0);
 		});
 
-		It(TEXT("Raises when source control is unavailable"), [this]()
+		It(TEXT("Raises when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			ExpectRaised(TEXT("source control is not enabled or available"), []()
+			ExpectRaised(SourceControlOffAction, []()
 			{
 				USourceControlHelpers::SwitchBranch(TEXT("Feature"));
 			});
@@ -3700,11 +4150,11 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing merged"), Scoped.GetFake().NumBranchMerges, 0);
 		});
 
-		It(TEXT("Raises when source control is unavailable"), [this]()
+		It(TEXT("Raises when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			ExpectRaised(TEXT("source control is not enabled or available"), []()
+			ExpectRaised(SourceControlOffAction, []()
 			{
 				USourceControlHelpers::MergeBranch(TEXT("Feature"));
 			});
@@ -3822,11 +4272,11 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing restored"), Scoped.GetFake().NumRestores, 0);
 		});
 
-		It(TEXT("Raises when source control is unavailable"), [this]()
+		It(TEXT("Raises when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			ExpectRaised(TEXT("source control is not enabled or available"), []()
+			ExpectRaised(SourceControlOffAction, []()
 			{
 				USourceControlHelpers::RestoreAsLatest(TEXT("desc"));
 			});
@@ -3903,13 +4353,13 @@ void FSourceControlHelpersSpec::Define()
 			TestTrue(TEXT("Error mentions missing asset"), Result->Error.Contains(TEXT("asset does not exist")));
 		});
 
-		It(TEXT("Errors when source control is unavailable"), [this]()
+		It(TEXT("Errors when source control is off"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
 			TStrongObjectPtr<UAsyncFunctionResultString> Result(USourceControlHelpers::LoadAssetRevision(TestAssetPath, TEXT("")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"), Result->Error.Contains(TEXT("source control")));
+			TestTrue(TEXT("Error says where to turn it on"), Result->Error.Contains(SourceControlOffAction));
 		});
 
 		It(TEXT("Errors when async dispatch fails"), [this]()
@@ -4061,7 +4511,7 @@ void FSourceControlHelpersSpec::Define()
 				});
 		};
 
-		It(TEXT("Errors when source control is unavailable"), [this, BindSubmitOverride]()
+		It(TEXT("Errors when source control is off"), [this, BindSubmitOverride]()
 		{
 			if (!IsAssetRegistryIdle())
 			{
@@ -4072,8 +4522,8 @@ void FSourceControlHelpersSpec::Define()
 			BindSubmitOverride();
 			TStrongObjectPtr<UAsyncFunctionResultString> Result(USourceControlHelpers::SubmitChangelist(TEXT("111")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions source control"),
-				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestTrue(TEXT("Error says where to turn it on"),
+				Result->Error.Contains(SourceControlOffAction));
 			TestEqual(TEXT("Submit override not called"), SubmitOverrideCalls.Num(), 0);
 		});
 

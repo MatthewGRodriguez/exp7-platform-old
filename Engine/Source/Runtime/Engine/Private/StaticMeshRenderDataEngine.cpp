@@ -2,11 +2,11 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/StaticMesh.h"
-#include "Engine/StaticMeshSourceData.h"
 
 #if WITH_EDITOR
 
 #include "DistanceFieldAtlas.h"
+#include "Engine/StaticMeshSourceData.h"
 #include "EngineLogs.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -14,6 +14,8 @@
 #include "MeshCardBuild.h"
 #include "StaticMeshBuild/StaticMeshBuildEvents.h"
 #include "StaticMeshBuild/StaticMeshDerivedDataKey.h"
+#include "StaticMeshDerivedData.h"
+#include "StaticMeshEditorData.h"
 #include "StaticMeshResources.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -38,7 +40,7 @@ void UE::StaticMesh::CacheRenderData(FStaticMeshRenderData& RenderData, FStaticM
 				// Only generate distance fields and card representations for the base render data, not platform render data.
 				if (&RenderData == Owner->GetRenderData())
 				{
-					const FMeshBuildSettings& BuildSettings = Owner->GetSourceModel(0).BuildSettings;
+					const FMeshBuildSettings& BuildSettings = Owner->GetPartial<FStaticMeshEditorData>().GetSourceModel(0).BuildSettings;
 					UStaticMesh* MeshToGenerateFrom = BuildSettings.DistanceFieldReplacementMesh ? ToRawPtr(BuildSettings.DistanceFieldReplacementMesh) : Owner;
 
 					if (BuildSettings.DistanceFieldReplacementMesh)
@@ -80,7 +82,7 @@ void UE::StaticMesh::CacheRenderData(FStaticMeshRenderData& RenderData, FStaticM
 		}
 		else
 		{
-			BeginCacheMeshCardRepresentation(Owner, RenderData, Owner->GetPartial<FStaticMeshBuildEvents>().GetRenderDataDerivedDataKey());
+			BeginCacheMeshCardRepresentation(Owner, RenderData, Owner->GetPartial<FStaticMeshDerivedData>().GetRenderDataDerivedDataKey());
 		}
 	}
 }
