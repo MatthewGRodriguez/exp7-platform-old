@@ -214,9 +214,10 @@ UToolCallAsyncResultFileSystemDirectoryList* UFileSystemToolset::ListDirectory(c
 		return MakeErrorResult<UToolCallAsyncResultFileSystemDirectoryList>(FString::Printf(TEXT("FileSystemToolset: MaximumEntries must be from 1 through %d."), UE::FileSystemToolset::Private::MaximumListedEntryCount));
 	}
 	FString FullPath;
-	if (!UE::FileSystemToolset::Private::TryResolvePath(Path, false, FullPath))
+	FString ResolveError;
+	if (!UE::FileSystemToolset::TryResolvePath(Path, false, FullPath, ResolveError))
 	{
-		return MakeErrorResult<UToolCallAsyncResultFileSystemDirectoryList>(TEXT("FileSystemToolset: Path is invalid."));
+		return MakeErrorResult<UToolCallAsyncResultFileSystemDirectoryList>(ResolveError);
 	}
 	TSharedPtr<UE::FileSystemToolset::Private::FTrackedAsyncWork, ESPMode::ThreadSafe> Work = UE::FileSystemToolset::Private::BeginTrackedAsyncWork();
 	if (!Work.IsValid())
