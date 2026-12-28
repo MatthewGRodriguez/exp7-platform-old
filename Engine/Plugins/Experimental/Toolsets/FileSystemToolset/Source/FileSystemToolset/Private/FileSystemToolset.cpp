@@ -14,7 +14,9 @@
 #include "Misc/Paths.h"
 #include "SourceControlHelpers.h"
 #include "Templates/RefCounting.h"
+#include "ToolsetRegistry/ObjectAccess.h"
 #include "ToolsetRegistry/RaiseScriptError.h"
+#include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITOR
 #include "ToolsetRegistry/ToolsetLibrary.h"
@@ -43,6 +45,12 @@ namespace UE::FileSystemToolset::Private
 		if (!IFileManager::Get().IsReadOnly(*FullPath))
 		{
 			return true;
+		}
+		// Checking out runs synchronous source control commands whose completions can load assets, which is fatal during a save.
+		if (!UE::IsFindObjectAllowed())
+		{
+			OutError = UE::ToolsetRegistry::MakeUnsafeReadError(FString::Printf(TEXT("File '%s'"), *FullPath), TEXT("checked out"));
+			return false;
 		}
 		if (USourceControlHelpers::CheckOutFile(FullPath, true))
 		{
