@@ -1024,7 +1024,7 @@ void VerseContentBrowser::FVerseExtraItems::UpdateAsset(UE::Editor::DataStorage:
 	// The new item goes in first, so a rename which keeps the parent path keeps its virtual module
 	if (VersePath.IsValid())
 	{
-		ItemRowsByAssetRow.Add(AssetRow, AddAssetItem(AssetData, VersePath.ToString(), OutChangedRows));
+		ItemRowsByAssetRow.Add(AssetRow, AddAssetItem(AssetRow, AssetData, VersePath.ToString(), OutChangedRows));
 	}
 	else
 	{
@@ -1036,8 +1036,8 @@ void VerseContentBrowser::FVerseExtraItems::UpdateAsset(UE::Editor::DataStorage:
 	}
 }
 
-UE::Editor::DataStorage::RowHandle VerseContentBrowser::FVerseExtraItems::AddAssetItem(const FAssetData& AssetData, const FString& VersePath,
-	TArray<UE::Editor::DataStorage::RowHandle>& OutChangedRows)
+UE::Editor::DataStorage::RowHandle VerseContentBrowser::FVerseExtraItems::AddAssetItem(UE::Editor::DataStorage::RowHandle AssetRow, const FAssetData& AssetData,
+	const FString& VersePath, TArray<UE::Editor::DataStorage::RowHandle>& OutChangedRows)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -1050,6 +1050,7 @@ UE::Editor::DataStorage::RowHandle VerseContentBrowser::FVerseExtraItems::AddAss
 	if (FVerseExtraAssetColumn* AssetColumn = Storage.GetColumn<FVerseExtraAssetColumn>(Item))
 	{
 		AssetColumn->AssetData = AssetData;
+		AssetColumn->AssetRow = AssetRow;
 		AssetColumn->TypeText = Private::FindAssetTypeText(AssetData);
 	}
 	AddItemToParent(Item, Private::GetParentPath(VersePath), OutChangedRows);

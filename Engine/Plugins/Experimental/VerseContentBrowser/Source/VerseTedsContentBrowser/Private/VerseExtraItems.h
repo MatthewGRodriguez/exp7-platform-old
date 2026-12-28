@@ -64,6 +64,9 @@ struct FVerseExtraAssetColumn final : public FEditorDataStorageColumn
 	UPROPERTY()
 	FAssetData AssetData;
 
+	/** The TEDS row of the asset, which a rename of the asset keeps */
+	UE::Editor::DataStorage::RowHandle AssetRow = UE::Editor::DataStorage::InvalidRowHandle;
+
 	/** The name of the asset type, such as Level, kept in the row as the sort of the Type column reads it on worker threads */
 	UPROPERTY()
 	FText TypeText;
@@ -281,8 +284,8 @@ namespace VerseContentBrowser
 		/** Returns true if AssetRow has an extra item, or if AssetData is in a plugin with a Verse path, so a change of the asset can change an item */
 		bool CanChangeItems(UE::Editor::DataStorage::RowHandle AssetRow, const FAssetData& AssetData) const;
 
-		/** Adds an extra item for the asset at VersePath, with the virtual modules above it */
-		UE::Editor::DataStorage::RowHandle AddAssetItem(const FAssetData& AssetData, const FString& VersePath,
+		/** Adds an extra item for the asset of AssetRow at VersePath, with the virtual modules above it */
+		UE::Editor::DataStorage::RowHandle AddAssetItem(UE::Editor::DataStorage::RowHandle AssetRow, const FAssetData& AssetData, const FString& VersePath,
 			TArray<UE::Editor::DataStorage::RowHandle>& OutChangedRows);
 
 		/** Lists Item in the location of ParentPath, and makes the virtual module of ParentPath if ParentPath has no location yet */

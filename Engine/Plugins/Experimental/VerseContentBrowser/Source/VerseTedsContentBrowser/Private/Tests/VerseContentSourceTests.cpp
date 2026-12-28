@@ -9,7 +9,9 @@
 #include "VerseContentSource.h"
 #include "VerseContextMenu.h"
 #include "VerseAssetUtils.h"
+#include "VerseDetailsWidget.h"
 #include "VerseExtraItems.h"
+#include "VerseFileUtils.h"
 #include "VerseContentBrowserClassOpener.h"
 #include "VerseNewFileMenu.h"
 #include "VerseReadOnlyDomains.h"
@@ -19,6 +21,7 @@
 #include "AssetDefinition.h"
 #include "AssetDefinitionRegistry.h"
 #include "CollectionManagerModule.h"
+#include "ContentBrowserItemWidgets.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "ContentBrowserDataSubsystem.h"
@@ -43,6 +46,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsVersePathAccess.h"
@@ -288,6 +292,29 @@ BEGIN_DEFINE_SPEC(FVerseContentSourceSpec, "VEI.VerseContentBrowser.ContentSourc
 			return ExtraItem && ExtraItem->Name.Equals(Name, ESearchCase::CaseSensitive);
 		});
 		return Item ? *Item : UE::Editor::DataStorage::InvalidRowHandle;
+	}
+
+	/** Returns true when the widget factories of the purpose PurposeID give Row a widget constructor of the type ConstructorType */
+	bool MatchesWidgetConstructor(
+		const UE::Editor::DataStorage::IUiProvider::FPurposeID& PurposeID,
+		UE::Editor::DataStorage::RowHandle Row,
+		const UScriptStruct* ConstructorType) const
+	{
+		using namespace UE::Editor::DataStorage;
+
+		IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+		if (!StorageUi)
+		{
+			return false;
+		}
+		bool bMatches = false;
+		StorageUi->CreateWidgetConstructors(StorageUi->FindPurpose(PurposeID), IUiProvider::EMatchApproach::LongestMatch, Row, FMetaDataView(),
+			[&bMatches, ConstructorType](IUiProvider::FWidgetConstructorPtr Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+			{
+				bMatches |= Constructor && Constructor->GetTypeInfo() == ConstructorType;
+				return true;
+			});
+		return bMatches;
 	}
 
 	/** Stages a type info row of a class, with the Verse path of the test domain followed by Suffix, or no Verse path for null */
@@ -1522,6 +1549,24 @@ void FVerseContentSourceSpec::Define()
 			});
 		});
 
+		It("Finds the asset row of an extra asset before its item follows a rename", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			const RowHandle AssetRow = AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const RowHandle RockItem = FindExtraItemByName(FindViewExtraItems(ModuleRow), TEXT("SM_Rock"));
+			if (!TestTrue(TEXT("The asset item"), Storage->IsRowAvailable(RockItem)))
+			{
+				return;
+			}
+
+			// A rename maps the asset row to its new path at once, and the item reads its new asset data only at the next update
+			const FSoftObjectPath OldPath = Storage->GetColumn<FAssetDataColumn_Experimental>(AssetRow)->AssetData.GetSoftObjectPath();
+			const FSoftObjectPath NewPath(GetExtraPackagePath(TEXT("")) / TEXT("SM_Stone.SM_Stone"));
+			Storage->RemapRow(UE::Editor::AssetData::MappingDomain, FMapKeyView(OldPath), FMapKey(NewPath));
+			StagedAssetPaths.Add(NewPath);
+			TestEqual(TEXT("The asset row of the item"), VerseContentBrowser::FindItemAssetRow(*Storage, RockItem), AssetRow);
+		});
+
 		It("Drags the asset of an extra item", [this]()
 		{
 			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
@@ -1531,6 +1576,79 @@ void FVerseContentSourceSpec::Define()
 			FAssetData DragAssetData;
 			TestTrue(TEXT("The content source answers the drag"), ContentSource->GetDragAssetData(RockItem, DragAssetData));
 			TestTrue(TEXT("The asset of the item"), DragAssetData == Storage->GetColumn<FAssetDataColumn_Experimental>(AssetRow)->AssetData);
+		});
+
+		It("Gives an extra asset Open and the path entries", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
+			const RowHandle RockItem = FindExtraItemByName(FindViewExtraItems(ModuleRow), TEXT("SM_Rock"));
+			if (!TestTrue(TEXT("The asset item"), Storage->IsRowAvailable(RockItem)))
+			{
+				return;
+			}
+
+			FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
+			TestTrue(TEXT("A menu for the asset"), ContentSource->FillItemContextMenu(MenuBuilder, { RockItem }));
+			TestEqual(TEXT("The entries of the menu"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("Open"), TEXT("FindInExplorer"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
+		});
+
+		It("Gives a virtual module the path entries and no Open", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const RowHandle VirtualSubModule = FindExtraItemByName(FindViewExtraItems(ModuleRow), TEXT("Sub"));
+			if (!TestTrue(TEXT("The virtual module"), Storage->IsRowAvailable(VirtualSubModule)))
+			{
+				return;
+			}
+
+			FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
+			TestTrue(TEXT("A menu for the virtual module"), ContentSource->FillItemContextMenu(MenuBuilder, { VirtualSubModule }));
+			TestEqual(TEXT("The entries of the menu"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("Explore"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
+		});
+
+		It("Copies the Verse paths of the extra items", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const RowHandle VirtualSubModule = FindExtraItemByName(FindViewExtraItems(ModuleRow), TEXT("Sub"));
+			const RowHandle RockItem = FindExtraItemByName(FindViewExtraItems(VirtualSubModule), TEXT("SM_Rock"));
+
+			// The text which Copy Verse Path copies, read without the clipboard, which a test machine may not open
+			TestEqualSensitive(TEXT("The Verse paths, one per line"), VerseContentBrowser::GetVersePathsText(*Storage, { VirtualSubModule, RockItem }),
+				ExtraMountVersePath + TEXT("/Sub") LINE_TERMINATOR + ExtraMountVersePath + TEXT("/Sub/SM_Rock"));
+		});
+
+		It("Gives the extra items the Verse tooltip", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const RowHandle VirtualSubModule = FindExtraItemByName(FindViewExtraItems(ModuleRow), TEXT("Sub"));
+			const RowHandle RockItem = FindExtraItemByName(FindViewExtraItems(VirtualSubModule), TEXT("SM_Rock"));
+
+			// SRowToolTip picks the tooltip of a row by the widget factories of its purpose
+			const UScriptStruct* TooltipType = FVerseTooltipWidgetConstructor::StaticStruct();
+			TestTrue(TEXT("The tooltip of the asset"), MatchesWidgetConstructor(SRowToolTip::RowToolTipPurposeID, RockItem, TooltipType));
+			TestTrue(TEXT("The tooltip of the virtual module"), MatchesWidgetConstructor(SRowToolTip::RowToolTipPurposeID, VirtualSubModule, TooltipType));
+			FVerseTooltipWidgetConstructor TooltipConstructor;
+			TestTrue(TEXT("A tooltip widget for the asset"), TooltipConstructor.CreateWidget(Storage, nullptr, RockItem, InvalidRowHandle, FMetaDataView()).IsValid());
+			TestTrue(TEXT("A tooltip widget for the virtual module"),
+				TooltipConstructor.CreateWidget(Storage, nullptr, VirtualSubModule, InvalidRowHandle, FMetaDataView()).IsValid());
+		});
+
+		It("Gives the extra items the Verse details", [this]()
+		{
+			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
+			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
+			const RowHandle VirtualSubModule = FindExtraItemByName(FindViewExtraItems(ModuleRow), TEXT("Sub"));
+			const RowHandle RockItem = FindExtraItemByName(FindViewExtraItems(VirtualSubModule), TEXT("SM_Rock"));
+
+			// The details panel picks the details of a row by the widget factories of its purpose
+			const IUiProvider::FPurposeID DetailsPurpose = UE::Editor::ContentBrowser::GetItemDetailsPurpose();
+			const UScriptStruct* DetailsType = FVerseItemDetailsWidgetConstructor::StaticStruct();
+			TestTrue(TEXT("The details of the asset"), MatchesWidgetConstructor(DetailsPurpose, RockItem, DetailsType));
+			TestTrue(TEXT("The details of the virtual module"), MatchesWidgetConstructor(DetailsPurpose, VirtualSubModule, DetailsType));
 		});
 
 		It("Selects the extra items in the query of the content source", [this]()
@@ -1874,7 +1992,103 @@ void FVerseContentSourceSpec::Define()
 
 			FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
 			TestTrue(TEXT("A menu for a module and a field with an asset"), ContentSource->FillItemContextMenu(MenuBuilder, { ModuleRow, FieldRow }));
-			TestEqual(TEXT("Open and Copy Verse Path"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("Open"), TEXT("CopyVersePath") });
+			TestEqual(TEXT("Open and the path entries"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("Open"), TEXT("FindInExplorer"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
+		});
+
+		It("Finds the package file of the asset of an item", [this]()
+		{
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			const RowHandle ModuleRow = AddRow(EVersePathKind::Module, TEXT("/Mod"), DomainRow);
+			const RowHandle ClassRow = AddRow(EVersePathKind::Class, TEXT("/Mod/verse_cb_test_texture"), ModuleRow);
+			const RowHandle FieldRow = AddRow(EVersePathKind::Field, TEXT("/Mod/MyTexture"), ModuleRow);
+			StageFieldValue(FieldRow, AddTypeInfoRow(TEXT("/Mod/verse_cb_test_texture")), MakeEngineTextureAssetData());
+			FAssetData CookedTexture = MakeEngineTextureAssetData();
+			CookedTexture.PackageFlags = PKG_Cooked;
+			const RowHandle CookedFieldRow = AddRow(EVersePathKind::Field, TEXT("/Mod/MyCookedTexture"), ModuleRow);
+			StageFieldValue(CookedFieldRow, AddTypeInfoRow(TEXT("/Mod/verse_cb_test_texture")), CookedTexture);
+
+			using namespace VerseContentBrowser;
+			const FString TextureFile = FPaths::ConvertRelativePathToFull(FPaths::EngineContentDir() / TEXT("EngineResources/DefaultTexture.uasset"));
+			if (!TestTrue(TEXT("The file of the engine texture"), FPaths::FileExists(TextureFile)))
+			{
+				return;
+			}
+			TestEqualSensitive(TEXT("The package file of the asset of a field"), FindPathOnDisk(*Storage, MakeItemDiskSource(*Storage, FieldRow), {}, {}), TextureFile);
+			TestTrue(TEXT("No file for a class with no asset"), FindPathOnDisk(*Storage, MakeItemDiskSource(*Storage, ClassRow), {}, {}).IsEmpty());
+			TestTrue(TEXT("No file for a cooked asset"), FindPathOnDisk(*Storage, MakeItemDiskSource(*Storage, CookedFieldRow), {}, {}).IsEmpty());
+		});
+
+		It("Finds the folder of a virtual module only among the plugins", [this]()
+		{
+			using namespace VerseContentBrowser;
+			const TArray<FVersePackagePath> Plugins = FindVersePluginPaths();
+			if (Plugins.IsEmpty())
+			{
+				AddInfo(TEXT("Skipped: this project mounts no plugin with content and a Verse path"));
+				return;
+			}
+			FString ContentFolder = Plugins[0].DirPath;
+			FPaths::NormalizeDirectoryName(ContentFolder);
+			const FVerseItemDiskSource Folder{ .FolderVersePath = Plugins[0].VersePath, .bIsVirtualModule = true };
+			TestEqualSensitive(TEXT("The content folder of the plugin"), FindPathOnDisk(*Storage, Folder, {}, Plugins), ContentFolder);
+			// A package of Verse C++ code can have the Verse path of its plugin and its source folder
+			const TArray<FVersePackagePath> SourcePackages({ FVersePackagePath{ .VersePath = Plugins[0].VersePath, .DirPath = FPaths::EngineSourceDir() } });
+			TestEqualSensitive(TEXT("Not the folder of a package"), FindPathOnDisk(*Storage, Folder, SourcePackages, Plugins), ContentFolder);
+			TestTrue(TEXT("A module looks only among the packages"),
+				FindPathOnDisk(*Storage, FVerseItemDiskSource{ .FolderVersePath = Plugins[0].VersePath }, {}, Plugins).IsEmpty());
+		});
+
+		It("Enables the file entries only for a selection with a file on disk", [this]()
+		{
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			const RowHandle ModuleRow = AddRow(EVersePathKind::Module, TEXT("/Mod"), DomainRow);
+			const RowHandle ClassRow = AddRow(EVersePathKind::Class, TEXT("/Mod/verse_cb_test_texture"), ModuleRow);
+			const RowHandle FieldRow = AddRow(EVersePathKind::Field, TEXT("/Mod/MyTexture"), ModuleRow);
+			StageFieldValue(FieldRow, AddTypeInfoRow(TEXT("/Mod/verse_cb_test_texture")), MakeEngineTextureAssetData());
+
+			FMenuBuilder FileMenu(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
+			ContentSource->FillItemContextMenu(FileMenu, { ClassRow, FieldRow });
+			TestTrue(TEXT("Show in Explorer for a selection with a file"), CanRunMenuEntry(FileMenu, TEXT("FindInExplorer")));
+			TestTrue(TEXT("Copy File Path for a selection with a file"), CanRunMenuEntry(FileMenu, TEXT("CopyFilePath")));
+
+			// The test module has no Verse package, so it has no folder
+			FMenuBuilder NoFileMenu(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
+			ContentSource->FillItemContextMenu(NoFileMenu, { ModuleRow, ClassRow });
+			TestFalse(TEXT("No Show in Explorer with no file"), CanRunMenuEntry(NoFileMenu, TEXT("FindInExplorer")));
+			TestFalse(TEXT("No Copy File Path with no file"), CanRunMenuEntry(NoFileMenu, TEXT("CopyFilePath")));
+			TestTrue(TEXT("Copy Verse Path with no file"), CanRunMenuEntry(NoFileMenu, TEXT("CopyVersePath")));
+		});
+
+		It("Finds the folder of a module from its deepest package or plugin", [this]()
+		{
+			using VerseContentBrowser::FindModuleFolder;
+			using VerseContentBrowser::FVersePackagePath;
+			const TArray<FVersePackagePath> FolderRoots({
+				FVersePackagePath{ .VersePath = Domain, .DirPath = TEXT("C:/Project/Content") },
+				FVersePackagePath{ .VersePath = Domain + TEXT("/Lib/"), .DirPath = TEXT("C:/Lib/Content") },
+				FVersePackagePath{ .VersePath = Domain + TEXT("/NoFolder"), .DirPath = TEXT("") },
+				FVersePackagePath{ .VersePath = Domain + TEXT("/Shared"), .DirPath = TEXT("C:/First/Content") },
+				FVersePackagePath{ .VersePath = Domain + TEXT("/Shared"), .DirPath = TEXT("C:/Second/Content") },
+				FVersePackagePath{ .VersePath = Domain + TEXT("x"), .DirPath = TEXT("C:/Other/Content") } });
+			auto Exists = [](const FString&) { return true; };
+
+			TestEqualSensitive(TEXT("The folder of the root"), FindModuleFolder(Domain, FolderRoots, Exists), FString(TEXT("C:/Project/Content")));
+			TestEqualSensitive(TEXT("A module below, by its folders"), FindModuleFolder(Domain + TEXT("/A/B"), FolderRoots, Exists), FString(TEXT("C:/Project/Content/A/B")));
+			TestEqualSensitive(TEXT("The deepest root, whose path ends with a slash"), FindModuleFolder(Domain + TEXT("/Lib/Util"), FolderRoots, Exists),
+				FString(TEXT("C:/Lib/Content/Util")));
+			TestEqualSensitive(TEXT("A domain in another case, as Verse paths ignore it"), FindModuleFolder(Domain.ToUpper() + TEXT("/Lib/Util"), FolderRoots, Exists),
+				FString(TEXT("C:/Lib/Content/Util")));
+			TestEqualSensitive(TEXT("A module in another case is another module"), FindModuleFolder(Domain + TEXT("/lib/Util"), FolderRoots, Exists),
+				FString(TEXT("C:/Project/Content/lib/Util")));
+			TestEqualSensitive(TEXT("A root with no folder is skipped"), FindModuleFolder(Domain + TEXT("/NoFolder/Mod"), FolderRoots, Exists),
+				FString(TEXT("C:/Project/Content/NoFolder/Mod")));
+			TestEqualSensitive(TEXT("The first root of a shared Verse path with the folder"),
+				FindModuleFolder(Domain + TEXT("/Shared/Sub"), FolderRoots, [](const FString& Directory) { return Directory.StartsWith(TEXT("C:/Second")); }),
+				FString(TEXT("C:/Second/Content/Sub")));
+			TestTrue(TEXT("No root above a domain"), FindModuleFolder(TEXT("/"), FolderRoots, Exists).IsEmpty());
+			TestTrue(TEXT("No root for a domain which only starts with the letters of another"), FindModuleFolder(Domain + TEXT("y/Mod"), FolderRoots, Exists).IsEmpty());
+			TestTrue(TEXT("No folder on disk for a module defined in a Verse file"),
+				FindModuleFolder(Domain + TEXT("/A/inner"), FolderRoots, [](const FString& Directory) { return !Directory.EndsWith(TEXT("inner")); }).IsEmpty());
 		});
 
 		It("LeavesTheTemplatesOfAFolderToTheAddMenu", [this]()
@@ -1886,7 +2100,7 @@ void FVerseContentSourceSpec::Define()
 			// The view adds the Add menu of one selected folder
 			FMenuBuilder ModuleMenu(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
 			ContentSource->FillItemContextMenu(ModuleMenu, { ModuleRow });
-			TestEqual(TEXT("Copy Verse Path only"), ReadMenuEntryNames(ModuleMenu), TArray<FName>{ TEXT("CopyVersePath") });
+			TestEqual(TEXT("The path entries only"), ReadMenuEntryNames(ModuleMenu), TArray<FName>{ TEXT("Explore"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
 		});
 
 		It("DisablesTheTemplatesOfAModuleWithNoFolder", [this]()
@@ -2086,14 +2300,14 @@ void FVerseContentSourceSpec::Define()
 
 			FMenuBuilder ClassMenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
 			ContentSource->FillItemContextMenu(ClassMenuBuilder, { ModuleRow, ClassRow });
-			TestEqual(TEXT("Open in Verse Class Editor and Copy Verse Path for a module and a class"), ReadMenuEntryNames(ClassMenuBuilder),
-				TArray<FName>{ TEXT("OpenInVerseClassEditor"), TEXT("CopyVersePath") });
+			TestEqual(TEXT("Open in Verse Class Editor and the path entries for a module and a class"), ReadMenuEntryNames(ClassMenuBuilder),
+				TArray<FName>{ TEXT("OpenInVerseClassEditor"), TEXT("FindInExplorer"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
 			TestEqual(TEXT("The class paths of the selection"), VerseContentBrowser::GetClassPaths(*Storage, { ModuleRow, ClassRow }),
 				TArray<FString>{ Domain + TEXT("/Mod/my_class") });
 
 			FMenuBuilder ModuleMenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
 			ContentSource->FillItemContextMenu(ModuleMenuBuilder, { ModuleRow });
-			TestEqual(TEXT("Only Copy Verse Path for a module"), ReadMenuEntryNames(ModuleMenuBuilder), TArray<FName>{ TEXT("CopyVersePath") });
+			TestEqual(TEXT("Only the path entries for a module"), ReadMenuEntryNames(ModuleMenuBuilder), TArray<FName>{ TEXT("Explore"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
 		});
 
 		It("OffersNoClassEntryWithoutAClassOpener", [this]()
@@ -2105,7 +2319,7 @@ void FVerseContentSourceSpec::Define()
 
 			FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
 			ContentSource->FillItemContextMenu(MenuBuilder, { ClassRow });
-			TestEqual(TEXT("Only Copy Verse Path"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("CopyVersePath") });
+			TestEqual(TEXT("Only the path entries"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("FindInExplorer"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
 			TestTrue(TEXT("A double-click on the class opens nothing"), ContentSource->OnItemDoubleClicked(ClassRow) && TestClassOpener->OpenedPaths.IsEmpty());
 		});
 	});

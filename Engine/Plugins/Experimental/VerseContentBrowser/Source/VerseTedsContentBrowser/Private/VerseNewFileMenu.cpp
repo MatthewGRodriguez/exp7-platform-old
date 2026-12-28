@@ -3,6 +3,7 @@
 
 #include "VerseNewFileMenu.h"
 
+#include "VerseAssetUtils.h"
 #include "VerseContentBrowserStyle.h"
 #include "VerseContentSource.h"
 
@@ -38,25 +39,6 @@ namespace VerseContentBrowser
 		{
 			static TOptional<FNewVerseFileSources> Override;
 			return Override;
-		}
-
-		/** Whether Path is Prefix or below it. Verse paths ignore the case of their domain only */
-		static bool IsAtOrBelowVersePath(FStringView Path, FStringView Prefix)
-		{
-			Prefix.TrimEndInline();
-			if (Prefix.EndsWith(TEXT('/')))
-			{
-				Prefix.LeftChopInline(1);
-			}
-			if (Prefix.IsEmpty() || Path.Len() < Prefix.Len() || (Path.Len() > Prefix.Len() && Path[Prefix.Len()] != TEXT('/')))
-			{
-				return false;
-			}
-			int32 DomainEnd = INDEX_NONE;
-			Prefix.RightChop(1).FindChar(TEXT('/'), DomainEnd);
-			const int32 DomainLen = DomainEnd == INDEX_NONE ? Prefix.Len() : DomainEnd + 1;
-			return Path.Left(DomainLen).Equals(Prefix.Left(DomainLen), ESearchCase::IgnoreCase)
-				&& Path.Mid(DomainLen, Prefix.Len() - DomainLen).Equals(Prefix.RightChop(DomainLen), ESearchCase::CaseSensitive);
 		}
 
 		/** The rows of a build come over the next frames, so the selection waits for the type, then falls back to its module */
@@ -176,7 +158,7 @@ namespace VerseContentBrowser
 		const FVersePackagePath* Package = nullptr;
 		for (const FVersePackagePath& Candidate : Packages)
 		{
-			if (Private::IsAtOrBelowVersePath(VersePath, Candidate.VersePath)
+			if (IsAtOrBelowVersePath(VersePath, Candidate.VersePath)
 				&& (!Package || Candidate.VersePath.Len() > Package->VersePath.Len()))
 			{
 				Package = &Candidate;
