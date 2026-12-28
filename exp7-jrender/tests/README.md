@@ -6,7 +6,7 @@ data, never Matthew's.
 
 ```
 node tests/run.mjs                    # layers 1, 2 (Home and screens), 3 (rollback), 4 (views, chrome, journal and the Exp7 demo), 5 (journeys), glyphs, art, xform, frames, paints, idle, app and testpage
-node tests/run.mjs screens rollback   # pick layers: static bounds screens rollback journeys glyphs art xform frames paints idle views chrome journal demo app states lang composer testpage uecomposer uebridge ueskill ueview parity
+node tests/run.mjs screens rollback   # pick layers: static bounds screens rollback journeys glyphs art xform frames paints idle views chrome journal demo app states lang composer testpage uecomposer uebridge ueskill ueview composermcp parity
 node tests/run.mjs parity             # phase 1 gate: Budget Home against 1.8.76
 EXP7_LEAN=/path/to/exp7-platform-lean.html node tests/run.mjs
 ```
@@ -260,6 +260,17 @@ the repo's root, beside `exp7-platform/` and `exp7-budget-studies/`). Exit code 
   (`JRender/scheduler_v19/provenance/JFactor_exp6.original.js`); every `FindSchedule` schedule for scheduler_v20's twelve
   datasets passes v20's own checker, gives up no more rank than v20's 2 second answers and is the same for the same seed;
   a press that changes many values takes time in line with how many.
+- `layer-composer-mcp.mjs` (exp7-composer-mcp step 1, 2026-12-28; not in the default run): the composer as an MCP app, in
+  `exp7-composer-mcp/` at the repository's root. Needs `npm install` and `npm run build` there first and fails, saying so,
+  without them. The composer's box and artboard functions in the app are the lean's own text and give exactly what
+  `Exp7Composer` gives on 400 random boxes, frames and drags; the screen is one file that loads nothing from outside; the server
+  answers a 2025-era `initialize` and a 2026-07-28 `server/discover`, lists `open_composer` with its `ui://` screen, `read_layout`
+  for the agent and `create_layout` and `save_layout` for the screen only, and starts only with a data folder that exists; saves
+  are whole or not at all (eight refusals leave the file byte for byte), atomic and never outside the data folder; a box that
+  fails to read is left out and named. The built screen runs in jsdom against the real server through the SDK's `AppBridge`:
+  it makes a layout, a drag is saved where `Exp7Composer.moveBox` puts it, Fullscreen asks the host, Send posts one message
+  naming the layout and its box, and `read_layout` then gives the moved box. jsdom has no layout engine: the stage's size is
+  given and the pointer events are synthetic.
 - `layer-ue-composer.mjs` (2026-12-20, no Exp7 release): the composer's agent bridge as an Unreal MCP toolset,
   `ue/Plugins/Exp7Composer`, for the UE6 fork. The plugin's composer version, draft formats, limits and names must be the
   bridge script's; exactly six tools, no delete, every tool but Bridge taking the composer version; no Epic code in the

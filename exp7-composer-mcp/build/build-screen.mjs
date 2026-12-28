@@ -1,0 +1,46 @@
+/* build-screen: dist/composer.html, the composer's screen as one self-contained file (the ui:// resource the server serves).
+ * It holds, inline: the composer's own functions (dist/composer-geometry.js, from extract-geometry.mjs), the MCP Apps SDK's
+ * App class (@modelcontextprotocol/ext-apps, its bundle with its dependencies, its exports set on globalThis.Exp7McpApps), and
+ * screen/screen.js. It loads nothing from the network and keeps nothing in the browser.
+ *   node build/build-screen.mjs
+ * Strict fail: a missing piece, a placeholder not found once, or an SDK bundle whose exports can't be read stops the build. */
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.join(HERE, '..');
+const require = createRequire(import.meta.url);
+
+/* appsScript(bundle) -> the SDK bundle as a plain script: inside one strict function (as a module would run it), its closing
+ * export { a as App, ... } turned into globalThis.Exp7McpApps = { App: a, ... } */
+export function appsScript(bundle) {
+  const m = /export\s*\{([^{}]*)\};?\s*(\/\/# sourceMappingURL=\S*\s*)?$/.exec(bundle);
+  if (!m) throw new Error('the ext-apps bundle does not end in one export { ... }');
+  const pairs = m[1].split(',').map(s => s.trim()).filter(Boolean).map(s => { const p = /^([\w$]+)(?:\s+as\s+([\w$]+))?$/.exec(s); if (!p) throw new Error('an export the build can\'t read: ' + s); return (p[2] || p[1]) + ': ' + p[1]; });
+  if (!pairs.some(p => /^App: /.test(p))) throw new Error('the ext-apps bundle exports no App');
+  if (/\bimport\s*\(|^\s*import\s/m.test(bundle.slice(0, m.index))) throw new Error('the ext-apps bundle still imports something');
+  return '(function () {\n"use strict";\n' + bundle.slice(0, m.index) + '\nglobalThis.Exp7McpApps = Object.freeze({ ' + pairs.join(', ') + ' });\n})();\n';
+}
+const inline = s => s.replace(/<\/script/gi, '<\\/script');
+
+export function build() {
+  const template = fs.readFileSync(path.join(ROOT, 'screen/composer.html'), 'utf8');
+  const geometry = fs.readFileSync(path.join(ROOT, 'dist/composer-geometry.js'), 'utf8');
+  const bundleFile = path.join(path.dirname(require.resolve('@modelcontextprotocol/ext-apps')), 'app-with-deps.js');
+  const apps = appsScript(fs.readFileSync(bundleFile, 'utf8'));
+  const screen = fs.readFileSync(path.join(ROOT, 'screen/screen.js'), 'utf8');
+  let out = template;
+  for (const [mark, code] of [['/*@GEOMETRY@*/', geometry], ['/*@APPS@*/', apps], ['/*@SCREEN@*/', screen]]) {
+    if (out.split(mark).length !== 2) throw new Error('screen/composer.html must hold ' + mark + ' once');
+    out = out.replace(mark, () => inline(code));
+  }
+  if (/<(script|link|img|iframe)[^>]+\b(src|href)\s*=/i.test(out)) throw new Error('the screen would load something from outside itself');
+  return out;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const out = build(), file = path.join(ROOT, 'dist/composer.html');
+  fs.writeFileSync(file, out);
+  console.log('wrote dist/composer.html (' + out.length + ' bytes)');
+}

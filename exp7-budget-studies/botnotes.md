@@ -613,6 +613,14 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-28 17:35 CT, Claude (the composer as an MCP app, step 1: prove the host)
+
+- Matthew, 2026-12-28: the composer becomes an MCP app that opens inside the agent's own chat; he draws boxes, names them, writes a brief on each and presses Send, and the same agent builds what goes in them. His brief names the folder `exp7-composer-mcp/` at the fork's root, which supersedes the old "no sidecar source/test folders" rule for this folder. Versions read first and again before the PR: `ue6-main` is 1.8.218 (`e5bc1fc`). The lean, `release.json` and the web composer are unchanged (composer 13, language 15), so this takes no lean version; the MCP server is 0.1.0.
+- **What step 1 is:** a local MCP server (TypeScript, `@modelcontextprotocol/server` 2.6.0 on the 2026-07-28 spec, `@modelcontextprotocol/ext-apps` 2.2.0; tools and resources only, no Roots, Sampling, Logging or HTTP+SSE) over stdio, started with `--dir <folder>` (no default). Tools: `open_composer` (the `ui://exp7-composer/composer.html` screen), `read_layout`, and for the screen only `create_layout` and `save_layout`. Layouts are `DIR/<id>/layout.json`, `exp7-composer-layout/1`: a box is a draft layer's { id, name, box, depth } plus its brief, no runs or stages. Atomic writes, never outside the data folder; a bad box is left out and named, the rest read.
+- **The composer's own functions:** `build/extract-geometry.mjs` copies `boxWhy`, `boardWhy`, `depthWhy`, `frameOf`, `moveBox`, `scaleBox`, `turnBox`, `hitBox`, `snap`, `boardRect` and what they reach (39 pieces) out of the lean's composer block word for word; the server checks and the screen moves boxes with them. The screen is one self-contained HTML file, plain (system colours, no design decided), with one box, Fullscreen and Send.
+- **Tests (exp7-jrender, new layer `composermcp`, not in the default run, needs the folder built):** 39 checks pass on this cloud machine: the extracted functions match `Exp7Composer` on 400 random cases; both protocol openings; saves whole or not at all; and the built screen in jsdom against the real server through the SDK's `AppBridge` (make, drag saved where `moveBox` puts it, Fullscreen, Send's message, `read_layout` after it). No browser and no Claude Desktop here: the real host is untested.
+- **Open, for Matthew:** run the five checks in Claude Desktop on his Mac (steps in `exp7-composer-mcp/README.md`), then merge the PR. If a check fails, the next step is options, not step 2.
+
 ### 2026-12-22 08:10 CT, Claude (1.8.218: the setup prompt tells the agent about the planners)
 
 - 1.8.217 is merged (PR #16). Matthew said "yes" to this one. Step 12 of the composer's setup prompt: when to call `FindSchedule` or `RunPlan`, what each field means, and a whole circuit for each, which the tests load and press. Composer 13, language 15, the bridge and the paused file are unchanged.

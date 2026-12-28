@@ -1,0 +1,83 @@
+/* The composer's MCP server: its tools and its screen (one ui:// resource).
+ * For the agent: open_composer (shows the screen), read_layout.
+ * Only for the screen (visibility ["app"]): create_layout, save_layout.
+ * write_result and find_schedule come with steps 3 and 5. */
+import { McpServer } from '@modelcontextprotocol/server';
+import { registerAppTool, registerAppResource, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
+import * as z from 'zod/v4';
+import type { Geometry } from './geometry.js';
+import { Layouts, type Read, type Result } from './layouts.js';
+
+export const NAME = 'exp7-composer';
+export const VERSION = '0.1.0';
+export const SCREEN_URI = 'ui://exp7-composer/composer.html';
+
+export const INSTRUCTIONS = [
+  'The Exp7 composer: Matthew draws named boxes on an artboard, writes a short brief on each, and presses Send; you build what goes in them.',
+  'Call open_composer with a layout id to show the composer in the chat. Each change he makes is saved to a file as he makes it.',
+  'When a message says the composer sent a layout, call read_layout with that id: it gives every box (id, name, place on the artboard, depth, brief) and names any box that failed to read and why.',
+  'This is step 1 of the conversion (one box, to prove the host): when a layout is sent, say where its box is and what its brief says. Building boxes comes in step 3.'
+].join(' ');
+
+const text = (t: string) => ({ type: 'text' as const, text: t });
+const failed = (why: string) => ({ isError: true, content: [text(why)] });
+/* readResult(r) -> a tool result for a read: the layout as structured content, and the same as JSON text for the model */
+function readResult(r: Read, lead: string) {
+  return { content: [text(lead + '\n' + JSON.stringify(r))], structuredContent: r as unknown as Record<string, unknown> };
+}
+
+export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): McpServer {
+  const server = new McpServer({ name: NAME, version: VERSION }, { instructions: INSTRUCTIONS });
+  const layoutId = z.string().describe('The layout\'s id: a letter, then letters, digits or _, 40 characters at most (for example proof).');
+
+  registerAppResource(server, 'Exp7 composer', SCREEN_URI, { description: 'The composer\'s artboard.', mimeType: RESOURCE_MIME_TYPE }, async () => ({
+    contents: [{ uri: SCREEN_URI, mimeType: RESOURCE_MIME_TYPE, text: screenHtml,
+      _meta: { ui: { prefersBorder: true, availableDisplayModes: ['inline', 'fullscreen'] } } }]
+  }));
+
+  registerAppTool(server, 'open_composer', {
+    title: 'Open the Exp7 composer',
+    description: 'Shows the Exp7 composer in the chat, opened on one layout. If the layout does not exist yet, the composer offers to make it. Matthew moves the boxes there himself; every change is saved as he makes it.',
+    inputSchema: z.object({ layout: layoutId }),
+    _meta: { ui: { resourceUri: SCREEN_URI } }
+  }, async ({ layout }) => {
+    const r = layouts.read(layout);
+    if (r.ok) return readResult(r.value, 'The composer is open on layout ' + layout + '.');
+    /* a layout that is not there yet still opens the screen, which offers to make it */
+    return { content: [text('The composer is open, but layout ' + layout + ' did not read: ' + r.why)], structuredContent: { open: layout, why: r.why } };
+  });
+
+  registerAppTool(server, 'read_layout', {
+    title: 'Read a composer layout',
+    description: 'Reads one layout: its artboard ({ w, h }, the ratio; 1200 units across, rows square), and each box with its id, name, box { x, y, w, h, turn } in artboard units, depth (higher is in front) and brief. A box that fails to read is left out and named in failed with why; the rest still read.',
+    inputSchema: z.object({ layout: layoutId }),
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ['model', 'app'] } }
+  }, async ({ layout }) => {
+    const r = layouts.read(layout);
+    return r.ok ? readResult(r.value, 'Layout ' + layout + ':') : failed(r.why);
+  });
+
+  registerAppTool(server, 'create_layout', {
+    title: 'Make a layout',
+    description: 'Screen only. Makes a new layout folder with a phone portrait artboard and one box.',
+    inputSchema: z.object({ layout: layoutId, name: z.string() }),
+    _meta: { ui: { visibility: ['app'] } }
+  }, async ({ layout, name }) => {
+    const a = G.boardRect(G.BOARD.first), w = (a[2] - a[0]) / 2;
+    const r: Result<Read> = layouts.create(layout, name, { id: 'box1', name: 'Box 1', box: { x: a[0] + w / 2, y: a[1] + w / 2, w, h: w, turn: 0 }, depth: 1, brief: '' });
+    return r.ok ? readResult(r.value, 'Made layout ' + layout + '.') : failed(r.why);
+  });
+
+  registerAppTool(server, 'save_layout', {
+    title: 'Save a layout',
+    description: 'Screen only. Saves a whole layout (exp7-composer-layout/1) after the composer\'s checks; one that fails is not written and says why.',
+    inputSchema: z.object({ layout: z.record(z.string(), z.unknown()) }),
+    _meta: { ui: { visibility: ['app'] } }
+  }, async ({ layout }) => {
+    const r = layouts.write(layout);
+    return r.ok ? readResult(r.value, 'Saved layout ' + r.value.layout.id + '.') : failed(r.why);
+  });
+
+  return server;
+}

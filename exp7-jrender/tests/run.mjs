@@ -48,6 +48,7 @@ for (const layer of want) {
   else if (layer === 'uebridge') { const { layerUeBridge } = await import('./layer-ue-bridge.mjs'); const c = await layerUeBridge(); print(c); failed += c.failed().length; }
   else if (layer === 'ueview') { const { layerUeView } = await import('./layer-ue-view.mjs'); const c = await layerUeView(); print(c); failed += c.failed().length; }
   else if (layer === 'ueskill') { const { layerUeSkill } = await import('./layer-ue-skill.mjs'); const c = await layerUeSkill(); print(c); failed += c.failed().length; }
+  else if (layer === 'composermcp') { const { layerComposerMcp } = await import('./layer-composer-mcp.mjs'); const c = await layerComposerMcp(); print(c); failed += c.failed().length; }
   else if (layer === 'parity') { const { parity } = await import('./parity.mjs'); const c = await parity(load); print(c); failed += c.failed().length; }
   else { console.log('Unknown layer ' + layer); failed++; }
 }
