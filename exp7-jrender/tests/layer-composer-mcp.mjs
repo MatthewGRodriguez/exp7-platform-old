@@ -1,0 +1,216 @@
+/* Layer composermcp (exp7-composer-mcp step 1, prove the host; Matthew 2026-12-28: "Turn the Exp7 composer into an MCP app"):
+ * the composer as a local MCP app. Needs exp7-composer-mcp built first (cd exp7-composer-mcp && npm install && npm run build);
+ * this layer fails, saying so, when it is not.
+ * - the composer's functions in the app are the lean's own: dist/composer-geometry.js names the lean it came from (sha256), and
+ *   every extracted function gives what Exp7Composer gives, on fixed and random boxes, frames and drags;
+ * - the screen is one file that loads nothing from outside itself;
+ * - the server, over stdio, opens both ways a host can (a 2025-era initialize and a 2026-07-28 server/discover); it lists
+ *   open_composer with its ui:// screen, read_layout for the agent, create_layout and save_layout for the screen only; it
+ *   serves the screen as text/html;profile=mcp-app; it starts only with a data folder that exists;
+ * - layouts: made once and never over, saved only whole and only if the composer's checks pass (a refused save leaves the file
+ *   byte for byte), written atomically (no file left beside it), never outside the data folder; a box that fails to read is
+ *   left out and named, the rest read (strict fail and carry on);
+ * - the screen, run in jsdom against the real server through the SDK's own host side (AppBridge): it connects, opens a layout
+ *   that is not there yet and makes it, a drag of the box is saved where the composer's moveBox puts it, Fullscreen asks the
+ *   host for fullscreen and the stage grows, Send posts one message into the chat naming the layout and its box, and read_layout
+ *   then gives the moved box; a layout with one bad box shows the good one and says which was left out and why.
+ * jsdom has no layout engine: the stage's size is given (640 wide), not measured, and pointer events are synthetic. A real
+ * host (Claude Desktop) is checked by Matthew on his Mac. Made-up data only. */
+import { Checks } from './lib/check.mjs';
+import { leanPath, loadLean } from './lib/lean.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const MCP_DIR = path.resolve(process.env.EXP7_COMPOSER_MCP || path.join(HERE, '../../exp7-composer-mcp'));
+
+export async function layerComposerMcp() {
+  const C = Checks('composermcp');
+  const dist = f => path.join(MCP_DIR, 'dist', f);
+  const built = ['server.js', 'composer-geometry.js', 'composer.html'].every(f => fs.existsSync(dist(f))) && fs.existsSync(path.join(MCP_DIR, 'node_modules'));
+  if (!C.ok('exp7-composer-mcp is installed and built', built, 'run npm install and npm run build in ' + MCP_DIR)) return C;
+  const req = createRequire(path.join(MCP_DIR, 'package.json'));
+  const imp = async name => import(pathToFileURL(req.resolve(name)).href);
+
+  /* ---- the composer's own functions ---- */
+  const leanText = fs.readFileSync(leanPath(), 'utf8'), sha = createHash('sha256').update(leanText).digest('hex');
+  const geoText = fs.readFileSync(dist('composer-geometry.js'), 'utf8');
+  C.ok('composer-geometry.js was built from this lean (sha256 in its header)', geoText.includes('lean sha256 ' + sha), 'build again: npm run build');
+  const { extract } = await import(pathToFileURL(path.join(MCP_DIR, 'build/extract-geometry.mjs')).href);
+  const x = extract(leanText);
+  const block = /<script data-exp7-shared="composer">([\s\S]*?)<\/script>/.exec(leanText)[1];
+  C.ok('each extracted piece is the composer block\'s own text, word for word (' + x.pieces.length + ' pieces)', x.pieces.length === x.kept.length && x.pieces.every(p => block.includes(p.source) && x.code.includes(p.source)), x.pieces.filter(p => !block.includes(p.source)).map(p => p.name).join());
+  const g = {}; new Function('globalThis', geoText)(g); const G = g.Exp7ComposerGeometry;
+  const W = await loadLean(leanPath()), CO = W.Exp7Composer;
+  C.ok('composer version and constants match Exp7Composer', G.VERSION === CO.VERSION && G.MAX === CO.MAX && G.NAME === CO.NAME && G.BRIEF === CO.BRIEF && JSON.stringify(G.BOARD) === JSON.stringify(CO.BOARD) && G.BOX.max === CO.BOX.max);
+  let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const box = () => ({ x: Math.round(rnd() * 2000 - 400), y: Math.round(rnd() * 3000 - 400), w: 1 + Math.round(rnd() * 900), h: 1 + Math.round(rnd() * 900), turn: Math.round(rnd() * 358 - 178) });
+  const boards = [{ w: 9, h: 19.5 }, { w: 16, h: 9 }, { w: 1, h: 1 }, { w: 3, h: 4 }];
+  let same = 0, differ = [];
+  const eq = (name, a, b) => { if (JSON.stringify(a) === JSON.stringify(b)) same++; else differ.push(name + ' ' + JSON.stringify(a) + ' vs ' + JSON.stringify(b)); };
+  for (let i = 0; i < 400; i++) {
+    const b = box(), board = boards[i % 4], v = { name: 'v', layers: [{ id: 'a', name: 'a', box: b, depth: 1 }], board };
+    const rect = [rnd() * 40, rnd() * 40, 200 + rnd() * 1000, 200 + rnd() * 800], f = G.frameOf(v, rect);
+    eq('frameOf', f, CO.frameOf(v, rect));
+    const from = [rnd() * rect[2], rnd() * rect[3]], to = [rnd() * rect[2], rnd() * rect[3]], step = i % 3 === 0 ? 100 : 0;
+    eq('moveBox', G.moveBox(b, f, from, to, step), CO.moveBox(b, f, from, to, step));
+    eq('scaleBox', G.scaleBox(b, f, i % 4, to, i % 2 === 0, step), CO.scaleBox(b, f, i % 4, to, i % 2 === 0, step));
+    eq('turnBox', G.turnBox(b, f, from, to, i % 2 === 0), CO.turnBox(b, f, from, to, i % 2 === 0));
+    eq('hitBox', G.hitBox(b, f, from[0], from[1]), CO.hitBox(b, f, from[0], from[1]));
+    eq('boardRect', G.boardRect(board), CO.boardRect(board)); eq('newBox', G.newBox(v), CO.newBox(v));
+    eq('boxWhy', G.boxWhy(i % 5 === 0 ? Object.assign({}, b, { w: -b.w }) : b), CO.boxWhy(i % 5 === 0 ? Object.assign({}, b, { w: -b.w }) : b));
+    const c = box(); eq('apart', G.apart(b, c), CO.apart(b, c));
+    const two = [{ id: 'a', box: b, depth: 1 + (i % 2) }, { id: 'b', box: c, depth: 1 }];
+    eq('depthWhy', G.depthWhy(two), CO.depthWhy(two)); eq('extent', G.extent(v), CO.extent(v)); eq('snap', G.snap(from[0], 100), CO.snap(from[0], 100));
+  }
+  eq('boardWhy', [{ w: 9, h: 19.5 }, { w: 0, h: 1 }, { w: 1, h: 11 }, { w: 1, h: 1, x: 1 }].map(G.boardWhy), [{ w: 9, h: 19.5 }, { w: 0, h: 1 }, { w: 1, h: 11 }, { w: 1, h: 1, x: 1 }].map(CO.boardWhy));
+  C.ok('the extracted functions give what Exp7Composer gives (' + same + ' cases)', differ.length === 0, differ.slice(0, 3).join('; '));
+
+  /* ---- the screen file ---- */
+  const html = fs.readFileSync(dist('composer.html'), 'utf8');
+  C.ok('the screen is one file that loads nothing from outside itself', !/<(script|link|img|iframe)[^>]+\b(src|href)\s*=/i.test(html) && !/\bfetch\(|XMLHttpRequest|localStorage\.setItem|indexedDB\.open/.test(html.replace(/<script>\(function \(\) \{\n"use strict";[\s\S]*?Exp7McpApps = [\s\S]*?\}\)\(\);\n<\/script>/, '')));
+  C.ok('the screen holds the composer\'s functions built from this lean', html.includes('lean sha256 ' + sha));
+
+  /* ---- the server ---- */
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'exp7-composer-mcp-')), data = path.join(tmp, 'data'); fs.mkdirSync(data);
+  const run = (args) => new Promise(r => { const p = spawn(process.execPath, [dist('server.js'), ...args], { stdio: ['ignore', 'pipe', 'pipe'] }); let err = ''; p.stderr.on('data', d => { err += d; }); p.on('close', code => r({ code, err })); });
+  const noDir = await run([]), badDir = await run(['--dir', path.join(tmp, 'nope')]);
+  C.ok('the server does not start without --dir, and says why', noDir.code === 1 && /--dir/.test(noDir.err), JSON.stringify(noDir));
+  C.ok('the server does not start on a folder that is not there, and says why', badDir.code === 1 && /not a folder that exists/.test(badDir.err), JSON.stringify(badDir));
+
+  /* raw stdio: both openings */
+  const raw = () => { const p = spawn(process.execPath, [dist('server.js'), '--dir', data], { stdio: ['pipe', 'pipe', 'inherit'] }); let buf = '', id = 0; const wait = new Map();
+    p.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); if (wait.has(m.id)) { wait.get(m.id)(m); wait.delete(m.id); } } });
+    return { req: (method, params) => new Promise(r => { const i = ++id; wait.set(i, r); p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: i, method, params }) + '\n'); }), note: (method) => p.stdin.write(JSON.stringify({ jsonrpc: '2.0', method }) + '\n'), end: () => p.stdin.end() }; };
+  const old = raw(), init = await old.req('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } }); old.note('notifications/initialized');
+  C.ok('a 2025-era initialize is served', init.result && init.result.serverInfo.name === 'exp7-composer' && !!init.result.capabilities.tools && !init.result.capabilities.logging, JSON.stringify(init).slice(0, 300));
+  const tools = (await old.req('tools/list', {})).result.tools, tool = n => tools.find(t => t.name === n);
+  C.ok('tools: open_composer, read_layout, create_layout, save_layout', tools.map(t => t.name).sort().join() === 'create_layout,open_composer,read_layout,save_layout', tools.map(t => t.name).join());
+  C.ok('open_composer shows the ui:// screen', tool('open_composer')._meta.ui.resourceUri === 'ui://exp7-composer/composer.html');
+  C.ok('read_layout is for the agent and the screen; create_layout and save_layout for the screen only',
+    tool('read_layout')._meta.ui.visibility.join() === 'model,app' && tool('create_layout')._meta.ui.visibility.join() === 'app' && tool('save_layout')._meta.ui.visibility.join() === 'app');
+  const res = (await old.req('resources/read', { uri: 'ui://exp7-composer/composer.html' })).result.contents[0];
+  C.ok('the screen is served as text/html;profile=mcp-app, byte for byte the built file, inline and fullscreen', res.mimeType === 'text/html;profile=mcp-app' && res.text === html && res._meta.ui.availableDisplayModes.join() === 'inline,fullscreen');
+  old.end();
+  const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} };
+  const neu = raw(), disc = await neu.req('server/discover', { _meta: META }), tl2 = await neu.req('tools/list', { _meta: META });
+  C.ok('a 2026-07-28 server/discover is served, and tools/list after it', !!disc.result && disc.result.supportedVersions.includes('2026-07-28') && tl2.result.tools.length === 4, JSON.stringify(disc).slice(0, 300));
+  neu.end();
+
+  /* ---- the screen in jsdom, with the SDK's host side and an MCP client to the real server ---- */
+  const { Client } = await imp('@modelcontextprotocol/client'), { StdioClientTransport } = await imp('@modelcontextprotocol/client/stdio');
+  const { AppBridge } = await imp('@modelcontextprotocol/ext-apps/app-bridge'), { JSDOM } = await imp('jsdom');
+  const client = new Client({ name: 'exp7-test-host', version: '1' }, { capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } } });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [dist('server.js'), '--dir', data] }));
+  const call = (name, args) => client.callTool({ name, arguments: args });
+  const layoutFile = id => path.join(data, id, 'layout.json');
+
+  /* open: a screen (a jsdom window) bridged to a host (AppBridge) as a sandboxed iframe would be */
+  async function open(id, width) {
+    const opened = await call('open_composer', { layout: id }), got = { messages: [], modes: [], errors: [] };
+    const parent = { postMessage(m) { tr.onmessage && tr.onmessage(m); } };
+    const tr = { win: null, async start() {}, async close() {}, async send(m) { const w = tr.win; const ev = new w.MessageEvent('message', { data: JSON.parse(JSON.stringify(m)) }); Object.defineProperty(ev, 'source', { value: parent }); w.dispatchEvent(ev); } };
+    const bridge = new AppBridge(client, { name: 'exp7-test-host', version: '1' }, { serverTools: {}, message: { text: {} }, updateModelContext: { text: {} } },
+      { hostContext: { theme: 'light', displayMode: 'inline', availableDisplayModes: ['inline', 'fullscreen'], containerDimensions: { width, maxHeight: 800 }, platform: 'desktop' } });
+    bridge.onmessage = async p => { got.messages.push(p); return {}; };
+    bridge.onrequestdisplaymode = async p => { got.modes.push(p.mode); bridge.setHostContext({ displayMode: p.mode }); return { mode: p.mode }; };
+    bridge.oninitialized = () => { bridge.sendToolInput({ arguments: { layout: id } }); bridge.sendToolResult(opened); };
+    await bridge.connect(tr);
+    const { VirtualConsole } = await imp('jsdom'), vc = new VirtualConsole();
+    vc.on('error', (...a) => got.errors.push(a.map(String).join(' ')));
+    vc.on('jsdomError', e => got.errors.push('jsdomError ' + e.message + (e.cause ? ': ' + (e.cause.stack || e.cause) : '')));
+    const dom = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc, beforeParse(w) {
+      tr.win = w; Object.defineProperty(w, 'parent', { value: parent, configurable: true });
+      /* no layout engine: the stage is width wide and as tall as its style says; pointer events are mouse events with an id */
+      const P = w.HTMLElement.prototype;
+      Object.defineProperty(P, 'clientWidth', { get() { return this.id === 'stage' ? width : 0; } });
+      Object.defineProperty(P, 'clientHeight', { get() { return this.id === 'stage' ? parseFloat(this.style.height) : 0; } });
+      P.getBoundingClientRect = function () { return { left: 0, top: 0, width: this.clientWidth, height: this.clientHeight, right: this.clientWidth, bottom: this.clientHeight }; };
+      P.setPointerCapture = function () {};
+      w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }; /* the SDK's autoResize watches the page with it */
+      w.PointerEvent = class extends w.MouseEvent { constructor(t, o) { super(t, o); this.pointerId = (o && o.pointerId) || 1; } };
+    } });
+    const w = dom.window, $ = s => w.document.querySelector(s);
+    got.said = []; new w.MutationObserver(() => got.said.push($('#status').textContent)).observe($('#status'), { childList: true, characterData: true, subtree: true });
+    const until = async (cond, what) => { for (let i = 0; i < 300; i++) { if (cond()) return true; await new Promise(r => setTimeout(r, 10)); } C.ok('screen: ' + what, false, 'status: ' + $('#status').textContent + '; it said: ' + got.said.join(' / ').slice(0, 600) + (got.errors.length ? '; page errors: ' + got.errors.join(' | ').slice(0, 600) : '')); return false; };
+    const ptr = (el, type, xy) => el.dispatchEvent(new w.PointerEvent(type, { bubbles: true, clientX: xy[0], clientY: xy[1], pointerId: 1 }));
+    return { w, $, until, ptr, got, close: () => { dom.window.close(); } };
+  }
+
+  const s1 = await open('proof', 640);
+  if (await s1.until(() => !s1.$('#make').hidden, 'a layout that is not there offers to make it')) {
+    C.ok('screen: it says why the layout did not read', /there is no layout proof/.test(s1.$('#makeWhy').textContent), s1.$('#makeWhy').textContent);
+    s1.$('#makeIt').click();
+  }
+  if (await s1.until(() => /Drag the box/.test(s1.$('#status').textContent), 'Make this layout makes it and shows its box')) {
+    const L0 = JSON.parse(fs.readFileSync(layoutFile('proof'), 'utf8')), b0 = L0.boxes[0].box;
+    C.ok('the new layout: phone portrait, one box', L0.format === 'exp7-composer-layout/1' && L0.board.w === 9 && L0.board.h === 19.5 && L0.boxes.length === 1 && L0.boxes[0].id === 'box1');
+    const el = s1.$('.box'), f = G.frameOf({ name: 'proof', layers: L0.boxes, board: L0.board }, [0, 0, 640, 480]);
+    C.ok('screen: the box is drawn where the composer\'s frame puts it', Math.abs(parseFloat(el.style.left) - (f.ox + b0.x * f.s)) < 0.01 && Math.abs(parseFloat(el.style.width) - b0.w * f.s) < 0.01, el.style.cssText);
+    const from = [f.ox + (b0.x + b0.w / 2) * f.s, f.oy + (b0.y + b0.h / 2) * f.s], to = [from[0] + 37, from[1] + 81];
+    s1.ptr(el, 'pointerdown', from); s1.ptr(el, 'pointermove', [from[0] + 10, from[1] + 10]); s1.ptr(el, 'pointermove', to); s1.ptr(el, 'pointerup', to);
+    const want = CO.moveBox(b0, f, from, to, 0);
+    if (await s1.until(() => /Saved/.test(s1.$('#status').textContent), 'letting go saves the box')) {
+      const L1 = JSON.parse(fs.readFileSync(layoutFile('proof'), 'utf8'));
+      C.ok('the saved box is where Exp7Composer.moveBox puts it', JSON.stringify(L1.boxes[0].box) === JSON.stringify(want), JSON.stringify(L1.boxes[0].box) + ' vs ' + JSON.stringify(want));
+      C.ok('the save left no file beside layout.json', fs.readdirSync(path.join(data, 'proof')).join() === 'layout.json', fs.readdirSync(path.join(data, 'proof')).join());
+    }
+    const h0 = parseFloat(s1.$('#stage').style.height);
+    s1.$('#mode').click();
+    if (await s1.until(() => s1.got.modes.length === 1 && s1.$('#mode').textContent === 'Inline', 'Fullscreen asks the host and the button turns to Inline')) {
+      C.ok('screen: Fullscreen asked for fullscreen, and the stage takes the window\'s height', s1.got.modes[0] === 'fullscreen' && parseFloat(s1.$('#stage').style.height) !== h0, s1.$('#stage').style.height);
+      C.ok('screen: it says how big it is shown', /Shown fullscreen: stage 640 ×/.test(s1.$('#size').textContent), s1.$('#size').textContent);
+    }
+    s1.$('#send').click();
+    if (await s1.until(() => s1.got.messages.length === 1, 'Send posts a message into the chat')) {
+      const m = s1.got.messages[0];
+      C.ok('the message is the user\'s, naming the layout and its box, and pointing to read_layout', m.role === 'user' && m.content.length === 1 && m.content[0].text === 'The Exp7 composer sent layout proof (proof) with 1 box: box1. Read it with read_layout.', JSON.stringify(m));
+      const r = await call('read_layout', { layout: 'proof' });
+      C.ok('the agent\'s read_layout then gives the moved box', JSON.stringify(r.structuredContent.layout.boxes[0].box) === JSON.stringify(want) && r.structuredContent.failed.length === 0, JSON.stringify(r.structuredContent));
+    }
+  }
+  s1.close();
+
+  /* strict fail and carry on: a layout with one good box and one bad one */
+  fs.mkdirSync(path.join(data, 'mixed'));
+  const good = { id: 'good', name: 'Good', box: { x: 100, y: 100, w: 300, h: 300, turn: 0 }, depth: 1, brief: 'made-up' };
+  const mixed = { format: 'exp7-composer-layout/1', id: 'mixed', name: 'Mixed', board: { w: 9, h: 19.5 }, boxes: [good, { id: 'bad', name: 'Bad', box: { x: 0, y: 0, w: 0, h: 10, turn: 0 }, depth: 1, brief: '' }] };
+  fs.writeFileSync(layoutFile('mixed'), JSON.stringify(mixed));
+  const rm = await call('read_layout', { layout: 'mixed' });
+  C.ok('a bad box is left out and named with why; the good one reads', rm.structuredContent.layout.boxes.map(b => b.id).join() === 'good' && rm.structuredContent.failed.length === 1 && rm.structuredContent.failed[0].box === 'bad' && /w and h are above 0/.test(rm.structuredContent.failed[0].why), JSON.stringify(rm.structuredContent));
+  const s2 = await open('mixed', 390);
+  if (await s2.until(() => /Left out: box bad/.test(s2.$('#status').textContent), 'a layout with a bad box shows the rest and says what was left out')) C.ok('screen: only the good box is drawn', [...s2.w.document.querySelectorAll('.box')].map(e => e.dataset.id).join() === 'good');
+  s2.close();
+
+  /* saves: whole or not at all (on a layout of their own, made through the tool) */
+  const made = await call('create_layout', { layout: 'saves', name: 'Saves' });
+  C.ok('create_layout makes a layout with a phone portrait artboard and one box', !made.isError && made.structuredContent.layout.boxes.length === 1, JSON.stringify(made).slice(0, 300));
+  const before = fs.readFileSync(layoutFile('saves'));
+  const L = JSON.parse(before), saveBad = async (why, f) => { const c = JSON.parse(JSON.stringify(L)); f(c); const r = await call('save_layout', { layout: c }); C.ok('save refused: ' + why, r.isError === true && fs.readFileSync(layoutFile('saves')).equals(before), JSON.stringify(r).slice(0, 200)); };
+  await saveBad('a box with no size', c => { c.boxes[0].box.w = 0; });
+  await saveBad('a box turned past 180', c => { c.boxes[0].box.turn = 181; });
+  await saveBad('an extra field', c => { c.boxes[0].colour = 'red'; });
+  await saveBad('a box id twice', c => { c.boxes.push(Object.assign({}, c.boxes[0])); });
+  await saveBad('two boxes overlapping on one depth', c => { c.boxes.push(Object.assign({}, c.boxes[0], { id: 'box2' })); });
+  await saveBad('an artboard 11 times as tall as wide', c => { c.board = { w: 1, h: 11 }; });
+  await saveBad('a brief over 2000 characters', c => { c.boxes[0].brief = 'x'.repeat(2001); });
+  await saveBad('another format', c => { c.format = 'exp7-view-draft/6'; });
+  const esc = await call('save_layout', { layout: Object.assign({}, L, { id: '..' }) }), esc2 = await call('read_layout', { layout: 'a/../../etc' });
+  C.ok('ids that would leave the data folder are refused', esc.isError === true && esc2.isError === true);
+  fs.symlinkSync(tmp, path.join(data, 'linked'));
+  const ln = await call('read_layout', { layout: 'linked' });
+  C.ok('a layout folder that is a link is refused', ln.isError === true && /not a plain folder/.test(ln.content[0].text), JSON.stringify(ln));
+  const again = await call('create_layout', { layout: 'saves', name: 'Again' });
+  C.ok('making a layout that is there already is refused and writes nothing', again.isError === true && fs.readFileSync(layoutFile('saves')).equals(before));
+  const okSave = await call('save_layout', { layout: Object.assign({}, L, { name: 'Renamed' }) });
+  C.ok('a good save is written and read back', !okSave.isError && JSON.parse(fs.readFileSync(layoutFile('saves'), 'utf8')).name === 'Renamed' && fs.readdirSync(path.join(data, 'saves')).join() === 'layout.json');
+
+  await client.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+  return C;
+}
