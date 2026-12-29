@@ -43,7 +43,7 @@ for (const layer of want) {
   else if (layer === 'layouts') { const { layerLayouts } = await import('./layer-layouts.mjs'); const c = await layerLayouts(load, file); print(c); failed += c.failed().length; }
   else if (layer === 'launcher') { const { layerLauncher } = await import('./layer-launcher.mjs'); const c = await layerLauncher(load, file); print(c); failed += c.failed().length; }
   else if (layer === 'planners') { const { layerPlanners } = await import('./layer-planners.mjs'); const c = await layerPlanners(load); print(c); failed += c.failed().length; }
-  else if (layer === 'viewer') { const { layerViewer } = await import('./layer-viewer.mjs'); const c = await layerViewer(); print(c); failed += c.failed().length; }
+  else if (layer === 'viewer') { const { layerViewer } = await import('./layer-viewer.mjs'); const c = await layerViewer(load); print(c); failed += c.failed().length; }
   else if (layer === 'testpage') { const { testpage } = await import('./testpage.mjs'); const c = await testpage(); print(c); failed += c.failed().length; }
   else if (layer === 'paused') { const { layerPaused } = await import('./layer-paused.mjs'); const c = await layerPaused(load); print(c); failed += c.failed().length; }
   else if (layer === 'uecomposer') { const { layerUeComposer } = await import('./layer-ue-composer.mjs'); const c = await layerUeComposer(); print(c); failed += c.failed().length; }

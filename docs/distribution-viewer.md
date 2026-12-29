@@ -25,6 +25,7 @@ A **Viewer** for sharing Exp7 content without a GitHub account or token:
 | `id` | usually | Content id (`views/{id}.json` or `packs/{id}.json`) |
 | `ref` | no | Branch, tag, or commit (default `main`) |
 | `path` | no | Relative path override inside the atlas repo |
+| `name` | no | What the Opening screen calls it, 1 to 60 characters (1.8.222); without it the id, then the view's own name |
 
 Path resolution:
 
@@ -46,6 +47,23 @@ const CONTENT = Object.freeze({
   ref: "main"
 });
 ```
+
+## The viewer's screens (1.8.222)
+
+The layout `viewer`, made in the composer: page 1 is Opening, with what went wrong; page 2 is the ground under what was shared. Its file,
+`launcher/screens/viewer.exp7-app.json`, and the platform's own code that runs a layout are packed into `launcher/exp7-viewer.html` by
+`exp7-jrender/tools/pack_launcher.py` (the `viewer` tests compare them). The viewer file still holds no content and no platform.
+
+- **One screen over two programs.** The viewer file shows Opening while it gets the platform, then hands the layout over in
+  `window.__exp7Viewer.screens`, with the ground as the page's background, so nothing flashes. The platform shows Opening again till what was
+  shared is drawn whole, then page 2 with the drawing over it, on a sheet as white as before: its art was made for white.
+- **Shared data:** `viewer.name`, `viewer.by` (the repo's owner) and `viewer.problem` (one plain sentence, or absent) are told to the boxes;
+  `viewer.again` counts up when Try again is pressed (the viewer file asks again; the platform reloads the page); `viewer.ground` is the ground.
+- **The last version that worked** opens by itself whenever the new one can't be had (it was checked when it was kept). Until 1.8.222 that
+  was so only without a connection or at GitHub's limit; otherwise there was a button.
+- **A viewer file saved before 1.8.222** brings no screens and is shown exactly as before, on white. Replace it to get the screens.
+- The look is that layout's alone, not a theme. The boxes are the viewer file's own code, written in and not sealed, as the launcher's are and
+  for the same reason (the Shortcuts app). No zoom buttons: `zoom` stays off unless `CONTENT` turns it on.
 
 ## The platform's release: `ue6-main` (1.8.199)
 
