@@ -1,0 +1,75 @@
+{
+ "format": "exp7-layout-app/1",
+ "id": "platform",
+ "name": "Platform",
+ "board": {
+  "w": 9,
+  "h": 19.5
+ },
+ "pages": [
+  "page1",
+  "page2"
+ ],
+ "boxes": [
+  {
+   "id": "box2",
+   "name": "Top bar",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1200,
+    "h": 200,
+    "turn": 0
+   },
+   "depth": 4,
+   "page": "page2",
+   "kind": "html",
+   "content": "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Top bar</title><style>\n/* 1rem is one unit of the artboard (1200 across): the box is drawn at its own size, so a wider one has more room, not bigger text */\n:root{font-size:1px;color-scheme:dark}*{box-sizing:border-box}\nbody{margin:0;height:100vh;overflow:hidden;background:linear-gradient(#0b111c,#0e1624);border-bottom:4rem solid #86703f;color:#f6f1e4;font:500 46rem/54rem system-ui,sans-serif;display:flex;align-items:center;padding:0 28rem;gap:20rem}\nbutton{flex:none;width:min(140rem,88vh);height:min(140rem,88vh);padding:0;border:0;border-radius:50%;background:transparent;color:#d9c48f;cursor:pointer;display:grid;place-items:center}\nbutton:hover{background:rgb(255 255 255/.08)}button:disabled{opacity:.3;cursor:default;background:none}:focus-visible{outline:5rem solid #f6f1e4;outline-offset:-5rem}\n#back svg{width:46%;height:46%}\nb{font:700 min(68rem,56vh)/1.1 Palatino,\"Palatino Linotype\",\"Book Antiqua\",Georgia,serif;letter-spacing:.06em}\n#say{flex:1;min-width:0;text-align:right;color:#c3b48c;font-size:min(44rem,40vh);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n#me img{width:118rem;height:118rem;border-radius:50%;border:4rem solid #cda95a;object-fit:cover}[hidden]{display:none!important}\n#me span{display:grid;place-items:center;width:118rem;height:118rem;border-radius:50%;border:4rem solid #cda95a;background:#24344f;color:#f6f1e4;font-size:min(46rem,36vh);font-weight:650}\n</style></head><body><button id=\"back\" aria-label=\"Back to Apps\"><svg viewBox=\"0 0 18 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.200\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11.500 3 5.500 9l6 6\"/></svg></button><b>Exp7</b><span id=\"say\" role=\"status\"></span><button id=\"me\" aria-label=\"Your account\" aria-haspopup=\"dialog\"><span id=\"in\">MR</span><img id=\"ph\" alt=\"\" hidden></button><script>\n/* one bar for every page: topbar is on the Apps page, where there is nothing to go back to. The platform says who is signed in as\n * platform.me { initials, photo } and what a phone's notch covers as platform.safe; platform.account is true while the account\n * page is open. Until it does (in the composer), made-up initials and no account page */\nconst $=i=>document.getElementById(i);let t;\n$('back').disabled=exp7.box==='topbar';$('back').onclick=()=>exp7.page('page1');\nexp7.watch('platform.me',m=>{const p=m&&m.photo;$('in').textContent=m?m.initials:'MR';$('in').hidden=!!p;$('ph').hidden=!p;if(p)$('ph').src=p});\nexp7.watch('platform.safe',s=>{if(s)document.body.style.padding=s.top+'px '+(28+s.right)+'px 0 '+(28+s.left)+'px'});\nexp7.watch('platform.account',o=>$('me').setAttribute('aria-expanded',o===true));\n$('me').onclick=()=>{if(exp7.get('platform.me')){exp7.set('platform.account',exp7.get('platform.account')!==true);return}\n  clearTimeout(t);$('say').textContent='No account page yet';t=setTimeout(()=>{$('say').textContent=''},2500)};\n</script></body></html>\n"
+  },
+  {
+   "id": "box1",
+   "name": "App",
+   "box": {
+    "x": 0,
+    "y": 200,
+    "w": 1200,
+    "h": 2400,
+    "turn": 0
+   },
+   "depth": 3,
+   "page": "page2",
+   "kind": "html",
+   "content": "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>App</title><style>\n:root{font-size:1px;color-scheme:dark}*{box-sizing:border-box}\nbody{margin:0;height:100vh;overflow:hidden;background:#0d1420;color:#f6f1e4;font:500 50rem/68rem system-ui,sans-serif;display:grid;place-content:center;justify-items:center;text-align:center;padding:80rem}\ni{display:grid;place-items:center;width:300rem;height:300rem;border-radius:56rem;background:#cda95a;color:#14110a;font:700 170rem/1 Palatino,\"Palatino Linotype\",\"Book Antiqua\",Georgia,serif}\nh1{margin:56rem 0 12rem;font:700 96rem/110rem Palatino,\"Palatino Linotype\",\"Book Antiqua\",Georgia,serif}p{margin:0;max-width:900rem;color:#b9bfca}\n.none i{background:#24344f;color:#57698c}\n</style></head><body><i id=\"i\" aria-hidden=\"true\"></i><h1 id=\"n\"></h1><p id=\"p\" role=\"status\"></p><script>\n/* the Apps list shares what was pressed as platform.open: { id, name }. The platform runs the app itself here, over this; what is\n * seen of it is the moment before, or why there is no app: platform.status, in the platform's words */\nconst show=()=>{const o=exp7.get('platform.open'),s=exp7.get('platform.status');const $=i=>document.getElementById(i);document.body.className=o?'':'none';$('i').textContent=o?o.name[0]:'';$('n').textContent=o?o.name:'Nothing is open';$('p').textContent=s||(o?'The app itself runs here, over the whole space.':'Go back and pick an app.')};exp7.watch('platform.open',show);exp7.watch('platform.status',show);\n</script></body></html>\n"
+  },
+  {
+   "id": "topbar",
+   "name": "Top bar",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1200,
+    "h": 200,
+    "turn": 0
+   },
+   "depth": 2,
+   "page": "page1",
+   "kind": "html",
+   "content": "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Top bar</title><style>\n/* 1rem is one unit of the artboard (1200 across): the box is drawn at its own size, so a wider one has more room, not bigger text */\n:root{font-size:1px;color-scheme:dark}*{box-sizing:border-box}\nbody{margin:0;height:100vh;overflow:hidden;background:linear-gradient(#0b111c,#0e1624);border-bottom:4rem solid #86703f;color:#f6f1e4;font:500 46rem/54rem system-ui,sans-serif;display:flex;align-items:center;padding:0 28rem;gap:20rem}\nbutton{flex:none;width:min(140rem,88vh);height:min(140rem,88vh);padding:0;border:0;border-radius:50%;background:transparent;color:#d9c48f;cursor:pointer;display:grid;place-items:center}\nbutton:hover{background:rgb(255 255 255/.08)}button:disabled{opacity:.3;cursor:default;background:none}:focus-visible{outline:5rem solid #f6f1e4;outline-offset:-5rem}\n#back svg{width:46%;height:46%}\nb{font:700 min(68rem,56vh)/1.1 Palatino,\"Palatino Linotype\",\"Book Antiqua\",Georgia,serif;letter-spacing:.06em}\n#say{flex:1;min-width:0;text-align:right;color:#c3b48c;font-size:min(44rem,40vh);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n#me img{width:118rem;height:118rem;border-radius:50%;border:4rem solid #cda95a;object-fit:cover}[hidden]{display:none!important}\n#me span{display:grid;place-items:center;width:118rem;height:118rem;border-radius:50%;border:4rem solid #cda95a;background:#24344f;color:#f6f1e4;font-size:min(46rem,36vh);font-weight:650}\n</style></head><body><button id=\"back\" aria-label=\"Back to Apps\"><svg viewBox=\"0 0 18 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.200\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11.500 3 5.500 9l6 6\"/></svg></button><b>Exp7</b><span id=\"say\" role=\"status\"></span><button id=\"me\" aria-label=\"Your account\" aria-haspopup=\"dialog\"><span id=\"in\">MR</span><img id=\"ph\" alt=\"\" hidden></button><script>\n/* one bar for every page: topbar is on the Apps page, where there is nothing to go back to. The platform says who is signed in as\n * platform.me { initials, photo } and what a phone's notch covers as platform.safe; platform.account is true while the account\n * page is open. Until it does (in the composer), made-up initials and no account page */\nconst $=i=>document.getElementById(i);let t;\n$('back').disabled=exp7.box==='topbar';$('back').onclick=()=>exp7.page('page1');\nexp7.watch('platform.me',m=>{const p=m&&m.photo;$('in').textContent=m?m.initials:'MR';$('in').hidden=!!p;$('ph').hidden=!p;if(p)$('ph').src=p});\nexp7.watch('platform.safe',s=>{if(s)document.body.style.padding=s.top+'px '+(28+s.right)+'px 0 '+(28+s.left)+'px'});\nexp7.watch('platform.account',o=>$('me').setAttribute('aria-expanded',o===true));\n$('me').onclick=()=>{if(exp7.get('platform.me')){exp7.set('platform.account',exp7.get('platform.account')!==true);return}\n  clearTimeout(t);$('say').textContent='No account page yet';t=setTimeout(()=>{$('say').textContent=''},2500)};\n</script></body></html>\n"
+  },
+  {
+   "id": "apps",
+   "name": "Apps list",
+   "box": {
+    "x": 0,
+    "y": 200,
+    "w": 1200,
+    "h": 2400,
+    "turn": 0
+   },
+   "depth": 1,
+   "page": "page1",
+   "kind": "html",
+   "content": "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Apps list</title><style>\n:root{font-size:1px;color-scheme:dark}*{box-sizing:border-box}\nbody{margin:0;height:100vh;overflow-y:auto;background:#0d1420;color:#f6f1e4;font:500 46rem/56rem system-ui,sans-serif;scrollbar-color:#57698c transparent;scrollbar-width:thin}\nmain{padding:64rem 48rem 80rem}\nh1{margin:0 0 40rem;font:700 84rem/96rem Palatino,\"Palatino Linotype\",\"Book Antiqua\",Georgia,serif;letter-spacing:.03em}\n/* one column on a phone; more where there is room */\nul{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,1000rem),1fr));gap:24rem}\nbutton{position:relative;display:flex;align-items:center;gap:36rem;width:100%;height:100%;min-height:212rem;padding:30rem 36rem;border:3rem solid #2a3a57;border-radius:28rem;background:#141f33;color:inherit;font:inherit;text-align:left;cursor:pointer}\nbutton:hover{border-color:#57698c}:focus-visible{outline:6rem solid #f6f1e4;outline-offset:4rem}\ni{flex:none;display:grid;place-items:center;width:140rem;height:140rem;border-radius:26rem;background:#24344f;color:#d9c48f;font:700 76rem/1 Palatino,\"Palatino Linotype\",\"Book Antiqua\",Georgia,serif}\nspan{flex:1;min-width:0}strong{display:block;font-size:56rem;line-height:68rem;font-weight:650}strong,small{overflow-wrap:anywhere}small{display:block;font-size:46rem;line-height:58rem;color:#b9bfca}\n.on{border-color:#cda95a;background:linear-gradient(#1d2a42,#1a2539)}.on i{background:#cda95a;color:#14110a}.on small{color:#e3c77f}\n.none{font-size:52rem;line-height:70rem;color:#d9d3c3}.none strong{margin-bottom:16rem;color:#f6f1e4}\n</style></head><body><main><h1>Apps</h1><div id=\"l\"></div></main><script>\n/* the platform's list is platform.apps [{ id, name, line }], and the app open now platform.open { id, name }; made-up ones until\n * it says. A press shares the app as platform.open and turns to the App page, where the platform runs it */\nconst MADE_UP=[['proof','Proof','Your app, made in the composer'],['budget','Budget','What is left this month'],['calendar','Calendar','Your days, and what is on them'],['streaks','Streaks','What you do every day'],['garden','Garden','What to water, and when'],['recipes','Recipes','What to cook this week'],['trips','Trips','Where you are going next'],['notes','Notes','Your app, made in the composer'],['chores','Chores','Whose turn it is'],['reading','Reading','Books you started']].map(([id,name,line])=>({id,name,line}));\nconst l=document.getElementById('l'),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x)e.textContent=x;return e};\nfunction draw(list,open){l.textContent='';\n  if(!list.length){const p=el('p','none');p.append(el('strong','','No apps yet'),'Finish a layout in the composer, then add its file here from your account page.');l.append(p);return}\n  const u=el('ul');for(const{id,name,line}of list){const on=!!open&&open.id===id,b=el('button',on?'on':''),s=el('span');if(on)b.setAttribute('aria-current','true');s.append(el('strong','',name),el('small','',on?'Open now':line));const i=el('i','',name[0]);i.setAttribute('aria-hidden','true');b.append(i,s);\n    b.onclick=()=>{exp7.set('platform.open',{id,name});exp7.page('page2')};const li=el('li');li.append(b);u.append(li)}l.append(u)}\nconst show=()=>draw(exp7.get('platform.apps')||MADE_UP,exp7.get('platform.open'));exp7.watch('platform.apps',show);exp7.watch('platform.open',show);\nexp7.watch('platform.safe',s=>{if(s)document.querySelector('main').style.padding='64px '+(48+s.right)+'px '+(80+s.bottom)+'px '+(48+s.left)+'px'});\n</script></body></html>\n"
+  }
+ ]
+}

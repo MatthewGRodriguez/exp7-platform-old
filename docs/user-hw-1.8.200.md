@@ -1,4 +1,4 @@
-# Checks for Matthew: Safari, iPhone and Shortcuts, 1.8.192 to 1.8.219 [USER-HW] [OPEN]
+# Checks for Matthew: Safari, iPhone and Shortcuts, 1.8.192 to 1.8.220 [USER-HW] [OPEN]
 
 One runbook for everything since 1.8.192 that only your devices can settle. Each part says where to run it: **Mac Safari**,
 **iPhone Safari**, and the **Siri Shortcuts web view** (WKWebView, a null origin: no IndexedDB, no localStorage). Use made-up data
@@ -150,6 +150,11 @@ In Mac Safari, press Copy prompt and give it to your agent, then brief an app th
 ## 23. A layout from the composer as an app (1.8.219)
 In Mac Safari and iPhone Safari: add the file the composer wrote (account menu, Add an app from the composer), open it from Apps, press a
 button that jumps to another page, change something it saves, wait 6 seconds and read the line under it, then reload and open it again.
+
+## 24. The platform's screens from the composer (1.8.220)
+In Mac Safari and iPhone Safari: open the platform and sign in. Your GitHub picture is at the right of the bar and opens the account
+menu; the arrow goes to Apps; pressing an app opens it. On the iPhone the bar runs up behind the clock and nothing is under the notch,
+also when it is turned on its side.
 
 ## What to send back
 

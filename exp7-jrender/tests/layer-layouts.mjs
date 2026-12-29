@@ -32,5 +32,25 @@ export async function layerLayouts(load, file) {
   C.ok('a frame may run scripts and nothing else', text.includes("m.setAttribute('sandbox', 'allow-scripts')") && !/allow-same-origin/.test(text));
   C.ok('a new data repo is public, and says the data is sealed', /name:repo,description:"[^"]*sealed \(encrypted\)[^"]*",private:false,/.test(text) && !/private:true/.test(text));
   C.ok('what an app shares goes there by the sealed backup alone', !/layoutKeep[\s\S]{0,900}method:"PUT"/.test(text.slice(text.indexOf('function layoutKeep('))) && text.includes('ubQueue(r.did,data)'));
+  /* the platform's own screens (1.8.220) */
+  const file0 = JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'screens/platform.exp7-app.json'), 'utf8')), inLean = /<script type="application\/json" id="platform-screens"[^>]*>([^<]*)<\/script>/.exec(text);
+  C.ok('the platform\'s own screens are the composer\'s file, whole', !!inLean && JSON.stringify(JSON.parse(inLean[1])) === JSON.stringify(file0));
+  const own = A.read('platform', file0), of = id => own.boxes.find(b => b.id === id);
+  C.ok('they read, every box, with the pages and the App box the shell names', own !== F.FAIL && own.left.length === 0 && own.pages.join() === 'page1,page2' && of('box1').page === 'page2' && /PLAT=\{apps:"page1",app:"page2",box:"box1"\}/.test(text));
+  C.ok('one bar on both pages', of('topbar').content === of('box2').content && of('topbar').page !== of('box2').page);
+  C.ok('their boxes load nothing from outside', own.boxes.every(b => !/https?:|\bimport\b|localStorage/.test(b.content)));
+  { const css = text.slice(text.indexOf('<style>'), text.indexOf('</style>')).toLowerCase();
+    C.ok('how they look stays in them: no colour of theirs is in the platform\'s own page', !['#0d1420', '#141f33', '#cda95a', '#e8c878', '#24344f'].some(c => css.includes(c))); }
+  C.ok('the key field is the shell\'s, in no box', /<input type="password" id="tok"/.test(text) && own.boxes.every(b => !/<input/.test(b.content)));
+  /* fill: a stand-in page with just what host uses */
+  { const mk = t => ({ tag: t, style: {}, dataset: {}, kids: [], setAttribute() {}, appendChild(k) { this.kids.push(k); }, get firstChild() { return this.kids[0]; }, contentWindow: { postMessage() {} } });
+    const doc = { createElement: mk, defaultView: { addEventListener() {}, removeEventListener() {} } }, el = Object.assign(mk('div'), { ownerDocument: doc });
+    const b = (id, x, y, ww, h) => box(id, { page: undefined, box: { x, y, w: ww, h, turn: 0 } }), v = app({ boxes: [b('bar', 0, 0, 1200, 200), b('main', 0, 200, 1200, 2200), b('foot', 0, 2400, 1200, 200), b('left', 100, 300, 200, 100), b('right', 900, 300, 200, 100)] }); delete v.pages;
+    const h = A.host(el, read(v), {}, { changed() {}, said() {}, turned() {} }), z = { top: 0, right: 0, bottom: 0, left: 0 }, r = o => [o.left, o.top, o.width, o.height].join();
+    const p = h.fill(600, 1300, 0.5, z), q = h.fill(1000, 800, 0.5, z), n = h.fill(600, 1300, 0.5, { top: 60, right: 0, bottom: 30, left: 0 });
+    C.ok('fill on the artboard\'s own size is the artboard', r(p.bar) === '0,0,600,100' && r(p.main) === '0,100,600,1100' && r(p.foot) === '0,1200,600,100' && r(p.right) === '450,150,100,50');
+    C.ok('a wider, lower window: bars keep their height, what is between them takes the rest, a side box keeps its side', r(q.bar) === '0,0,1000,100' && r(q.main) === '0,100,1000,600' && r(q.foot) === '0,700,1000,100' && r(q.left) === '50,150,100,50' && r(q.right) === '850,150,100,50');
+    C.ok('a notch: the bar is taller by it, the foot too, and what is between starts lower', r(n.bar) === '0,0,600,160' && r(n.main) === '0,160,600,1010' && r(n.foot) === '0,1170,600,130' && r(n.left) === '50,210,100,50');
+    const tiny = h.fill(100, 100, 0.5, z); C.ok('no box is ever less than nothing', Object.keys(tiny).every(k => tiny[k].width >= 0 && tiny[k].height >= 0)); }
   return C;
 }

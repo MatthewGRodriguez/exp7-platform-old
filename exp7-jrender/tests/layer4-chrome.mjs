@@ -3,7 +3,7 @@
  * - the exp7-chrome pack in the lean is exactly what tools/art compiles from its SVG sources, and it is assigned to app
  *   platform for every chrome component; every chrome component's fixtures lay out with the platform's pack;
  * - design-chrome has no throw, try, catch, || default or literal colour, and every failure context in it has fail logic;
- *   PlatformChromeJR builds no HTML and catches nothing;
+ *   since 1.8.220 the platform draws no bar of its own (its screens are a layout from the composer), so these are components only;
  * - nothing changes on screen (the phase 4 gate): against 1.8.80's capture (fixtures/chrome-1.8.80.json: the bar at 320,
  *   390 and 1024 with initials, a photo and a photo pending; the picker at the same widths with no app, Budget and Exp7 open),
  *   Exp7Chrome.layout gives the same height and, node by node, the same items, hit box, hover and edge, so the same draw-list
@@ -64,10 +64,7 @@ export async function layer4chrome(load) {
   C.ok('design-chrome: no literal colours', !/#[0-9a-fA-F]{6}\b/.test(dc.replace(/\/\*[\s\S]*?\*\//g, '')));
   { const calls = (code.match(/\bF\.context\(/g) || []).length, handled = (dc.match(/F\.context\([^]*?\}, function \((failure)?\) \{/g) || []).length;
     C.ok('design-chrome: every failure context has fail logic (' + calls + ')', calls === 3 && handled === 3); }
-  const pc = (W.__blocks.find(b => !b.key && !b.type && /root\.PlatformChromeJR\s*=/.test(b.code)) || {}).code || '';
-  C.ok('PlatformChromeJR is in the lean', !!pc);
-  C.ok('PlatformChromeJR builds no HTML: its bar and picker are models for Exp7Chrome', !!pc && !/<button|<div|DOMParser|data-jv-act/.test(codeOnly(pc)) && /surface: 'bar'/.test(pc) && /surface: 'apps'/.test(pc));
-  C.ok('PlatformChromeJR: no try or catch, no stand-in widths or app lists', !!pc && !/\b(try|catch)\b/.test(codeOnly(pc)) && !/\|\|\s*(root\.innerWidth|360)\b|Planner \/ atlas/.test(pc));
+  C.ok('nothing else draws a bar or a picker: the platform\'s own screens are a layout (1.8.220, layer-layouts.mjs)', !/root\.PlatformChromeJR|jrChromeHost|id="btnBack"|id="appButtons"/.test(lean));
   const jv = (W.__blocks.find(b => b.key === 'jrviews') || {}).code || '';
   C.ok('JRViews picks a document\'s layout in one place, with no stand-in', /function layoutFor\(doc\)\{ return doc\.__chrome\?window\.Exp7Chrome\.layout:doc\.__vm\?window\.Exp7VM\.layout:window\.JRViews\.layout; \}/.test(jv)
     && (jv.match(/useLayout=layoutFor\(root\)/g) || []).length === 2 && !/JRViews\.layout\)\|\|layout/.test(jv));

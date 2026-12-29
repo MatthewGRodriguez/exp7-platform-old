@@ -2613,6 +2613,25 @@ It has no circuit: its boxes are built pages, and they share data through `exp7`
 - **A public data repo.** The platform makes a new data repo public (private from 1.8.62 to 1.8.218). An existing one stays as it is.
   In the open there: apps, views, screens, layouts, art, and the GitHub names in a share. Sealed: Budget's data and every app's.
 
+### The platform's own screens (1.8.220)
+
+The top bar, the Apps list and the App page are the layout `platform`, made in the composer. Its file,
+`exp7-platform/screens/platform.exp7-app.json`, is in the lean whole (`platform-screens`; the `layouts` tests compare them) and runs
+as any layout app does: sealed boxes, `exp7` their one way out. Three things are the platform's:
+
+- **It fills the window** (`fill` of `Exp7LayoutApps.host`): each edge of a box keeps its distance from the artboard's edge it is nearer
+  to, one unit being the window's width / 1200, or 430 px / 1200 in anything wider than a phone. A box on the artboard's own edge
+  runs under a phone's notch and is told by how much.
+- **The shell keeps its shared data.** It sets `platform.apps` (`[{ id, name, line }]`), `platform.open` (`{ id, name }`), `platform.me`
+  (`{ initials, photo }`), `platform.safe` (`{ top, right, bottom, left }`, artboard units) and `platform.status` (why there is no app). A
+  box setting `platform.open` and turning to page 2 opens that app; turning to page 1 is Back; `platform.account` true or false
+  opens and closes the account menu. No other app's boxes reach these: each layout has its own shared data.
+- **The open app is over the box `box1`** of page 2, wherever the layout puts it. With no app there, the box itself shows.
+
+The GitHub key is never in a box: its field is in the account menu, the shell's own. How the screens look is that layout's alone: it
+is not a theme, and no colour of it is in the platform's page or in any other app. To change them: change the layout in the composer,
+`finish_layout`, put the file in `exp7-platform/screens/` and in the lean, and release. Page and box ids the shell names are in `PLAT`.
+
 ### Resident circuits and column scores (1.8.183, runtime upgrade phase 3)
 
 A circuit is parsed, linked and checked once per circuit-wasm instance (`open`) and kept there under a handle. `score` and `fire`

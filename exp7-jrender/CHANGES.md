@@ -1247,3 +1247,8 @@
 
 - New `tests/layer-layouts.mjs` (`layouts`, in the default run): reading a layout app, the sealed frames, the public data repo.
 - `tests/layer-composer-mcp.mjs`: `finish_layout`, read back by the lean. `tests/layer-composer.mjs`: its cut of the shell has no layout apps.
+
+## 2026-12-28 — exp7-platform 1.8.220: the platform's screens are a layout (tests)
+
+- `tests/layer-layouts.mjs`: the platform's own screens (the file and the lean agree, load nothing, hold no key field, put no colour in the
+  shell's page) and `fill`. `tests/layer4-chrome.mjs`: `design-chrome`'s components only; `PlatformChromeJR` is out of the lean.

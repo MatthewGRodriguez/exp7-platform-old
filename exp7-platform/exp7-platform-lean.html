@@ -6,11 +6,11 @@
 <style>
 :root{
   /* Safe area: device insets (notch, Dynamic Island, home indicator) and an allowance for rounded window / screen corners,
-     which report no inset (macOS windows, iPad). The bar keeps its 44 px row and grows by the top inset. */
-  --corner-x:12px;--corner-top:4px;--corner-b:10px;
-  --sa-t:max(env(safe-area-inset-top,0px),var(--corner-top));--sa-b:max(env(safe-area-inset-bottom,0px),var(--corner-b));
+     which report no inset (macOS windows, iPad). --bar-h is where the App box of the platform's layout starts (platFit). */
+  --corner-x:12px;--corner-b:10px;
+  --sa-b:max(env(safe-area-inset-bottom,0px),var(--corner-b));
   --sa-l:max(env(safe-area-inset-left,0px),var(--corner-x));--sa-r:max(env(safe-area-inset-right,0px),var(--corner-x));
-  --bar-row:44px;--bar-h:calc(var(--bar-row) + var(--sa-t));--ink:#1a1d23;--muted:#5b6573;--line:#dde2ec;--bg:#fff}
+  --bar-h:65px;--ink:#1a1d23;--muted:#5b6573;--line:#dde2ec;--bg:#fff}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
 button{font:inherit;padding:.4rem .75rem;margin:.15rem 0;cursor:pointer}
@@ -18,70 +18,22 @@ button:disabled{opacity:.5;cursor:default}
 input[type=text],input[type=password],textarea{font:inherit;width:100%;max-width:28rem}
 .ok{color:#0a6b0a}.bad{color:#a00}.na{color:var(--muted)}.row{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.4rem 0}
 #members{padding-left:1.1rem}#members li{margin:.2rem 0}
-/* Reserved top platform bar — not a floating overlay over app content */
-#topChrome{position:fixed;top:0;left:0;right:0;z-index:40;display:flex;align-items:center;gap:8px;height:calc(var(--bar-row) + var(--sa-t));padding:var(--sa-t) calc(8px + var(--sa-r)) 0 calc(8px + var(--sa-l));background:#fff;border-bottom:1px solid var(--line);box-sizing:border-box}
-#jrChromeHost{display:none;position:absolute;top:var(--sa-t);left:var(--sa-l);right:var(--sa-r);bottom:0;pointer-events:none;z-index:0;overflow:hidden}
-#jrChromeHost canvas{display:block;width:100%;height:100%;touch-action:none}
-/* When PlatformChromeJR paints: canvas is both paint + hit target (avoids DOM/JR layout offset).
- * DOM buttons stay for keyboard/a11y but do not receive pointer hits. */
-#topChrome.jr-on{background:transparent;border-bottom-color:transparent}
-#topChrome.jr-on #jrChromeHost{display:block;pointer-events:auto;z-index:2}
-#topChrome.jr-on #btnBack,
-#topChrome.jr-on #btnAvatar{
-  position:relative;z-index:1;opacity:0;pointer-events:none;
-}
-/* Handoff control stays clickable above the JR bar canvas when content is blank. */
-#btnDebug{margin-left:auto;position:relative;z-index:6;min-height:32px;padding:0 8px;font-size:12px;background:#fff;border:1px solid #246;color:#123;border-radius:8px}
-#topChrome.jr-on #btnDebug{opacity:1;pointer-events:auto;z-index:6}
+/* The platform's own screens (1.8.220): a layout made in the composer, under the app that is open; the app is over its App box */
+#platformBoard{position:fixed;inset:0;z-index:1;overflow:clip}
+#platformBoard.is-running>[data-id="box1"]{visibility:hidden!important}
+#platformBoard .jrerr{position:relative;top:env(safe-area-inset-top,0px)}
+#safeProbe{position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
 #exp7DbgPanel{position:fixed;top:calc(var(--bar-h) + 8px);left:calc(8px + var(--sa-l));right:calc(8px + var(--sa-r));z-index:80;background:#fff;color:#1a1d23;border:1px solid #246;border-radius:10px;padding:10px;max-height:70vh;display:flex;flex-direction:column;gap:8px;box-shadow:0 8px 28px rgba(20,30,50,.18)}
 #exp7DbgPanel[hidden]{display:none!important}
 #exp7DbgPanel textarea{width:100%;height:42vh;font:12px/1.35 ui-monospace,monospace;color:#1a1d23;background:#f6f7f9}
-#btnBack{background:#fff;border:1px solid var(--line);border-radius:8px;min-width:36px;min-height:36px;width:36px;height:36px;padding:0;margin:0;display:inline-flex;align-items:center;justify-content:center;font-size:1.25rem;line-height:1;flex-shrink:0}
-#btnBack:focus-visible{outline:2px solid #246;outline-offset:2px}
-/* Avatar: ONLY the profile image (or one fallback disc) is the control — no button chrome, no dual children */
-#topChrome #btnAvatar{
-  -webkit-appearance:none;appearance:none;
-  border:0!important;background:transparent!important;padding:0!important;margin:0!important;
-  width:36px;height:36px;min-width:36px;min-height:36px;border-radius:50%;overflow:hidden;flex-shrink:0;
-  display:block;position:relative;cursor:pointer;line-height:0;font-size:0;box-shadow:none;color:transparent;
-}
-#topChrome #btnAvatar:focus-visible{outline:2px solid #246;outline-offset:2px}
-/* Image and fallback are mutually exclusive via .is-on only — never side-by-side halves */
-#topChrome #btnAvatar > img,
-#topChrome #btnAvatar > #avatarFallback{
-  position:absolute;inset:0;width:100%!important;height:100%!important;max-width:none;max-height:none;
-  margin:0!important;padding:0!important;border:0!important;border-radius:50%;
-  display:none!important; /* default off; .is-on turns exactly one on */
-  box-sizing:border-box;pointer-events:none;
-}
-#topChrome #btnAvatar > img{
-  object-fit:cover;object-position:center;background:transparent;
-}
-#topChrome #btnAvatar > img.is-on{display:block!important}
-#topChrome #btnAvatar > #avatarFallback{
-  align-items:center;justify-content:center;
-  font-weight:600;font-size:.85rem;line-height:1;letter-spacing:0;
-  color:var(--muted)!important;background:#eef1f6;
-}
-#topChrome #btnAvatar > #avatarFallback.is-on{display:flex!important}
-#appsOverlay{position:fixed;top:var(--bar-h);left:var(--sa-l);right:var(--sa-r);bottom:0;z-index:40;background:#f6f7f9;padding:12px 16px calc(24px + var(--sa-b));overflow:auto;transform:translateZ(0);isolation:isolate}
-#jrAppsHost{display:none;position:absolute;inset:0;padding:12px 16px calc(24px + var(--sa-b));box-sizing:border-box;z-index:1}
-#jrAppsHost canvas{display:block;width:100%;height:100%;touch-action:none}
-/* Opaque plate stays under the JR canvas. Transparent overlay let Budget WebGPU show through Back. */
-#appsOverlay.jr-on{background:#f6f7f9;padding:0}
-#appsOverlay.jr-on #jrAppsHost{display:block}
-#appsOverlay.jr-on #appButtons{display:none!important;pointer-events:none}
-#appShell.is-apps-covered{pointer-events:none}
+#appShell.is-apps-covered{z-index:0;pointer-events:none}
 #appShell.is-apps-covered .appSlot{opacity:0;pointer-events:none}
-#appButtons{display:flex;flex-wrap:wrap;gap:10px}
-#appButtons button.appPick{min-width:9rem;min-height:4.5rem;padding:1rem;border:1px solid var(--line);border-radius:10px;background:#fff;text-align:left;font-size:1rem}
-#appButtons button.appPick[aria-current="true"]{outline:2px solid #246}
-#accountMenu{position:fixed;top:calc(var(--bar-h) + 4px);left:calc(8px + var(--sa-l));z-index:50;width:min(26rem,calc(100vw - 16px - var(--sa-l) - var(--sa-r)));max-height:calc(100vh - var(--bar-h) - 16px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;box-shadow:0 8px 28px rgba(20,30,50,.12)}
-#accountMenu[hidden],#appsOverlay[hidden]{display:none!important}
+#accountMenu{position:fixed;top:calc(var(--bar-h) + 4px);right:calc(8px + var(--sa-r));z-index:50;width:min(26rem,calc(100vw - 16px - var(--sa-l) - var(--sa-r)));max-height:calc(100vh - var(--bar-h) - 16px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;box-shadow:0 8px 28px rgba(20,30,50,.12)}
+#accountMenu[hidden]{display:none!important}
 #vault{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:10px 0}#vault legend{font-weight:600;padding:0 4px}#vault input{width:100%;box-sizing:border-box}#vaultClearAsk{border-top:1px solid var(--line);margin-top:6px;padding-top:4px}
 #accountScrim{position:fixed;top:var(--bar-h);left:0;right:0;bottom:0;z-index:45;background:transparent}
-/* App content begins strictly below reserved bar */
-#appShell{position:fixed;top:var(--bar-h);left:var(--sa-l);right:var(--sa-r);bottom:var(--sa-b);padding:0;overflow:auto;isolation:isolate}
+/* App content is in the App box of the platform's layout (platFit), inside the safe areas */
+#appShell{position:fixed;z-index:2;top:var(--bar-h);left:var(--sa-l);right:var(--sa-r);bottom:var(--sa-b);padding:0;overflow:auto;isolation:isolate}
 /* Budget is phone-first: in a narrow window the journal column uses the whole width (390 pt on an iPhone); only real safe-area insets remain. */
 @media (max-width:500px){#appShell:has(#appSlot-budget.is-active){left:env(safe-area-inset-left,0px);right:env(safe-area-inset-right,0px)}}
 /* Keep WebGPU canvases laid out (Safari drops swapchain / marks renderer.hidden under display:none). */
@@ -101,7 +53,7 @@ input[type=text],input[type=password],textarea{font:inherit;width:100%;max-width
 .empty,.ja-section-empty{color:var(--muted)}
 /* Budget has its own #appSlot-budget with direct HTML views (not Exp7 demo base) */
 </style><style id="exp7ViewerCss">html.exp7-viewer,html.exp7-viewer body{margin:0;padding:0;background:#fff;overflow:hidden}
-html.exp7-viewer #topChrome,html.exp7-viewer #btnDebug,html.exp7-viewer #exp7DbgPanel,html.exp7-viewer #appsOverlay,html.exp7-viewer #accountMenu,html.exp7-viewer #accountScrim,html.exp7-viewer #out,html.exp7-viewer #syncstatBar,html.exp7-viewer #budgetSyncBar{display:none!important}
+html.exp7-viewer #platformBoard,html.exp7-viewer #exp7DbgPanel,html.exp7-viewer #accountMenu,html.exp7-viewer #accountScrim,html.exp7-viewer #out,html.exp7-viewer #syncstatBar,html.exp7-viewer #budgetSyncBar{display:none!important}
 html.exp7-viewer #appShell{top:0!important;left:0!important;right:0!important;bottom:0!important;overflow:hidden}
 html.exp7-viewer #appSlot-user{overflow:hidden}
 /* 1.8.219: a layout app: its artboard whole in a window, the full width on a phone */
@@ -127,15 +79,7 @@ html.exp7-viewer #vzoom[hidden]{display:none}
 html.exp7-viewer .viewerPage canvas:focus,html.exp7-viewer .viewerPage canvas:focus-visible{outline:none}</style>
 </head>
 <body>
-<header id="topChrome" aria-label="Platform">
-<div id="jrChromeHost" aria-hidden="true"><canvas id="jrChromeCanvas"></canvas></div>
-<button type="button" id="btnBack" class="jr-hit" aria-label="Show apps" title="Apps">&lt;</button>
-<button type="button" id="btnDebug" title="Copy a debug snapshot after the screen goes wrong">Debug</button>
-<button type="button" id="btnAvatar" class="jr-hit" aria-label="Account" aria-haspopup="dialog" aria-expanded="false" aria-controls="accountMenu" title="Account">
-<img id="avatarImg" alt="" hidden width="36" height="36" decoding="async" referrerpolicy="no-referrer">
-<span id="avatarFallback" aria-hidden="true" hidden></span>
-</button>
-</header>
+<div id="platformBoard"></div><div id="safeProbe" aria-hidden="true"></div>
 <div id="exp7DbgPanel" hidden role="dialog" aria-label="Debug handoff">
 <p id="exp7DbgNote" style="margin:0">Reproduce the problem, then press Copy and paste the whole box back. Shift+D opens this. The paste must say shell 1.8.69. style.note should mention lifted controls and sampled penumbra rows. A selected day keeps its place. The first draw must not sit. Hover a button and the face rises while the shadow stays. No keys or account text.</p>
 <textarea id="exp7DbgText" readonly></textarea>
@@ -155,10 +99,6 @@ html.exp7-viewer .viewerPage canvas:focus,html.exp7-viewer .viewerPage canvas:fo
 })(window);
 </script>
 <div id="accountScrim" hidden></div>
-<div id="appsOverlay" hidden role="dialog" aria-label="Apps">
-<div id="jrAppsHost" aria-hidden="true"></div>
-<div id="appButtons"></div>
-</div>
 <div id="accountMenu" hidden role="dialog" aria-label="Account" aria-modal="true">
 <section id="keyArea" aria-label="Enter GitHub key">
 <label for="tok"><b>GitHub key</b></label>
@@ -204,6 +144,7 @@ html.exp7-viewer .viewerPage canvas:focus,html.exp7-viewer .viewerPage canvas:fo
 <p class="row"><button type="button" id="imp">Stage</button> <button type="button" id="act">Activate trial</button> <button type="button" id="keep">Keep</button> <button type="button" id="rev">Revert</button></p>
 <p id="staged" class="na"></p>
 </details>
+<p class="row"><button type="button" id="btnDebug" title="Copy a debug snapshot after the screen goes wrong">Debug</button></p>
 <span id="appmount" class="na" aria-live="polite" hidden></span>
 <span id="appmountBar" class="na" aria-live="polite" hidden></span>
 <span id="syncstatBar" class="na" aria-live="polite" hidden></span><button type="button" id="budgetSyncBar" hidden></button>
@@ -5903,7 +5844,7 @@ function contour(b){const[x,y,w,h,r0]=b,r=Math.max(0,Math.min(r0,w/2,h/2)),o=[];
 function sides(q,b,dx,dy,cols){const P=contour(b);for(let i=0;i<P.length;i++){const a=P[i],z=P[(i+1)%P.length],nx=z[1]-a[1],ny=a[0]-z[0];if(nx*dx+ny*dy<=1e-10)continue;const k=Math.abs(nx)>Math.abs(ny)?(nx>0?1:3):(ny>0?2:0);q.path([['M',a[0],a[1]],['L',z[0],z[1]],['L',z[0]+dx,z[1]+dy],['L',a[0]+dx,a[1]+dy],['Z']],J.hex(cols[k]));}}
 class Slabs{constructor(view){this.view=view;this.nodes=new Map();this.slabs=[];this.base=new Map();this.ids=new Set();this.xy=[0,0];this.pointerY=0;this.v=0;this.raf=0;this.sleep=0;this.offset=0;this.paused=true;this.pauseAt=clock();this.drag=false;this.form=false;this.fieldIds=new Set();this.last=clock();this.prevScroll=0;all.add(this);}
  /* Demo uses section.on + CSS display:none; Budget uses [hidden]. Both must activate slabs/parallax when the tab is shown. */
- visible(){const el=this.view.c;if(document.hidden||!el)return false;/* A canvas with no box is in a pane that is not shown, such as another Board type. */if(el.getClientRects&&!el.getClientRects().length)return false;const appsOv=el.closest&&el.closest('#appsOverlay');if(appsOv&&appsOv.hidden)return false;const slot=el.closest&&el.closest('.appSlot');if(slot){if(slot.classList.contains('is-dormant'))return false;if(slot.closest&&slot.closest('#appShell')&&slot.closest('#appShell').classList.contains('is-apps-covered'))return false;if(slot.hidden&&!slot.classList.contains('is-active'))return false;const cs=getComputedStyle(slot);if(cs.display==='none'||cs.visibility==='hidden'||parseFloat(cs.opacity)===0)return false;}const shell=el.closest&&el.closest('#appShell');if(shell){const sc=getComputedStyle(shell);if(sc.visibility==='hidden'||sc.pointerEvents==='none'){/* apps overlay parks shell; do not ambient-draw under picker */ if(document.getElementById('appsOverlay')&&!document.getElementById('appsOverlay').hidden)return false;}}const s=el.closest&&el.closest('section');if(!s)return true;if(s.hidden)return false;const ss=getComputedStyle(s);if(ss.display==='none'||ss.visibility==='hidden')return false;return true;}
+ visible(){const el=this.view.c;if(document.hidden||!el)return false;/* A canvas with no box is in a pane that is not shown, such as another Board type. */if(el.getClientRects&&!el.getClientRects().length)return false;const slot=el.closest&&el.closest('.appSlot');if(slot){if(slot.classList.contains('is-dormant'))return false;if(slot.closest&&slot.closest('#appShell')&&slot.closest('#appShell').classList.contains('is-apps-covered'))return false;if(slot.hidden&&!slot.classList.contains('is-active'))return false;const cs=getComputedStyle(slot);if(cs.display==='none'||cs.visibility==='hidden'||parseFloat(cs.opacity)===0)return false;}const shell=el.closest&&el.closest('#appShell');if(shell){const sc=getComputedStyle(shell);if(sc.visibility==='hidden'||sc.pointerEvents==='none'){/* apps overlay parks shell; do not ambient-draw under picker */ if(document.getElementById('appsOverlay')&&!document.getElementById('appsOverlay').hidden)return false;}}const s=el.closest&&el.closest('section');if(!s)return true;if(s.hidden)return false;const ss=getComputedStyle(s);if(ss.display==='none'||ss.visibility==='hidden')return false;return true;}
  /* A form holds the view at rest. A field that lives in a row (data-tf-rest) holds it only while it has focus, and rides its row otherwise. */
  editing(){const f=this.view.fields;return!!(f&&f.some(x=>x&&x.focused));}
  active(){return this.visible()&&!reduced()&&!this.form&&!this.editing()&&!this.detached;}
@@ -14332,6 +14273,20 @@ if __name__ == '__main__':
         var s = w / a[2]; el.style.width = w + 'px'; el.style.height = a[3] * s + 'px';
         els.forEach(function (x) { var b = x.b.box; Object.assign(x.el.style, { left: b.x * s + 'px', top: b.y * s + 'px', width: b.w * s + 'px', height: b.h * s + 'px', transform: b.turn ? 'rotate(' + b.turn + 'deg)' : '' }); Object.assign(x.el.firstChild.style, { position: 'absolute', left: 0, top: 0, width: b.w + 'px', height: b.h + 'px', transform: 'scale(' + s + ')' }); });
       },
+      /* fill(w, h, s, safe): the artboard as a window of w x h pixels, s pixels a unit: each edge of a box keeps its distance from
+       * the artboard's edge it is nearer to, so a box as wide as the artboard is as wide as the window. An edge on the artboard's own
+       * is on the window's; any other keeps clear of safe { top, right, bottom, left }, what a notch covers. -> each box's rect by id */
+      fill: function (w, h, s, safe) {
+        var at = {};
+        function edge(u, whole, size, near, far) { return u * 2 <= whole ? (u > 0 ? near : 0) + u * s : size - (u < whole ? far : 0) - (whole - u) * s; }
+        els.forEach(function (x) {
+          var b = x.b.box, l = edge(b.x, a[2], w, safe.left, safe.right), r = edge(b.x + b.w, a[2], w, safe.left, safe.right), t = edge(b.y, a[3], h, safe.top, safe.bottom), e = edge(b.y + b.h, a[3], h, safe.top, safe.bottom);
+          var p = at[x.b.id] = { left: l, top: t, width: Math.max(0, r - l), height: Math.max(0, e - t) };
+          Object.assign(x.el.style, { left: p.left + 'px', top: p.top + 'px', width: p.width + 'px', height: p.height + 'px', transform: b.turn ? 'rotate(' + b.turn + 'deg)' : '' });
+          Object.assign(x.el.firstChild.style, { position: 'absolute', left: 0, top: 0, width: p.width / s + 'px', height: p.height / s + 'px', transform: 'scale(' + s + ')' });
+        });
+        return at;
+      },
       free: function () { win.removeEventListener('message', hear); el.textContent = ''; }
     };
   }
@@ -14340,369 +14295,7 @@ if __name__ == '__main__':
   root.Exp7LayoutApps = Object.freeze({ FOLDER: FOLDER, FORMAT: FORMAT, IDS: IDS, MAX_FILE: MAX_FILE, read: read, host: host, shownPages: shownPages });
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
-<script>/* PlatformChromeJR: the platform's top bar (back, the avatar, the title) and the Apps picker, drawn by JRender.
- * Phase 4 (part 2): both are design system components (design-chrome: TopBar, ChromeButton, Avatar, AppsPanel, AppCard),
- * laid out by Exp7Chrome.layout from a model; their art is the exp7-chrome pack and their sizes the chrome token set.
- * The avatar is exclusive: initials on the soft disc, the photo (a circular clipped JRDI image over the disc), or pending
- * (neither). A layout that fails keeps the frame on screen and records the failure (Exp7Fail); until the bar's first frame
- * is drawn the DOM bar shows. DOM account/key overlays unchanged. PAT never in image URLs.
- */
-(function (root) {
-  'use strict';
-  var state = {
-    on: false,
-    appsOn: false,
-    login: null,
-    initials: '?',
-    avatarUrl: null,
-    avatarHandle: null,
-    avatarMode: 'initials', /* initials | photo | pending */
-    barView: null,
-    appsView: null,
-    drawing: false,
-    appsDrawing: false,
-    avatarNodeId: null,
-    loadGen: 0,
-    unmounted: false,
-    failure: null
-  };
-
-  function $(id) { return document.getElementById(id); }
-
-  function paint() { return root.JRender.Images.exclusiveAvatarPaint(state.avatarMode); }
-
-  function setBarMode(on) {
-    state.on = !!on;
-    $('topChrome').classList.toggle('jr-on', state.on);
-  }
-
-  function setAppsMode(on) {
-    state.appsOn = !!on;
-    $('appsOverlay').classList.toggle('jr-on', state.appsOn);
-  }
-
-  /* the models Exp7Chrome.layout draws */
-  function barModel() {
-    var p = paint();
-    return { __chrome: true, surface: 'bar', tokens: root.Exp7Chrome.tokens(), title: 'Exp7', avatar: { mode: p.mode, label: p.showInitials ? state.initials : '' } };
-  }
-  function appsModel() {
-    return { __chrome: true, surface: 'apps', tokens: root.Exp7Chrome.tokens(), title: 'Apps', apps: root.availableApps(), current: root.__platUi.mountedAppId };
-  }
-
-  /* A host is hidden (display: none) until its first frame is drawn, so its own width reads 0. Its width is its containing
-   * box less its left and right offsets (the safe areas), which the hidden host still computes. */
-  function hostWidth(host) {
-    var cs = getComputedStyle(host);
-    return Math.round(host.parentElement.clientWidth - parseFloat(cs.left) - parseFloat(cs.right));
-  }
-
-  /* a layout that fails keeps its frame; the failure is in Exp7Fail.records() and error() */
-  function shown(r, surface) {
-    /* 1.8.121: a drawn bar or picker plays its looping art (nothing when none loops) */
-    if (r.mode !== 'failed') { root.Exp7Art.playView(surface === 'bar' ? state.barView : state.appsView); return true; }
-    var recs = root.Exp7Fail.records().filter(function (f) { return f.context === 'chrome.layout:' + surface; });
-    state.failure = recs.length ? recs[recs.length - 1] : { code: 'CONTEXT_FAILED', context: 'chrome.layout:' + surface };
-    return false;
-  }
-
-  function wireViewActs(view) {
-    view.onact = function (el, act) { root.__platformChromeAct(act); };
-  }
-
-  function findAvatarNode(view) {
-    if (!view || !view.L) return null;
-    for (var i = 0; i < view.L.nodes.length; i++) if (view.L.nodes[i].act === 'plat:avatar') return view.L.nodes[i];
-    return null;
-  }
-
-  /* the photo covers the avatar's disc: its hit box is the disc's box */
-  function avatarBounds(node) { return { x: node.hit[0], y: node.hit[1], w: node.hit[2], h: node.hit[3] }; }
-
-  function clearPhotoOverlay() {
-    var view = state.barView;
-    if (view && view.r && view.r.images) {
-      if (state.avatarNodeId != null) view.r.images.clear(state.avatarNodeId);
-      else view.r.images.clear();
-    }
-    state.avatarNodeId = null;
-  }
-
-  function placePhotoOverlay() {
-    var view = state.barView;
-    var p = paint();
-    if (!p.showPhoto || !view || !view.r || !view.r.images) {
-      clearPhotoOverlay();
-      return false;
-    }
-    if (!state.avatarHandle || state.avatarHandle.state !== 'ready') {
-      clearPhotoOverlay();
-      return false;
-    }
-    var node = findAvatarNode(view);
-    if (!node) return false;
-    var b = avatarBounds(node);
-    var prev = state.avatarNodeId;
-    state.avatarNodeId = node.id;
-    if (prev != null && prev !== node.id) view.r.images.clear(prev);
-    view.r.images.set(node.id, {
-      handle: state.avatarHandle,
-      x: b.x, y: b.y, w: b.w, h: b.h,
-      alpha: 1,
-      clip: 'circle',
-      dx: 0, dy: 0
-    });
-    view.r.request();
-    view.r.draw();
-    return true;
-  }
-
-  function freeHandle() {
-    if (!state.avatarHandle) return;
-    root.JRender.Images.storeFor(root.JRViews.gc()).free(state.avatarHandle, true);
-    state.avatarHandle = null;
-  }
-
-  /* the photo, or null when its address is refused or it does not load (the avatar then shows initials) */
-  async function ensureAvatarHandle(url) {
-    var J = root.JRender;
-    var check = J.Images.sanitizeUrl(url);
-    if (!check.ok) return null;
-    var store = J.Images.storeFor(root.JRViews.gc());
-    freeHandle();
-    var h = await store.load(check.url, { timeoutMs: 12000, force: true }).then(function (x) { return x; }, function () { return null; });
-    if (!h) return null;
-    if (h.state !== 'ready') {
-      store.free(h, true);
-      return null;
-    }
-    state.avatarHandle = h;
-    return h;
-  }
-
-  function hookParallax() {
-    var ctl = state.barView._slabs;
-    if (!ctl || ctl._avatarPhotoHook) return;
-    ctl._avatarPhotoHook = true;
-    var prevTick = ctl.tick.bind(ctl);
-    ctl.tick = function (t) {
-      var dirty = prevTick(t);
-      if (state.avatarMode === 'photo' && state.barView && state.barView.r && state.barView.r.images && state.avatarNodeId != null) {
-        var k = root.EXP7_SLAB_CONFIG.front.outer;
-        var xy = this.active() ? this.xy : [0, 0];
-        /* Parallax: shift * z/(D-z) approximated by Exp7Slabs front factor on companion node. */
-        state.barView.r.images.shift(state.avatarNodeId, xy[0] * k, xy[1] * k);
-      }
-      return dirty;
-    };
-  }
-
-  /** Circular precision hit for avatar photo overlay (JRDI ImageLayer.hit). Companion DL HIT stays the activation target. */
-  function avatarCircleHit(cssX, cssY) {
-    var view = state.barView;
-    if (!view || !view.r || !view.r.images || state.avatarNodeId == null) return false;
-    if (state.avatarMode !== 'photo') return false;
-    var id = view.r.images.hit(cssX, cssY);
-    return id === state.avatarNodeId;
-  }
-
-  function dbg(kind, detail) {
-    if (root.__exp7Dbg) root.__exp7Dbg.push(kind, detail);
-  }
-
-  /* one bar pass: the bar now (pending while a photo is set), then the photo loaded again and the bar redrawn with it, or with
-   * initials when it does not load. 1.8.80 also loaded the photo on every pass (its keep-the-photo decision was never defined). */
-  async function barPass() {
-    await root.JRViews.boot();
-    if (state.unmounted) return false;
-    var cv = $('jrChromeCanvas'), W = hostWidth($('jrChromeHost'));
-    if (!state.barView) {
-      state.barView = new root.JRViews.View();
-      wireViewActs(state.barView);
-    }
-    if (state.avatarUrl) state.avatarMode = 'pending';
-    else {
-      state.avatarMode = 'initials';
-      clearPhotoOverlay();
-    }
-    if (!shown(await state.barView.show(cv, barModel(), W), 'bar')) return false;
-    if (state.unmounted) return false;
-    setBarMode(true);
-    var reloaded = false;
-    if (state.avatarUrl) {
-      reloaded = true;
-      var gen = ++state.loadGen;
-      var h = await ensureAvatarHandle(state.avatarUrl);
-      if (state.unmounted || gen !== state.loadGen) return reloaded;
-      state.avatarMode = h ? 'photo' : 'initials';
-      if (!h) clearPhotoOverlay();
-      if (shown(await state.barView.show(cv, barModel(), W), 'bar') && h) placePhotoOverlay();
-    }
-    root.Exp7Slabs.notify();
-    hookParallax();
-    return reloaded;
-  }
-
-  function drawBar() {
-    if (state.drawing) { dbg('bar-draw-skip', { drawing: true, mode: state.avatarMode }); return Promise.resolve(); }
-    if (state.unmounted) return Promise.resolve();
-    state.drawing = true;
-    var modeBefore = state.avatarMode;
-    var done = function (reloaded) { state.drawing = false; dbg('bar-draw', { modeBefore: modeBefore, mode: state.avatarMode, kept: false, reloaded: reloaded === true, chrome: chromeDebug() }); };
-    /* an error is not caught here: it reaches the console as it is, and the next pass may draw again */
-    return barPass().then(done, function (e) { done(false); return Promise.reject(e); });
-  }
-
-  async function appsPass() {
-    await root.JRViews.boot();
-    var host = $('jrAppsHost');
-    var cv = host.querySelector('canvas');
-    if (!cv) {
-      cv = document.createElement('canvas');
-      host.appendChild(cv);
-    }
-    if (!state.appsView) {
-      state.appsView = new root.JRViews.View();
-      wireViewActs(state.appsView);
-    }
-    if (!shown(await state.appsView.show(cv, appsModel(), hostWidth(host)), 'apps')) return;
-    setAppsMode(true);
-    dbg('apps-draw', chromeDebug());
-    root.Exp7Slabs.notify();
-  }
-
-  function drawApps() {
-    if (state.unmounted || state.appsDrawing) return Promise.resolve();
-    state.appsDrawing = true;
-    var done = function () { state.appsDrawing = false; };
-    return appsPass().then(done, function (e) { done(); return Promise.reject(e); });
-  }
-
-  function setAvatarInfo(url, login) {
-    state.login = login || null;
-    var s = String(login || '').replace(/[^A-Za-z0-9]/g, '');
-    state.initials = (s.slice(0, 2) || '?').toUpperCase();
-    var J = root.JRender;
-    var next = null;
-    if (url) {
-      var c = J.Images.sanitizeUrl(url);
-      next = c.ok ? c.url : null;
-    }
-    var same = next === state.avatarUrl;
-    state.avatarUrl = next;
-    if (same && next && (state.avatarMode === 'photo' || state.avatarMode === 'pending')) {
-      /* Same picture already on screen or already loading. Do not drop it back to pending. */
-      return;
-    }
-    state.avatarMode = next ? 'pending' : 'initials';
-    state.loadGen++;
-    if (!next) {
-      freeHandle();
-      clearPhotoOverlay();
-    } else {
-      /* Update: drop previous photo immediately so exclusive pending holds. */
-      clearPhotoOverlay();
-    }
-    dbg('avatar-url', { same: same, mode: state.avatarMode, hasUrl: !!next });
-    if (state.on && !state.unmounted) drawBar();
-  }
-
-  function unmount() {
-    state.unmounted = true;
-    state.loadGen++;
-    clearPhotoOverlay();
-    freeHandle();
-    setBarMode(false);
-    setAppsMode(false);
-    [state.barView, state.appsView].forEach(function (v) { if (v && v.__exp7Loop) { v.__exp7Loop.stop(); v.__exp7Loop = null; } }); /* 1.8.121 */
-    state.barView = null;
-    state.appsView = null;
-    state.avatarMode = 'initials';
-  }
-
-  async function onContextLost() {
-    clearPhotoOverlay();
-    state.avatarMode = state.avatarUrl ? 'pending' : 'initials';
-    var gc = root.JRViews.gc();
-    if (gc && gc._images) await gc._images.recover();
-    if (!state.unmounted && state.on) return drawBar();
-  }
-
-  function start() {
-    state.unmounted = false;
-    var run = function () {
-      if (!state.unmounted) {
-        drawBar();
-        if (root.__platUi && root.__platUi.appsOpen) drawApps();
-      }
-    };
-    addEventListener('resize', run);
-    if (root.visualViewport) visualViewport.addEventListener('resize', run);
-    addEventListener('jrender-devicelost', function () { onContextLost(); });
-    return drawBar();
-  }
-
-  function chromeDebug() {
-    var cv = $('jrChromeCanvas');
-    var host = $('jrChromeHost');
-    var appsHost = $('jrAppsHost');
-    var acv = appsHost && appsHost.querySelector('canvas');
-    var node = findAvatarNode(state.barView), b = node ? avatarBounds(node) : null;
-    var buttons = [];
-    var L = state.appsView && state.appsView.L;
-    if (L) {
-      for (var i = 0; i < L.nodes.length; i++) {
-        var n = L.nodes[i];
-        if (!n.act || n.act.indexOf('plat:app:') !== 0) continue;
-        var texts = [];
-        for (var j = 0; j < n.items.length; j++) if (n.items[j][0] === 'text') texts.push(String(n.items[j][5]).slice(0, 48));
-        buttons.push({ act: n.act, w: Math.round(n.hit[2]), h: Math.round(n.hit[3]), lines: texts });
-      }
-    }
-    var chrome = $('topChrome'), barH = chrome ? Math.round(chrome.getBoundingClientRect().height) : null;
-    return {
-      avatarMode: state.avatarMode,
-      photoReady: !!(state.avatarHandle && state.avatarHandle.state === 'ready'),
-      loadGen: state.loadGen,
-      barH: barH,
-      barCanvas: cv ? [cv.clientWidth, cv.clientHeight] : null,
-      barHost: host ? [host.clientWidth, host.clientHeight] : null,
-      barLayoutH: state.barView && state.barView.L ? state.barView.L.H : null,
-      avatar: b ? { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) } : null,
-      appsCanvas: acv ? [acv.clientWidth, acv.clientHeight] : null,
-      appsLayoutH: L ? L.H : null,
-      appsButtons: buttons,
-      barSlabs: slabBrief(state.barView),
-      appsSlabs: slabBrief(state.appsView),
-      failure: state.failure
-    };
-  }
-
-  function slabBrief(view) {
-    var ctl = view && view._slabs;
-    if (!ctl || !ctl.slabs) return null;
-    var kinds = [];
-    for (var i = 0; i < ctl.slabs.length; i++) kinds.push(ctl.slabs[i].kind);
-    return { n: ctl.slabs.length, kinds: kinds, nodes: ctl.nodes ? ctl.nodes.size : 0, active: !!(ctl.active && ctl.active()) };
-  }
-
-  root.PlatformChromeJR = {
-    start: start,
-    redraw: drawBar,
-    redrawApps: drawApps,
-    setAvatarInfo: setAvatarInfo,
-    unmount: unmount,
-    onContextLost: onContextLost,
-    avatarCircleHit: avatarCircleHit,
-    debugState: chromeDebug,
-    active: function () { return !!state.on; },
-    appsActive: function () { return !!state.appsOn; },
-    avatarMode: function () { return state.avatarMode; },
-    avatarPaint: function () { return paint(); },
-    error: function () { return state.failure ? state.failure.code + ' ' + state.failure.context + (state.failure.detail ? ': ' + state.failure.detail : '') : null; }
-  };
-})(typeof window !== 'undefined' ? window : globalThis);
-</script>
+<script type="application/json" id="platform-screens" data-exp7-shared="platform-screens">{"format":"exp7-layout-app/1","id":"platform","name":"Platform","board":{"w":9,"h":19.5},"pages":["page1","page2"],"boxes":[{"id":"box2","name":"Top bar","box":{"x":0,"y":0,"w":1200,"h":200,"turn":0},"depth":4,"page":"page2","kind":"html","content":"\u003c!doctype html>\n\u003chtml lang=\"en\">\u003chead>\u003cmeta charset=\"utf-8\">\u003ctitle>Top bar\u003c/title>\u003cstyle>\n/* 1rem is one unit of the artboard (1200 across): the box is drawn at its own size, so a wider one has more room, not bigger text */\n:root{font-size:1px;color-scheme:dark}*{box-sizing:border-box}\nbody{margin:0;height:100vh;overflow:hidden;background:linear-gradient(#0b111c,#0e1624);border-bottom:4rem solid #86703f;color:#f6f1e4;font:500 46rem/54rem system-ui,sans-serif;display:flex;align-items:center;padding:0 28rem;gap:20rem}\nbutton{flex:none;width:min(140rem,88vh);height:min(140rem,88vh);padding:0;border:0;border-radius:50%;background:transparent;color:#d9c48f;cursor:pointer;display:grid;place-items:center}\nbutton:hover{background:rgb(255 255 255/.08)}button:disabled{opacity:.3;cursor:default;background:none}:focus-visible{outline:5rem solid #f6f1e4;outline-offset:-5rem}\n#back svg{width:46%;height:46%}\nb{font:700 min(68rem,56vh)/1.1 Palatino,\"Palatino Linotype\",\"Book Antiqua\",Georgia,serif;letter-spacing:.06em}\n#say{flex:1;min-width:0;text-align:right;color:#c3b48c;font-size:min(44rem,40vh);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n#me img{width:118rem;height:118rem;border-radius:50%;border:4rem solid #cda95a;object-fit:cover}[hidden]{display:none!important}\n#me span{display:grid;place-items:center;width:118rem;height:118rem;border-radius:50%;border:4rem solid #cda95a;background:#24344f;color:#f6f1e4;font-size:min(46rem,36vh);font-weight:650}\n\u003c/style>\u003c/head>\u003cbody>\u003cbutton id=\"back\" aria-label=\"Back to Apps\">\u003csvg viewBox=\"0 0 18 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.200\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\u003cpath d=\"M11.500 3 5.500 9l6 6\"/>\u003c/svg>\u003c/button>\u003cb>Exp7\u003c/b>\u003cspan id=\"say\" role=\"status\">\u003c/span>\u003cbutton id=\"me\" aria-label=\"Your account\" aria-haspopup=\"dialog\">\u003cspan id=\"in\">MR\u003c/span>\u003cimg id=\"ph\" alt=\"\" hidden>\u003c/button>\u003cscript>\n/* one bar for every page: topbar is on the Apps page, where there is nothing to go back to. The platform says who is signed in as\n * platform.me { initials, photo } and what a phone's notch covers as platform.safe; platform.account is true while the account\n * page is open. Until it does (in the composer), made-up initials and no account page */\nconst $=i=>document.getElementById(i);let t;\n$('back').disabled=exp7.box==='topbar';$('back').onclick=()=>exp7.page('page1');\nexp7.watch('platform.me',m=>{const p=m&&m.photo;$('in').textContent=m?m.initials:'MR';$('in').hidden=!!p;$('ph').hidden=!p;if(p)$('ph').src=p});\nexp7.watch('platform.safe',s=>{if(s)document.body.style.padding=s.top+'px '+(28+s.right)+'px 0 '+(28+s.left)+'px'});\nexp7.watch('platform.account',o=>$('me').setAttribute('aria-expanded',o===true));\n$('me').onclick=()=>{if(exp7.get('platform.me')){exp7.set('platform.account',exp7.get('platform.account')!==true);return}\n  clearTimeout(t);$('say').textContent='No account page yet';t=setTimeout(()=>{$('say').textContent=''},2500)};\n\u003c/script>\u003c/body>\u003c/html>\n"},{"id":"box1","name":"App","box":{"x":0,"y":200,"w":1200,"h":2400,"turn":0},"depth":3,"page":"page2","kind":"html","content":"\u003c!doctype html>\n\u003chtml lang=\"en\">\u003chead>\u003cmeta charset=\"utf-8\">\u003ctitle>App\u003c/title>\u003cstyle>\n:root{font-size:1px;color-scheme:dark}*{box-sizing:border-box}\nbody{margin:0;height:100vh;overflow:hidden;background:#0d1420;color:#f6f1e4;font:500 50rem/68rem system-ui,sans-serif;display:grid;place-content:center;justify-items:center;text-align:center;padding:80rem}\ni{display:grid;place-items:center;width:300rem;height:300rem;border-radius:56rem;background:#cda95a;color:#14110a;font:700 170rem/1 Palatino,\"Palatino Linotype\",\"Book Antiqua\",Georgia,serif}\nh1{margin:56rem 0 12rem;font:700 96rem/110rem Palatino,\"Palatino Linotype\",\"Book Antiqua\",Georgia,serif}p{margin:0;max-width:900rem;color:#b9bfca}\n.none i{background:#24344f;color:#57698c}\n\u003c/style>\u003c/head>\u003cbody>\u003ci id=\"i\" aria-hidden=\"true\">\u003c/i>\u003ch1 id=\"n\">\u003c/h1>\u003cp id=\"p\" role=\"status\">\u003c/p>\u003cscript>\n/* the Apps list shares what was pressed as platform.open: { id, name }. The platform runs the app itself here, over this; what is\n * seen of it is the moment before, or why there is no app: platform.status, in the platform's words */\nconst show=()=>{const o=exp7.get('platform.open'),s=exp7.get('platform.status');const $=i=>document.getElementById(i);document.body.className=o?'':'none';$('i').textContent=o?o.name[0]:'';$('n').textContent=o?o.name:'Nothing is open';$('p').textContent=s||(o?'The app itself runs here, over the whole space.':'Go back and pick an app.')};exp7.watch('platform.open',show);exp7.watch('platform.status',show);\n\u003c/script>\u003c/body>\u003c/html>\n"},{"id":"topbar","name":"Top bar","box":{"x":0,"y":0,"w":1200,"h":200,"turn":0},"depth":2,"page":"page1","kind":"html","content":"\u003c!doctype html>\n\u003chtml lang=\"en\">\u003chead>\u003cmeta charset=\"utf-8\">\u003ctitle>Top bar\u003c/title>\u003cstyle>\n/* 1rem is one unit of the artboard (1200 across): the box is drawn at its own size, so a wider one has more room, not bigger text */\n:root{font-size:1px;color-scheme:dark}*{box-sizing:border-box}\nbody{margin:0;height:100vh;overflow:hidden;background:linear-gradient(#0b111c,#0e1624);border-bottom:4rem solid #86703f;color:#f6f1e4;font:500 46rem/54rem system-ui,sans-serif;display:flex;align-items:center;padding:0 28rem;gap:20rem}\nbutton{flex:none;width:min(140rem,88vh);height:min(140rem,88vh);padding:0;border:0;border-radius:50%;background:transparent;color:#d9c48f;cursor:pointer;display:grid;place-items:center}\nbutton:hover{background:rgb(255 255 255/.08)}button:disabled{opacity:.3;cursor:default;background:none}:focus-visible{outline:5rem solid #f6f1e4;outline-offset:-5rem}\n#back svg{width:46%;height:46%}\nb{font:700 min(68rem,56vh)/1.1 Palatino,\"Palatino Linotype\",\"Book Antiqua\",Georgia,serif;letter-spacing:.06em}\n#say{flex:1;min-width:0;text-align:right;color:#c3b48c;font-size:min(44rem,40vh);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n#me img{width:118rem;height:118rem;border-radius:50%;border:4rem solid #cda95a;object-fit:cover}[hidden]{display:none!important}\n#me span{display:grid;place-items:center;width:118rem;height:118rem;border-radius:50%;border:4rem solid #cda95a;background:#24344f;color:#f6f1e4;font-size:min(46rem,36vh);font-weight:650}\n\u003c/style>\u003c/head>\u003cbody>\u003cbutton id=\"back\" aria-label=\"Back to Apps\">\u003csvg viewBox=\"0 0 18 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.200\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\u003cpath d=\"M11.500 3 5.500 9l6 6\"/>\u003c/svg>\u003c/button>\u003cb>Exp7\u003c/b>\u003cspan id=\"say\" role=\"status\">\u003c/span>\u003cbutton id=\"me\" aria-label=\"Your account\" aria-haspopup=\"dialog\">\u003cspan id=\"in\">MR\u003c/span>\u003cimg id=\"ph\" alt=\"\" hidden>\u003c/button>\u003cscript>\n/* one bar for every page: topbar is on the Apps page, where there is nothing to go back to. The platform says who is signed in as\n * platform.me { initials, photo } and what a phone's notch covers as platform.safe; platform.account is true while the account\n * page is open. Until it does (in the composer), made-up initials and no account page */\nconst $=i=>document.getElementById(i);let t;\n$('back').disabled=exp7.box==='topbar';$('back').onclick=()=>exp7.page('page1');\nexp7.watch('platform.me',m=>{const p=m&&m.photo;$('in').textContent=m?m.initials:'MR';$('in').hidden=!!p;$('ph').hidden=!p;if(p)$('ph').src=p});\nexp7.watch('platform.safe',s=>{if(s)document.body.style.padding=s.top+'px '+(28+s.right)+'px 0 '+(28+s.left)+'px'});\nexp7.watch('platform.account',o=>$('me').setAttribute('aria-expanded',o===true));\n$('me').onclick=()=>{if(exp7.get('platform.me')){exp7.set('platform.account',exp7.get('platform.account')!==true);return}\n  clearTimeout(t);$('say').textContent='No account page yet';t=setTimeout(()=>{$('say').textContent=''},2500)};\n\u003c/script>\u003c/body>\u003c/html>\n"},{"id":"apps","name":"Apps list","box":{"x":0,"y":200,"w":1200,"h":2400,"turn":0},"depth":1,"page":"page1","kind":"html","content":"\u003c!doctype html>\n\u003chtml lang=\"en\">\u003chead>\u003cmeta charset=\"utf-8\">\u003ctitle>Apps list\u003c/title>\u003cstyle>\n:root{font-size:1px;color-scheme:dark}*{box-sizing:border-box}\nbody{margin:0;height:100vh;overflow-y:auto;background:#0d1420;color:#f6f1e4;font:500 46rem/56rem system-ui,sans-serif;scrollbar-color:#57698c transparent;scrollbar-width:thin}\nmain{padding:64rem 48rem 80rem}\nh1{margin:0 0 40rem;font:700 84rem/96rem Palatino,\"Palatino Linotype\",\"Book Antiqua\",Georgia,serif;letter-spacing:.03em}\n/* one column on a phone; more where there is room */\nul{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,1000rem),1fr));gap:24rem}\nbutton{position:relative;display:flex;align-items:center;gap:36rem;width:100%;height:100%;min-height:212rem;padding:30rem 36rem;border:3rem solid #2a3a57;border-radius:28rem;background:#141f33;color:inherit;font:inherit;text-align:left;cursor:pointer}\nbutton:hover{border-color:#57698c}:focus-visible{outline:6rem solid #f6f1e4;outline-offset:4rem}\ni{flex:none;display:grid;place-items:center;width:140rem;height:140rem;border-radius:26rem;background:#24344f;color:#d9c48f;font:700 76rem/1 Palatino,\"Palatino Linotype\",\"Book Antiqua\",Georgia,serif}\nspan{flex:1;min-width:0}strong{display:block;font-size:56rem;line-height:68rem;font-weight:650}strong,small{overflow-wrap:anywhere}small{display:block;font-size:46rem;line-height:58rem;color:#b9bfca}\n.on{border-color:#cda95a;background:linear-gradient(#1d2a42,#1a2539)}.on i{background:#cda95a;color:#14110a}.on small{color:#e3c77f}\n.none{font-size:52rem;line-height:70rem;color:#d9d3c3}.none strong{margin-bottom:16rem;color:#f6f1e4}\n\u003c/style>\u003c/head>\u003cbody>\u003cmain>\u003ch1>Apps\u003c/h1>\u003cdiv id=\"l\">\u003c/div>\u003c/main>\u003cscript>\n/* the platform's list is platform.apps [{ id, name, line }], and the app open now platform.open { id, name }; made-up ones until\n * it says. A press shares the app as platform.open and turns to the App page, where the platform runs it */\nconst MADE_UP=[['proof','Proof','Your app, made in the composer'],['budget','Budget','What is left this month'],['calendar','Calendar','Your days, and what is on them'],['streaks','Streaks','What you do every day'],['garden','Garden','What to water, and when'],['recipes','Recipes','What to cook this week'],['trips','Trips','Where you are going next'],['notes','Notes','Your app, made in the composer'],['chores','Chores','Whose turn it is'],['reading','Reading','Books you started']].map(([id,name,line])=>({id,name,line}));\nconst l=document.getElementById('l'),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x)e.textContent=x;return e};\nfunction draw(list,open){l.textContent='';\n  if(!list.length){const p=el('p','none');p.append(el('strong','','No apps yet'),'Finish a layout in the composer, then add its file here from your account page.');l.append(p);return}\n  const u=el('ul');for(const{id,name,line}of list){const on=!!open&&open.id===id,b=el('button',on?'on':''),s=el('span');if(on)b.setAttribute('aria-current','true');s.append(el('strong','',name),el('small','',on?'Open now':line));const i=el('i','',name[0]);i.setAttribute('aria-hidden','true');b.append(i,s);\n    b.onclick=()=>{exp7.set('platform.open',{id,name});exp7.page('page2')};const li=el('li');li.append(b);u.append(li)}l.append(u)}\nconst show=()=>draw(exp7.get('platform.apps')||MADE_UP,exp7.get('platform.open'));exp7.watch('platform.apps',show);exp7.watch('platform.open',show);\nexp7.watch('platform.safe',s=>{if(s)document.querySelector('main').style.padding='64px '+(48+s.right)+'px '+(80+s.bottom)+'px '+(48+s.left)+'px'});\n\u003c/script>\u003c/body>\u003c/html>\n"}]}</script>
 <script>
 const TEST="exp7-platform-lean",DBN="exp7-platform-app-v1",BOUNDARY="shell 1.8.8: opaque Back cover; reveal only on-screen canvases (no iframe). Apps: Exp7 + Budget (Budget = Exp7Views consumer, own slot). Shell hosts shared Exp7Views/JRender once; platform bar + apps picker via JRViews→Exp7Slabs (DOM hits + account overlays remain); Budget tabs in-scene for parallax; Exp7 proposal-op sync under exp7-app-v1/ only; Budget local IDB only. PAT closure-local. Last app id persisted (non-destructive).";
 "use strict";
@@ -14770,8 +14363,7 @@ function sha256js(u){const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956
 function hasSubtle(){try{return!!(window.crypto&&crypto.subtle&&typeof crypto.subtle.digest==="function")}catch(e){return false}}
 async function digestHex(u){if(hasSubtle()){try{const d=await crypto.subtle.digest("SHA-256",u);return Array.from(new Uint8Array(d),x=>x.toString(16).padStart(2,"0")).join("")}catch(e){}}return sha256js(u)}
 async function sha256(s){return digestHex(new TextEncoder().encode(s))}
-const TOP_IDS=new Set(["btnBack","btnAvatar"]);
-const CTL=()=>[...document.querySelectorAll("button,input,textarea:not([readonly])")].filter(el=>!TOP_IDS.has(el.id));
+const CTL=()=>[...document.querySelectorAll("button,input,textarea:not([readonly])")];
 function lock(f){return async()=>{if(busy)return;busy=true;CTL().forEach(b=>b.disabled=true);try{await f()}catch(e){rec("internal","fail",String(e&&e.message||e))}finally{busy=false;CTL().forEach(b=>b.disabled=false);await renderUI()}}}
 
 function invalidate(){S.cfg=null;setSyncStatus("Not ready.");appsReset();viewsReset()}
@@ -15068,7 +14660,7 @@ async function renderUI(){const ul=$("members");if(ul){ul.innerHTML="";if(SESS)S
  const pend=(await all("outbox")).filter(o=>o.ns===NS).length;M.sync.pending=pend;
  if(scoped())setSyncStatus(`Session ${SESS.session} · pending ${pend} · published ${M.sync.published} · applied ${M.sync.applied}`);
  try{await pkgStatus()}catch{}
- renderAppButtons()}
+ platShow()}
 
 async function addUser(){if(!scoped())return rec("add_user","fail","validate key first");
  const raw=($("userIn").value||"").trim();if(!raw)return rec("add_user","fail","enter a GitHub username or invite JSON");
@@ -15166,7 +14758,7 @@ async function readAtlasApps(L){if(AA.reading||!L||!window.Exp7AtlasApps||!windo
   appsMsg((mine.length?"Your apps: "+mine.map(id=>got.apps[id].name).join(", ")+".":"No apps of your own yet; they go in "+A.FOLDER+"/ in "+L.repo+".")
    +(AA.left.length?" Left out: "+AA.left.map(f=>(/^apps:file:/.test(f.context)?f.detail:(f.app||f.context.replace(/^apps:/,""))+" ("+f.detail+")")).join("; ")+".":""),AA.left.length>0);
   rec("atlas_apps","pass",{apps:mine.length,leftOut:AA.left.length})}
- finally{AA.reading=false}}
+ finally{AA.reading=false;platShow()}}
 window.__exp7Apps=()=>AA.result;
 async function autoSync(){if(!S.cfg||!scoped())return;try{setSyncStatus("Syncing…");await publishOutbox();await fetchAndApplyRemote();await readAtlasApps(S.cfg);await readAtlasViews(S.cfg);await readAtlasGroups(S.cfg);await readAtlasLayouts(S.cfg);if(UA.id)await userAppDraw();await renderUI();setSyncStatus(`Synced · pending ${M.sync.pending} · published ${M.sync.published} · applied ${M.sync.applied}`)}catch(e){setSyncStatus("Sync error (local edits kept): "+(e&&e.message||e));rec("auto_sync","fail",String(e&&e.message||e))}}
 function startAutoSync(){stopAutoSync();syncTimer=setInterval(()=>{if(!busy)autoSync()},8000);autoSync();bsStart()}
@@ -15179,19 +14771,14 @@ async function restoreAtlasIfAny(){if(!window.exp7||!window.exp7.replaceW)return
  window.exp7.replaceW(snap.atlas);rec("app_restore","pass",{session:SESS.session,note:"restored durable local atlas snapshot (pending stay in outbox for publish)"})}
 
 // ===== avatar / menus / apps =====
-function setAvatar(url,login){
- /* Exactly one representation: loaded image XOR fallback disc. Never both (half-avatar defect). */
- const img=$("avatarImg"),fb=$("avatarFallback");
- function showImg(on){ if(!img)return; img.classList.toggle("is-on",!!on); img.hidden=!on; if(!on){ /* keep src only while attempting load */ } }
- function showFb(on){ if(!fb)return; fb.classList.toggle("is-on",!!on); fb.hidden=!on; fb.textContent=on?initials(login):""; }
- if(img){
-  img.onload=()=>{ if(!img.getAttribute("src")){ showImg(false); showFb(true); return; } showImg(true); showFb(false); try{if(window.PlatformChromeJR)PlatformChromeJR.redraw()}catch(e){} };
-  img.onerror=()=>{ img.removeAttribute("src"); showImg(false); showFb(true); try{if(window.PlatformChromeJR)PlatformChromeJR.redraw()}catch(e){} };
-  if(url){ img.alt=login?("Avatar for "+login):"GitHub avatar"; showImg(false); showFb(false); /* pending: neither until load/error */ img.src=url; }
-  else { img.removeAttribute("src"); img.alt=""; showImg(false); showFb(true); }
- } else showFb(true);
- try{if(window.PlatformChromeJR)PlatformChromeJR.setAvatarInfo(url,login)}catch(e){}
-}
+/* who is signed in, for the bar: the initials, then the GitHub picture once it is here. A box loads nothing itself, so the picture
+   is read here and given to it whole. bound driven: at most 500 kB; one that can't be read leaves the initials, recorded */
+async function setAvatar(url,login){const me={initials:initials(login)},my=PB.me=me;platPut("platform.me",me);if(!url)return;
+ const c=window.JRender.Images.sanitizeUrl(url);if(!c.ok)return rec("avatar","fail",{why:c.reason});
+ const got=await fetch(c.url,{credentials:"omit",referrerPolicy:"no-referrer"}).then(r=>r.ok?r.blob():null).catch(()=>null);
+ if(!got||!/^image\/(png|jpeg|gif|webp)$/.test(got.type)||got.size>500000)return rec("avatar","fail",{why:got?"not a picture of at most 500 kB":"could not be read"});
+ const photo=await new Promise(res=>{const f=new FileReader();f.onload=()=>res(f.result);f.onerror=()=>res(null);f.readAsDataURL(got)});
+ if(photo&&PB.me===my)platPut("platform.me",{initials:me.initials,photo})}
 function initials(login){if(!login)return"?";const s=String(login).replace(/[^A-Za-z0-9]/g,"");return(s.slice(0,2)||"?").toUpperCase()}
 
 /* The composer (1.8.134, apps platform phase 3, docs/circuit-language.md "The composer"): a built-in app drawn in its own slot,
@@ -16090,7 +15677,7 @@ async function readAtlasLayouts(L){const A=window.Exp7LayoutApps,F=window.Exp7Fa
   LA.key=unread?null:key;LA.list=list;const mine=layoutApps(),bad=list.filter(x=>!mine.some(a=>a.id===x.id)).map(x=>x.id);
   layoutsMsg((mine.length?"From the composer: "+mine.map(a=>a.name).join(", ")+".":"")+(bad.length?" Left out: "+bad.join(", ")+" (see the failure records).":""),bad.length>0);
   rec("atlas_layouts","pass",{apps:mine.length,leftOut:bad.length})}
- finally{LA.reading=false}}
+ finally{LA.reading=false;platShow()}}
 /* layoutAdd(file): the composer's file into the data repo, in place of the one of its id there. It is read here first, whole */
 async function layoutAdd(file){const A=window.Exp7LayoutApps,F=window.Exp7Fail,L=S.cfg,no=t=>{layoutsMsg("Not added: "+t+".",true);rec("layout_add","fail",{why:t})};
  if(!L||!L.tok)return no("sign in with your GitHub key first, since your apps are in your data repo");
@@ -16175,34 +15762,63 @@ async function resolveLastAppId(){
  if(typeof id!=="string"||!availableApps().some(a=>a.id===id)){rec("last_app","info",{fallback:defaultAppId(),saved:id||null});return defaultAppId()}
  return id}
 
-function renderAppButtons(){const box=$("appButtons");if(!box)return;box.innerHTML="";
- availableApps().forEach(a=>{const b=document.createElement("button");b.type="button";b.className="appPick";b.dataset.appId=a.id;b.setAttribute("aria-current",UI.mountedAppId===a.id&&!UI.appsOpen?"true":"false");
-  b.innerHTML=`<b>${a.label}</b><br><span class="na">${a.hint||""}</span>`;
-  b.onclick=()=>openApp(a.id,{fromPicker:true});box.appendChild(b)})}
+/* The platform's own screens (1.8.220, Matthew 2026-12-28: "ideally we should be able to make the platform with the composer"): the
+   layout platform from the composer, exp7-platform/screens/platform.exp7-app.json, run as any layout app is, filling the window.
+   Its page 1 is the top bar and the Apps list, page 2 the bar and the App box, which the open app is over. A box can do what a box
+   of any layout can; what makes these the platform's is that the shell keeps their shared data and hears two of its keys:
+     platform.apps [{ id, name, line }], platform.open { id, name }, platform.me { initials, photo }, platform.safe { top, right,
+     bottom, left } in artboard units, platform.status (why there is no app, or absent): the shell sets them
+     platform.open and then page 2: that app opens.  platform.account true or false: the account menu.  page 1: back
+   How it looks is the layout's alone: nothing here has a colour of it, and no other app takes one from it. */
+const PB={host:null,data:{},me:null,ours:false,at:null},PLAT={apps:"page1",app:"page2",box:"box1"},PLAT_PHONE=430;
+function platPut(k,v){const d=Object.assign({},PB.host?PB.host.data():PB.data);if(v===undefined)delete d[k];else d[k]=v;if(JSON.stringify(d[k])===JSON.stringify((PB.host?PB.host.data():PB.data)[k]))return;PB.data=d;if(PB.host)PB.host.take(d)}
+function platPage(p){if(!PB.host)return;PB.ours=true;PB.host.page(p);PB.ours=false}
+/* platCover(on): the open app is covered (kept, not drawn over) while the Apps list, or why an app did not open, is on screen */
+function platCover(on){const sh=$("appShell");sh.classList.toggle("is-apps-covered",on);sh.style.pointerEvents=on?"none":"";sh.style.visibility="";if(on)sh.setAttribute("aria-hidden","true");else sh.removeAttribute("aria-hidden");$("platformBoard").classList.toggle("is-running",!on)}
+function currentApp(){return UI.mountedAppId==="budget"&&UI.budgetRun?UI.budgetRun:UI.mountedAppId}
+/* platShow(): the list, and which of it is open */
+function platShow(){if(VIEWER)return;const all=availableApps(),on=all.find(a=>a.id===currentApp());platPut("platform.apps",all.map(a=>({id:a.id,name:a.label,line:a.hint||""})));
+ if(UI.appsOpen||!PB.host)platPut("platform.open",on?{id:on.id,name:on.label}:undefined)}
+function platFit(){if(!PB.host)return;const el=$("platformBoard"),W=el.clientWidth,H=el.clientHeight;if(!(W>0&&H>0))return;
+ const c=getComputedStyle($("safeProbe")),n=k=>parseFloat(c[k]),safe={top:n("paddingTop"),right:n("paddingRight"),bottom:n("paddingBottom"),left:n("paddingLeft")},s=Math.min(W,PLAT_PHONE)/window.Exp7Composer.boardRect(PB.app.board)[2];
+ /* on the artboard's edge a box runs under the notch and is told; the bar is taller by it, so what is under the bar starts lower */
+ platPut("platform.safe",{top:safe.top/s,right:safe.right/s,bottom:safe.bottom/s,left:safe.left/s});
+ const r=PB.host.fill(W,H,s,safe)[PLAT.box],sh=$("appShell"),px=v=>v+"px";
+ document.documentElement.style.setProperty("--bar-h",px(r.top));sh.style.top=px(r.top);sh.style.bottom=`max(${px(H-r.top-r.height)},var(--sa-b))`;$("accountScrim").style.top=px(r.top)}
+/* platStart(open): open { id, name } is the app about to open */
+function platStart(open){const A=window.Exp7LayoutApps,app=A.read("platform",JSON.parse($("platform-screens").textContent)),el=$("platformBoard");
+ if(app===window.Exp7Fail.FAIL||app.left.length||!app.boxes.some(b=>b.id===PLAT.box&&b.page===PLAT.app)||app.pages.indexOf(PLAT.apps)<0){el.innerHTML='<p class="jrerr">The platform\'s own screens could not be read, so there is no top bar and no list of apps here.</p>';rec("platform_screens","fail",{left:app===window.Exp7Fail.FAIL?null:app.left});return}
+ PB.app=app;platShow();platPut("platform.open",open);platPut("platform.status","Opening");
+ PB.host=A.host(el,app,PB.data,{changed:d=>{const w=d["platform.account"]===true;if(w!==UI.accountOpen){if(w)openAccountMenu();else closeAccountMenu()}},said:t=>rec("platform_screens","info",t),
+  turned:p=>{if(PB.ours)return;if(p===PLAT.apps)platBack();else platPick(PB.host.data()["platform.open"])}});
+ platPage(PLAT.app);platFit();addEventListener("resize",platFit);if(window.visualViewport)visualViewport.addEventListener("resize",platFit);rec("platform_screens","pass",{boxes:app.boxes.length})}
+/* Back steps inside the app first (Budget: day, month, Home). Only then, and never from a dedicated launcher, the Apps list. */
+function platBack(){closeAccountMenu();let inside=false;try{inside=UI.mountedAppId==="budget"&&!!window.budget&&typeof window.budget.back==="function"&&!!window.budget.back()}catch(e){}
+ if(inside||LAUNCH){platPage(PLAT.app);return}showAppsOverlay()}
+async function platPick(o){closeAccountMenu();if(!o||typeof o.id!=="string"||UI.mounting){showAppsOverlay();return}
+ const same=o.id===currentApp();if(!same){UI.appsOpen=false;platPut("platform.status","Opening");platCover(true)}else hideAppsOverlay();
+ try{await openApp(o.id,{fromPicker:true})}catch(e){rec("open_app","fail",{appId:o.id,why:String(e&&e.message||e)});return platFailed(String(e&&e.message||e))}
+ platOpened(o.id)}
+/* platOpened(id): id was asked for: it is running, or the App box says why not */
+function platOpened(id){if(UI.appsOpen)return;if(currentApp()===id||(M.appMount&&!M.appMount.error&&currentApp())){platPut("platform.status",undefined);return platShow()}
+ platFailed(M.appMount&&M.appMount.error)}
+function platFailed(why){platPage(PLAT.app);platPut("platform.status","It could not be opened"+(why?": "+why:"")+".");platCover(true)}
 
 function dbgPush(kind,detail){try{if(window.__exp7Dbg)window.__exp7Dbg.push(kind,detail)}catch(e){}}
-function dbgChrome(kind){const ov=$("appsOverlay"), sh=$("appShell");
- dbgPush(kind,{appsOpen:!!UI.appsOpen,mounted:UI.mountedAppId||null,overlayHidden:!(ov&&!ov.hidden),overlayClass:ov?String(ov.className):"",shellClass:sh?String(sh.className):"",
+function dbgChrome(kind){const sh=$("appShell");
+ dbgPush(kind,{appsOpen:!!UI.appsOpen,mounted:UI.mountedAppId||null,page:PB.host?PB.host.page():null,shellClass:sh?String(sh.className):"",
   slots:["exp7","budget","composer","user"].map(function(id){const el=slotEl(id);if(!el)return{id:id,missing:true};var cs;try{cs=getComputedStyle(el)}catch(e){cs={opacity:"",display:""}}
    return{id:id,active:el.classList.contains("is-active"),dormant:el.classList.contains("is-dormant"),opacity:cs.opacity,display:cs.display}})})}
-function showAppsOverlay(){if(LAUNCH||VIEWER){rec("app_boundary","rejected",{route:"picker"});return}UI.appsOpen=true;try{window.__platUi={mountedAppId:UI.mountedAppId,appsOpen:true}}catch(e){}
- const o=$("appsOverlay");if(o)o.hidden=false;
- /* Keep shell laid out (no visibility:hidden / display:none). Opacity 0 + opaque overlay so the old WebGPU scene cannot show through Back. */
- const sh=$("appShell"); if(sh){sh.classList.add("is-apps-covered"); sh.style.pointerEvents="none"; sh.setAttribute("aria-hidden","true")}
- closeAccountMenu();renderAppButtons();
- try{if(window.PlatformChromeJR&&PlatformChromeJR.redrawApps)PlatformChromeJR.redrawApps()}catch(e){}
- rec("apps_overlay","info","shown (opaque cover; app GPU kept sized)");dbgChrome("overlay-show");$("btnBack").focus()}
-function hideAppsOverlay(opts){opts=opts||{};UI.appsOpen=false;try{window.__platUi={mountedAppId:UI.mountedAppId,appsOpen:false}}catch(e){}
- const o=$("appsOverlay");if(o){o.hidden=true;o.classList.remove("jr-on")}
- const sh=$("appShell"); if(sh){sh.classList.remove("is-apps-covered"); sh.style.pointerEvents=""; sh.style.visibility=""; sh.removeAttribute("aria-hidden")}
+function showAppsOverlay(){if(LAUNCH||VIEWER){rec("app_boundary","rejected",{route:"picker"});return}UI.appsOpen=true;
+ closeAccountMenu();platCover(true);platShow();platPage(PLAT.apps);rec("apps_overlay","info","shown (the open app is kept)");dbgChrome("overlay-show")}
+function hideAppsOverlay(opts){opts=opts||{};UI.appsOpen=false;platPage(PLAT.app);platCover(false);
  dbgChrome(opts.skipReveal?"overlay-hide-skip":"overlay-hide");
  try{if(window.Exp7Slabs&&Exp7Slabs.notify)Exp7Slabs.notify()}catch(e){}
  if(!opts.skipReveal && UI.mountedAppId){try{revealAppViews(UI.mountedAppId)}catch(e){dbgPush("reveal-throw",String(e&&e.message||e))}}}
 
-function openAccountMenu(){UI.accountOpen=true;const m=$("accountMenu"),s=$("accountScrim");if(m)m.hidden=false;if(s)s.hidden=false;$("btnAvatar").setAttribute("aria-expanded","true");
+function openAccountMenu(){UI.accountOpen=true;const m=$("accountMenu"),s=$("accountScrim");if(m)m.hidden=false;if(s)s.hidden=false;platPut("platform.account",true);
  const focusable=m.querySelector("input:not([disabled]),button:not([disabled]),textarea:not([disabled]),a[href]");if(focusable)focusable.focus()}
-function closeAccountMenu(){UI.accountOpen=false;const m=$("accountMenu"),s=$("accountScrim");if(m)m.hidden=true;if(s)s.hidden=true;$("btnAvatar").setAttribute("aria-expanded","false")}
-function toggleAccountMenu(){if(UI.accountOpen)closeAccountMenu();else openAccountMenu()}
+function closeAccountMenu(){UI.accountOpen=false;const m=$("accountMenu"),s=$("accountScrim");if(m)m.hidden=true;if(s)s.hidden=true;platPut("platform.account",false)}
 
 function dbgBox(el){if(!el)return null; var cs,r; try{cs=getComputedStyle(el)}catch(e){cs={display:"",visibility:"",opacity:"",zIndex:"",backgroundColor:""}} r=el.getBoundingClientRect();
  return {id:el.id||"",class:String(el.className).slice(0,140),hidden:!!el.hidden,display:cs.display,visibility:cs.visibility,opacity:cs.opacity,z:cs.zIndex,bg:cs.backgroundColor,w:Math.round(r.width),h:Math.round(r.height),top:Math.round(r.top)}}
@@ -16254,11 +15870,11 @@ function exp7Handoff(){
  const shell=$("appShell"), mid=shell?shell.getBoundingClientRect():null; let topEl=null;
  if(mid&&mid.width>2){ const x=Math.round(mid.left+mid.width/2), y=Math.round(mid.top+Math.min(48,Math.max(8,mid.height/2))); const el=document.elementFromPoint(x,y);
   topEl=el?{x:x,y:y,id:el.id||"",tag:el.tagName,class:String(el.className).slice(0,80)}:null; }
- const canvases=[].map.call(document.querySelectorAll("#appShell canvas,#jrChromeCanvas,#appsOverlay canvas"),function(c){ var cs; try{cs=getComputedStyle(c)}catch(e){cs={display:""}} return {parent:c.parentElement&&(c.parentElement.id||c.parentElement.className), display:cs.display, client:[c.clientWidth,c.clientHeight], px:[c.width,c.height]}; });
+ const canvases=[].map.call(document.querySelectorAll("#appShell canvas"),function(c){ var cs; try{cs=getComputedStyle(c)}catch(e){cs={display:""}} return {parent:c.parentElement&&(c.parentElement.id||c.parentElement.className), display:cs.display, client:[c.clientWidth,c.clientHeight], px:[c.width,c.height]}; });
  return {shell:SHELL_VERSION, ua:navigator.userAgent, gpu:!!navigator.gpu, dpr:window.devicePixelRatio||1, when:new Date().toISOString(),
   mounted:UI.mountedAppId||null, appsOpen:!!UI.appsOpen,
-  chromeJr:(window.PlatformChromeJR&&PlatformChromeJR.debugState)?PlatformChromeJR.debugState():null,
-  chrome:{overlay:dbgBox($("appsOverlay")), shell:dbgBox($("appShell")), slots:["exp7","budget","composer","user"].map(function(id){return dbgBox(slotEl(id))})},
+  screens:PB.host?{page:PB.host.page(),boxes:PB.app.boxes.map(b=>b.id)}:null,
+  chrome:{board:dbgBox($("platformBoard")), shell:dbgBox($("appShell")), slots:["exp7","budget","composer","user"].map(function(id){return dbgBox(slotEl(id))})},
   topEl:topEl, canvases:canvases, jrerr:[].map.call(document.querySelectorAll(".jrerr"),function(e){return String(e.textContent||"").slice(0,200)}),
   pageerr:(window.PAGEERR||[]).slice(-8), style:styleProbe(), log:(window.__exp7Dbg&&window.__exp7Dbg.log||[]).slice()};
 }
@@ -16274,52 +15890,20 @@ function wireDebug(){
  window.__exp7Handoff=exp7Handoff;
 }
 function wireChrome(){
- /* Back steps inside the app first (Budget: day, month, Home). Only then, and never from a dedicated launcher, the app picker. */
- $("btnBack").onclick=()=>{if(UI.accountOpen){closeAccountMenu();return}if(UI.appsOpen){if(UI.mountedAppId)hideAppsOverlay();return}
-  try{if(UI.mountedAppId==="budget"&&window.budget&&typeof window.budget.back==="function"&&window.budget.back())return}catch(e){}
-  if(LAUNCH)return;showAppsOverlay()};
- $("btnAvatar").onclick=()=>toggleAccountMenu();
  $("accountScrim").onclick=()=>closeAccountMenu();
  addEventListener("keydown",e=>{
-  if(e.key==="Escape"){if(UI.accountOpen){e.preventDefault();closeAccountMenu();$("btnAvatar").focus();return}
-   if(UI.appsOpen&&UI.mountedAppId){e.preventDefault();hideAppsOverlay();$("btnBack").focus();return}
+  if(e.key==="Escape"){if(UI.accountOpen){e.preventDefault();closeAccountMenu();return}
+   if(UI.appsOpen&&UI.mountedAppId){e.preventDefault();hideAppsOverlay();return}
    /* Escape closes an open Budget date picker. */
    const bu=window.__budgetUi;if(bu&&bu.pick&&UI.mountedAppId==="budget"&&typeof window.__budgetChromeAct==="function"){e.preventDefault();window.__budgetChromeAct("budget:date")}}
  });
  wireDebug();
- wireReservedBarLayout();
 }
-/** Keep app shell / overlays strictly below the solid reserved bar; expose hit-test proof. */
-function barHeightPx(){ const c=$("topChrome"); if(!c) return 44; const r=c.getBoundingClientRect(); return Math.max(44, Math.round(r.height)); }
-function layoutReservedChrome(){
- if(VIEWER){document.documentElement.style.setProperty("--bar-h","0px");const sh=$("appShell");if(sh)sh.style.top="0px";return}
- const h=barHeightPx();
- document.documentElement.style.setProperty("--bar-h", h+"px");
- const shell=$("appShell"), ov=$("appsOverlay"), scrim=$("accountScrim");
- [shell,ov,scrim].forEach(el=>{ if(!el) return; el.style.top=h+"px"; });
- // Defensive: never let shell cover the reserved bar region
- if(shell){ const sr=shell.getBoundingClientRect(); if(sr.top+0.5 < h) shell.style.top=h+"px"; }
-}
-function chromeHitProbe(clientX, clientY){
- const chrome=$("topChrome"), shell=$("appShell");
- const cr=chrome?chrome.getBoundingClientRect():null, sr=shell?shell.getBoundingClientRect():null;
- const inChrome=!!(cr&&clientX>=cr.left&&clientX<=cr.right&&clientY>=cr.top&&clientY<=cr.bottom);
- const inShell=!!(sr&&clientX>=sr.left&&clientX<=sr.right&&clientY>=sr.top&&clientY<=sr.bottom);
- const el=document.elementFromPoint(clientX, clientY);
- const id=el&&(el.id||(el.closest&&el.closest("#btnBack,#btnAvatar,#topChrome,#appShell")&&(el.closest("#btnBack,#btnAvatar,#topChrome,#appShell").id)));
- return {inChrome,inShell,overlap:inChrome&&inShell, elementId:id||(el&&el.tagName)||null, barH:barHeightPx()};
-}
-function wireReservedBarLayout(){
- layoutReservedChrome();
- const run=()=>layoutReservedChrome();
- addEventListener("resize", run);
- addEventListener("scroll", run, {passive:true, capture:true});
- if(window.visualViewport){ visualViewport.addEventListener("resize", run); visualViewport.addEventListener("scroll", run); }
- try{ window.__chromeHitProbe=chromeHitProbe; window.__layoutReservedChrome=layoutReservedChrome; }catch(e){}
-}
+/* the app that opened asks for its place again: the platform's own layout says where it is */
+function layoutReservedChrome(){if(VIEWER){document.documentElement.style.setProperty("--bar-h","0px");$("appShell").style.top="0px";return}platFit()}
 
 // ===== packages / direct mount =====
-const SHELL_VERSION="1.8.219",SHELL_MAJOR=1;
+const SHELL_VERSION="1.8.220",SHELL_MAJOR=1;
 /* 1.8.201 (Matthew, 2026-12-20: "Paused blocks out"): the paused apps' packages (the old Exp7 demo, apppkg, and Budget's page,
    budgetpkg) and Budget's own scripts and data (atlas, eval, budget-rules, runtime-factory, exp7-views, views-host, budget-flows,
    art-budget-journal, screens-budget, journal-views) are not in this file. They are in exp7-platform/exp7-paused-apps.json, which
@@ -16427,7 +16011,6 @@ function revealAppViews(appId){ if(appId==="budget") repairBudgetTab();
  try{if(window.Exp7Slabs&&Exp7Slabs.notify)Exp7Slabs.notify()}catch(e){}
  try{if(window.budget&&typeof budget.reveal==="function")budget.reveal()}catch(e){}
  try{if(window.exp7&&typeof exp7.reveal==="function")exp7.reveal()}catch(e){}
- try{if(window.PlatformChromeJR&&PlatformChromeJR.redraw)PlatformChromeJR.redraw()}catch(e){}
  rec("app_reveal","pass",{appId,revealed:n,reconfigured:rc,skippedHidden:skipped}); return {revealed:n,reconfigured:rc,skippedHidden:skipped}}
 function disposeSlotViews(appId){const host=slotEl(appId); if(!host)return;
  const ids=viewsInSlot(appId).map(V=>V&&V.id).filter(Boolean);
@@ -16596,7 +16179,7 @@ async function openApp(appId,opts){opts=opts||{};
  if(!availableApps().some(a=>a.id===appId)){if(LAUNCH||pausedApp(appId))rec("app_boundary","rejected",{appId,route:"open",paused:pausedApp(appId)});appId=defaultAppId();rec("open_app","info",{fallback:appId});
   if(!availableApps().some(a=>a.id===appId)){rec("open_app","fail",{appId,why:"the default app is not available"});return showAppsOverlay()}}
  const slot=slotFor(appId);
- if(UI.slots[slot]&&UI.slots[slot].mounted&&!UI.slots[slot].stale&&(slot!=="budget"||UI.budgetRun===appId)){hideAppsOverlay({skipReveal:true});const sh=$("appShell"); if(sh){sh.classList.remove("is-apps-covered"); sh.style.visibility=""; sh.style.pointerEvents=""; sh.removeAttribute("aria-hidden")} showOnlySlot(slot);UI.mountedAppId=slot;await rememberAppForUser(appId);try{layoutReservedChrome();window.dispatchEvent(new Event("resize")); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); revealAppViews(slot)}catch(e){dbgPush("open-reuse-error",String(e&&e.message||e))}dbgPush("open-reuse",{appId:appId});rec("open_app","pass",{appId,reused:true,ready:!!UI.slots[slot].ready,revealed:true,keepalive:true});return}
+ if(UI.slots[slot]&&UI.slots[slot].mounted&&!UI.slots[slot].stale&&(slot!=="budget"||UI.budgetRun===appId)){hideAppsOverlay({skipReveal:true});showOnlySlot(slot);UI.mountedAppId=slot;await rememberAppForUser(appId);try{layoutReservedChrome();window.dispatchEvent(new Event("resize")); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); revealAppViews(slot)}catch(e){dbgPush("open-reuse-error",String(e&&e.message||e))}dbgPush("open-reuse",{appId:appId});rec("open_app","pass",{appId,reused:true,ready:!!UI.slots[slot].ready,revealed:true,keepalive:true});return}
  if(UI.mountedAppId){await persistLiveApp(UI.mountedAppId)}
  await mountAppFresh(appId);
 }
@@ -16943,7 +16526,7 @@ async function viewerPass(reuse){const C=window.Exp7Composer,F=window.Exp7Fail,h
  if(VZ.on){vzDrawn(cv,r);if(!VV.opening&&VZ.stage&&!VZ.dead&&!VZ.baked)vzLevels()} /* 1.8.192: after a new screen size, the stored levels it can use (loaded once; the open waits for them itself) */
  VV.drawn=true;return true}
 async function viewerOpen(){const V=VIEWER,t0=performance.now();
- try{document.documentElement.classList.add("exp7-viewer");document.title=(V.id||V.path||"Exp7 Viewer");const tc=$("topChrome");if(tc)tc.hidden=true;const ba=$("btnAvatar"),bb=$("btnBack"),am=$("accountMenu"),ka=$("keyArea"),bd=$("btnDebug"),dp=$("exp7DbgPanel");if(ba)ba.hidden=true;if(bb){bb.disabled=true;bb.hidden=true}if(am)am.hidden=true;if(ka)ka.hidden=true;if(bd)bd.hidden=true;if(dp)dp.hidden=true}catch(e){}
+ try{document.documentElement.classList.add("exp7-viewer");document.title=(V.id||V.path||"Exp7 Viewer");const am=$("accountMenu"),ka=$("keyArea"),bd=$("btnDebug"),dp=$("exp7DbgPanel");if(am)am.hidden=true;if(ka)ka.hidden=true;if(bd)bd.hidden=true;if(dp)dp.hidden=true}catch(e){}
  layoutReservedChrome();
  try{clearSlot("user")}catch(e){}vzLodDrop();VZ.f1=null;VV.art={};VV.busy={};VV.vm=null;VV.opening=true;VV.contentSha=null;VV.levels=null;VV.levelsWhy=null;VV.v=null;VV.packValue=null;VV.id=null;VV.name=null;VV.drawn=false;VV.recovered=false;
  M.appMount={loadEvent:true,renderReady:false,error:null,loadEventMs:0,readyMs:null,proof:null,package:"Exp7 Viewer",mode:"viewer",appId:"viewer"};
@@ -16973,25 +16556,16 @@ document.addEventListener("visibilitychange",()=>{if(VIEWER&&document.visibility
 
 wireCommon();wireChrome();
 markShellSharedScripts();
-/* JRViews chrome hit routing (bar + apps picker). Account/key UI stays DOM. */
-window.__platformChromeAct=function(a){
- if(VIEWER)return;
- if(a==="plat:back"){$("btnBack").click();return}
- if(a==="plat:avatar"){$("btnAvatar").click();return}
- if(a&&a.indexOf("plat:app:")===0){const id=a.slice(9);hideAppsOverlay();openApp(id,{fromPicker:true});return}
-};
-$("layoutFile").onchange=()=>{const f=$("layoutFile").files[0];$("layoutFile").value="";if(f)lock(()=>layoutAdd(f))()};$("btnAdd").onclick=lock(addUser);$("btnShare").onclick=lock(shareInvite);$("vaultSyncNow").onclick=lock(async()=>{if(!S.cfg){bsMsg("Saved on this device. Sign in with a GitHub key to sync it.");return}await bsSync()});$("vaultCopy").onclick=lock(bsCopyCode);$("vaultClear").onclick=()=>{if(!busy)bsClearAsk()};{const bb=$("budgetSyncBar");if(bb)bb.onclick=()=>{const a=$("btnAvatar");if(a)a.click()}}bsBoot();
+$("layoutFile").onchange=()=>{const f=$("layoutFile").files[0];$("layoutFile").value="";if(f)lock(()=>layoutAdd(f))()};$("btnAdd").onclick=lock(addUser);$("btnShare").onclick=lock(shareInvite);$("vaultSyncNow").onclick=lock(async()=>{if(!S.cfg){bsMsg("Saved on this device. Sign in with a GitHub key to sync it.");return}await bsSync()});$("vaultCopy").onclick=lock(bsCopyCode);$("vaultClear").onclick=()=>{if(!busy)bsClearAsk()};{const bb=$("budgetSyncBar");if(bb)bb.onclick=()=>openAccountMenu()}bsBoot();
 $("imp").onclick=lock(importPkg);$("act").onclick=lock(activateTrial);$("keep").onclick=lock(keep);$("rev").onclick=lock(async()=>{await revert("user");await pkgStatus()});
 
 (async()=>{try{
  if(VIEWER){await viewerOpen();rec("startup","info",{shellVersion:SHELL_VERSION,mode:"viewer",viewer:VIEWER.owner+"/"+VIEWER.repo,kind:VIEWER.kind,id:VIEWER.id||VIEWER.path});return}
  await dbOpen();let st=await pkgState();if(st.trial){await revert("trial was not kept");st=await pkgState()}
  setAvatar(null,null);await pkgStatus();await showProfiles();await renderUI();
- /* Platform bar on JRViews+Exp7Slabs when GPU available; DOM hits remain as fallback. */
- try{if(window.PlatformChromeJR){await PlatformChromeJR.start();rec("chrome_jr",PlatformChromeJR.active()?"pass":"info",{active:!!PlatformChromeJR.active(),slabs:!!window.Exp7Slabs,error:PlatformChromeJR.error()||null})}}catch(e){rec("chrome_jr","fail",String(e&&e.message||e))}
- const appId=await resolveLastAppId();
- await openApp(appId,{auto:true});
- rec("startup","info",{shellVersion:SHELL_VERSION,builtinFingerprintOK:M.builtinDigestOK,lastAppId:appId,chromeJr:!!(window.PlatformChromeJR&&PlatformChromeJR.active()),syncScope:"exp7 proposal-ops only; budget local-IDB only"})}
+ const appId=await resolveLastAppId();{const a=availableApps().find(x=>x.id===appId);platStart(a?{id:a.id,name:a.label}:undefined)}
+ await openApp(appId,{auto:true});platOpened(appId);
+ rec("startup","info",{shellVersion:SHELL_VERSION,builtinFingerprintOK:M.builtinDigestOK,lastAppId:appId,syncScope:"exp7 proposal-ops only; budget local-IDB only"})}
  catch(e){rec("startup","fail",String(e&&e.message||e));if(!VIEWER)showAppsOverlay();else viewerFail("This view could not be opened: "+String(e&&e.message||e))}})();
 
 /* launcher handoff (shell 1.8.3): same-window key only; never stored beyond session memory. One-shot — sign-out cannot silently reauth from a stale handoff. */
