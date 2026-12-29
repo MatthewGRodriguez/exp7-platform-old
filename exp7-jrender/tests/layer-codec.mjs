@@ -113,9 +113,9 @@ export async function layerCodec(load) {
   F.clear(); const gb = S.read('exp7-budget-backup/2', new TextEncoder().encode('{not json'));
   C.ok('a plaintext that is neither coded nor JSON fails, recorded', gb === F.FAIL && recs().some(x => /the JSON did not parse/.test(x)));
   /* wiring (the text) */
-  const shellOk = /const q=op==="get"\?st\.get\(k\):st\.put\(pk,k\)/.test(code) && /pk===Exp7Fail\.FAIL\)\{d\.close\(\);rej\(/.test(code) && /const u=bsUnstored\(k,r\);if\(u\.why\)rej/.test(code) && /bsUnstored\("atlasState",g\.result\)/.test(code) && /Exp7Codec\.stored\.isCoded\(x\)/.test(code)
+  const shellOk = /const q=op==="get"\?st\.get\(k\):st\.put\(pk,k\)/.test(code) && /pk===Exp7Fail\.FAIL\)\{d\.close\(\);rej\(/.test(code) && /const u=bsUnstored\(k,r\);if\(u\.why\)rej/.test(code) && /Exp7Codec\.stored\.isCoded\(x\)/.test(code)
     && (code.match(/remote=bsRead\(await bsOpen\(/g) || []).length === 2 && /plain===Exp7Fail\.FAIL\)throw new Error\(/.test(code) && /const sealed=await bsSeal\(plain\)/.test(code) && !/JSON\.parse\(await bsOpen\(/.test(code);
-  C.ok('the shell: budgetKv packs atlasState and state and rejects a save that does not encode, reads any form (isCoded; an error when a coded record does not read whole), dbAtlas reads any, bsPush seals the E7C2 body or throws, both openers use bsRead', shellOk);
+  C.ok('the shell: budgetKv packs atlasState and state and rejects a save that does not encode, reads any form (isCoded; an error when a coded record does not read whole), bsPush seals the E7C2 body or throws, both openers use bsRead', shellOk);
   C.ok('budgetpkg: idbPut packs atlasState and state, rejects a save that does not encode or has no codec, idbGet reads any form (isCoded) and rejects one that does not read whole', /pk = window\.Exp7Codec\.stored\.pack\(k, v\);/.test(pkg) && /pk === window\.Exp7Fail\.FAIL\) \{ rej\(/.test(pkg) && /if \(!window\.Exp7Codec\) \{ rej\(/.test(pkg) && /var u = unstored\(k, g\.result\); if \(u\.why\) rej\(new /.test(pkg) && /K7\.stored\.isCoded\(x\)/.test(pkg) && !/isE7C1/.test(pkg));
   /* behaviour of the real shell text on a fake IndexedDB: legacy read, rewritten as E7C2 only by a save, loud failure */
   const a = code.indexOf('const BS_STORED=new Set('), b = code.indexOf('window.__exp7Vault={seal:vaultSeal');

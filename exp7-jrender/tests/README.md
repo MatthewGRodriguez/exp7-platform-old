@@ -220,32 +220,11 @@ the repo's root, beside `exp7-platform/` and `exp7-budget-studies/`). Exit code 
   replaced is left out alone; a call past the bound and an int past 64 bits are faults that fail their handler alone; a page with
   no `circuit-wasm` still loads and each call fails alone; a trap at the boundary fails one call and a fresh instance serves
   the next; a request over 64 MiB fails alone. A 20,000-item atlas is timed (printed as info).
-- `layer-composer.mjs` (1.8.134, phase A3 of the apps platform; the bridge, phase A4, in 1.8.135; the atlas repo, phase A5, in 1.8.136; the art stages, phase A6, in 1.8.137; the art in the atlas repo in 1.8.138; the stage, composer 4, in 1.8.157): the composer, the first built-in app (`docs/circuit-language.md`
-  "The composer" in exp7-platform). Its record in the `builtin-apps` block and its circuit (owning `views`, its `Layers`
-  module's shared write functions); the `composer` script's parts (`Exp7Apps` app, routes, tokens, pack); each screen
-  (setup, layers, a layer) laid out on canvas at 390 and 760 wide without a GPU, every button a hit and a disabled one not;
-  every act (dismiss, setup, a new view, a new layer on top, up, down, remove, open, back), each refused one failing alone
-  with its note and the state as it was; the bounds (64 views, 64 layers, names of 1 to 60); a person's app changing views
-  through `/composer/Layers.Add` and one claiming `views` refused. Since 1.8.135 (phase A4) the bridge too: the copied
-  prompt holds the steps and the `composer-bridge` script, the bridge code, a bridge for another composer version failing,
-  each draft its own fail point, a draft winning over the view on screen, a gone file taking its view away, the 64-view
-  bound; and the real bridge script run with `python3` on a made-up temporary folder on 127.0.0.1:47807 (code, host names,
-  preflight, keeping and giving back a draft, refusing bad writes, a second bridge stopping). Needs `python3` and the port
-  free. Since 1.8.136 (phase A5) the atlas repo: what is established and sent, removing and moving a layer going live at
-  once, each repo file its own fail point, views coming in from the repo, the joins on a conflict, holding after a second
-  failure, and `fromRepo`. Since 1.8.137 (phase A6) the art stages: a brief starting a run of the eight stages, approve and
-  ask for changes only on a stage waiting for review, a draft unable to approve itself, approvals used up by a new input,
-  brief or held view, the last approval passing the layer, kept approvals read back (and broken ones counting for nothing),
-  each malformed run failing its draft. Since 1.8.138 the art in the atlas repo: the Views stage's files as the layer's art
-  (checked on approval, in `pass` and in each repo file), released and kept in the browser, sent with `exp7-view/2` and
-  read from the run's folder (`send`), the repo's art running until a release, another computer's release not sent back,
-  and the real bridge giving a run's art files and nothing outside its art folder. Since 1.8.157 (composer 4) the stage:
-  each layer's box (exactly `{ x, y, w, h, turn }`, in bounds; drafts `exp7-view-draft/3` and repo files `exp7-view/3`, a
-  `/2` file failing), `Layers.Place` taking a box or failing alone with its note, a new layer's box and pick, the frame
-  (shrunk to fit, never grown, centred), the gizmo's hits and its move, scale (opposite corner fixed, also turned) and turn
-  (Shift snapping), grab, drag, drop and cancel on the laid-out stage, picking and hiding, an established view sending a new
-  box at once, merge per field, a layer's live view (one `.json` art pack, its own fail point, said in its row), `moved()`,
-  the stage drawing nothing behind the layers, and the layers view at 390, 760 and 1240. 201 checks.
+- `layer-userapps.mjs` (1.8.223; these checks were in `layer-composer.mjs`, whose editor went with the platform's composer app): the composer is
+  gone (no bridge, built-in record, slot or editor) and with nothing to open the Apps list shows; view files (`exp7-view/6`), group files and
+  art packs each read whole or fail alone; an app made from views at 390 and up: its views, copies of groups, hidden layers, pages, parts on
+  layers, Fields, Buttons, dates, money, layers that grow, a press that says why it did nothing, its data as E7C2 and its sealed backup; the
+  shell's own functions run alone with stand-ins; Budget paused.
 - `testpage.mjs` (2026-11-22): the test page (`testpage/index.html`) loads a lean's shared blocks as the lean does.
   `testpage/shared.js` plans each block: a block with no type runs (jrender and jrender-images from `src/`), a data block
   (`type="text/plain"`: the art packs and `circuit-wasm`) goes in as the same tag with its own attributes and text and is
@@ -264,13 +243,13 @@ the repo's root, beside `exp7-platform/` and `exp7-budget-studies/`). Exit code 
   a press that changes many values takes time in line with how many.
 - `layer-composer-mcp.mjs` (exp7-composer-mcp step 1, 2026-12-28; not in the default run): the composer as an MCP app, in
   `exp7-composer-mcp/` at the repository's root. Needs `npm install` and `npm run build` there first and fails, saying so,
-  without them. The composer's box and artboard functions in the app are the lean's own text and give exactly what
-  `Exp7Composer` gives on 400 random boxes, frames and drags; the screen is one file that loads nothing from outside; the server
+  without them. The composer's box and artboard functions (`screen/geometry.js`) agree with the ones
+  the platform draws with on 400 random boxes and frames, and the drags do what they must; the screen is one file that loads nothing from outside; the server
   answers a 2025-era `initialize` and a 2026-07-28 `server/discover`, lists `open_composer` with its `ui://` screen, `read_layout`
   for the agent and `create_layout` and `save_layout` for the screen only, and starts only with a data folder that exists; saves
   are whole or not at all (eight refusals leave the file byte for byte), atomic and never outside the data folder; a box that
   fails to read is left out and named. The built screen runs in jsdom against the real server through the SDK's `AppBridge`:
-  it makes a layout, a drag is saved where `Exp7Composer.moveBox` puts it, Fullscreen asks the host, Send posts one message
+  it makes a layout, a drag is saved where `moveBox` puts it, Fullscreen asks the host, Send posts one message
   naming the layout and its box, and `read_layout` then gives the moved box. From 0.1.1: a box grabbed again while a save is out
   (or while the host changes) keeps moving and is saved, a save keeps the boxes that failed to read, a chat opened again shows the
   file as it is now, a save made from an older file is refused, and a press that moves nothing saves nothing. From 0.2.0 (step 2):
@@ -298,7 +277,7 @@ the repo's root, beside `exp7-platform/` and `exp7-budget-studies/`). Exit code 
   the core as from the bridge script, each on a fresh folder, and the folders end the same. With `EXP7_UE_BRIDGE=1` and
   `EXP7_UE_DRAFTS` (a throwaway folder with no drafts that the editor serves) the same script goes to the editor.
 - `layer-ue-skill.mjs` (2026-12-21, no Exp7 release): the composer's setup prompt as an agent skill,
-  `ue/Plugins/Exp7Composer/skills/exp7-composer/SKILL.md`, is exactly what `tools/ue/make_skill.mjs` makes from the lean;
+  `ue/Plugins/Exp7Composer/skills/exp7-composer/SKILL.md`, kept as 1.8.222's lean gave it;
   its prompt part is the composer's own, for the plugin's composer version, with no bridge script, naming only real tools
   and the real console command. With `EXP7_UE_MCP` the editor publishes it (`AgentMarkdownSkills.Enabled` on).
 - `layer-ue-view.mjs` (2026-12-21, no Exp7 release): one composer view drawn by JRender through Unreal's renderer against

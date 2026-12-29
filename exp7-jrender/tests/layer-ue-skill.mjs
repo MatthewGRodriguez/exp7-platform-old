@@ -1,21 +1,19 @@
 /* The composer's setup prompt as an agent skill in the UE6 editor (step 3 of the composer's UE6 integration, Matthew
  * 2026-12-21: "Do these"): ue/Plugins/Exp7Composer/skills/exp7-composer/SKILL.md, which the editor's Toolset Registry
- * publishes to agents when AgentMarkdownSkills.Enabled is on. Made from the lean by tools/ue/make_skill.mjs.
- * 1. The file is exactly what the lean gives today, so a composer update fails here until the skill is made again.
- * 2. Its prompt part is the composer's own prompt word for word, for the composer version the plugin is for, and it carries
- *    no bridge script (the editor is the bridge); it names only tools the toolset has, and says there is no delete.
- * 3. Live, only with EXP7_UE_MCP (the editor's MCP address) and AgentMarkdownSkills.Enabled on: the editor publishes it,
+ * publishes to agents when AgentMarkdownSkills.Enabled is on. Made from the lean until 1.8.222, whose composer
+ * app gave the prompt; the file is kept as it was then.
+ * 1. It is for the composer version the plugin is for, and carries no bridge script (the editor is the bridge); it names only tools the toolset has, and says there is no delete.
+ * 2. Live, only with EXP7_UE_MCP (the editor's MCP address) and AgentMarkdownSkills.Enabled on: the editor publishes it,
  *    through the Toolset Registry's AgentSkillToolset (ListSkills, GetSkills; through call_tool when tool search is on).
  *   node tests/run.mjs ueskill */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Checks } from './lib/check.mjs';
-import { loadLean, leanPath } from './lib/lean.mjs';
-import { SKILL, expected } from '../tools/ue/make_skill.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(HERE, '../ue/Plugins/Exp7Composer/Source/Exp7Composer/Private');
+const SKILL = path.resolve(HERE, '../ue/Plugins/Exp7Composer/skills/exp7-composer/SKILL.md');
 
 async function mcp(url, method, params, state) {
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
@@ -33,17 +31,12 @@ async function mcp(url, method, params, state) {
 export async function layerUeSkill() {
   const C = Checks('ueskill');
   const have = fs.existsSync(SKILL) ? fs.readFileSync(SKILL, 'utf8') : '';
-  const want = await expected();
-  C.ok('the skill is exactly what the lean gives (else run node tools/ue/make_skill.mjs)', have === want && have.length > 0);
   C.ok('it sits where the editor looks: the plugin\'s skills/<name>/SKILL.md', path.relative(path.resolve(HERE, '../ue/Plugins/Exp7Composer'), SKILL) === path.join('skills', 'exp7-composer', 'SKILL.md'));
   const m = /^---\nname: ([^\n]+)\ndescription: ([^\n]+)\n---\n/.exec(have);
   C.ok('it opens with a name and a one-line description', !!m && m[1] === 'exp7-composer' && m[2].length > 40 && m[2].length < 400, have.slice(0, 200));
-  const W = await loadLean(leanPath(), {});
-  const steps = W.Exp7Composer.steps();
   const core = fs.readFileSync(path.join(SRC, 'Exp7BridgeCore.h'), 'utf8');
   const composer = Number((/constexpr int Composer = (\d+);/.exec(core) || [])[1]);
   const prompt = have.split('## The composer\'s setup prompt\n\n')[1] || '';
-  C.ok('its prompt part is the composer\'s own prompt, word for word', prompt === steps.replace(/\s+$/, '') + '\n');
   C.ok('for the composer the plugin is for', new RegExp('^Exp7 composer ' + composer + ': agent setup').test(prompt) && have.includes('composer: ' + composer));
   C.ok('it carries no bridge script: the editor is the bridge', !/import argparse|BaseHTTPRequestHandler|def main\(/.test(have) && /The editor is the bridge/.test(have) && /Steps 1 and 2 below .* are the editor's part: skip them/.test(have.replace(/\s+/g, ' ')));
   const tools = fs.readFileSync(path.join(SRC, 'Exp7ComposerToolset.cpp'), 'utf8');
@@ -77,7 +70,7 @@ export async function layerUeSkill() {
     const got = await call('GetSkills', { skillPaths: [ID] });
     const text = ((got.value || {})[ID] || {}).instructions || '';
     const body = have.replace(/^---\n[\s\S]*?\n---\n+/, '');
-    C.ok('the editor publishes the skill, with the composer\'s prompt in it, the whole file as it is', text.includes(steps.split('\n').slice(0, 6).join('\n')) && text.includes(body.replace(/\s+$/, '')), JSON.stringify(got.r).slice(0, 300));
+    C.ok('the editor publishes the skill, the whole file as it is', text.includes(body.replace(/\s+$/, '')), JSON.stringify(got.r).slice(0, 300));
   }
   return C;
 }

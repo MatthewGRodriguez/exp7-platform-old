@@ -6,8 +6,8 @@ job is to hold what he decided: boxes, order, briefs and change requests.
 
 This folder is at **step 3**: every box is edited in the composer, what the agent builds shows in its box,
 a layout can have pages, and what is built can act on other boxes and pages. Step 4 is Change
-this, on one box. The web composer in `exp7-platform/exp7-platform-lean.html` is unchanged and keeps working until Matthew says
-to retire it.
+this, on one box. The web composer in the platform was retired in 1.8.223 (Matthew, 2026-12-29: "let's
+remove the composer app from the platform, since the composer is now a mcp app"), so this is the composer.
 
 This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine. It contains no engine code; the fork's
 `LICENSE.md` and `LICENSE.txt` (the Unreal EULA) stay at the repository's root.
@@ -21,7 +21,7 @@ This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine
 | `src/layouts.ts` | Layout files: one folder per layout, atomic writes, the composer's own checks. |
 | `screen/composer.html`, `screen/screen.js` | The screen: plain HTML, the artboard on the left and one panel on the right (the mockup Matthew approved, 2026-12-28). |
 | `screen/model.js` | What can be done to a layout, with no page: every change is an op that works or says why it can't. |
-| `build/extract-geometry.mjs` | Copies the composer's box and artboard functions out of the lean, word for word. |
+| `screen/geometry.js` | The composer's box and artboard functions: what a box may be and how a drag moves, scales and turns it. |
 | `build/build-screen.mjs` | Puts the screen, those functions and the MCP Apps SDK into one file, `dist/composer.html`. |
 
 Built with `@modelcontextprotocol/server` 2.6.0 (the 2026-07-28 MCP spec) and `@modelcontextprotocol/ext-apps` 2.2.0. It uses
@@ -111,8 +111,8 @@ A call that can't be done changes nothing, and the status line says why.
   file is run again on the file as it is now: each change works or is refused alone (the same box moved, or the same brief
   written, on both sides), and words refused stay in their field. Two servers writing in the same
   instant are not told apart.
-- **The composer's own checks.** Boxes, artboards and depths are checked by `boxWhy`, `boardWhy` and `depthWhy` from the lean,
-  and moved by its `moveBox` and `frameOf`. `dist/composer-geometry.js` names the lean's sha256 it was built from.
+- **The composer's own checks.** Boxes, artboards and depths are checked by `boxWhy`, `boardWhy` and `depthWhy` in
+  `screen/geometry.js`, and moved by its `moveBox` and `frameOf`.
 - **Bound driven.** At most 64 boxes, names 1 to 60 characters, briefs up to 2000, a layout file up to 1 MiB, 6 reference
   images a box of up to 1 MiB each (the screen shrinks bigger ones to 1600 px), the composer 603 px tall inline.
 - **Files only.** The screen keeps nothing in the browser. Writes go to a file beside `layout.json` and are renamed over it, and
@@ -122,10 +122,9 @@ A call that can't be done changes nothing, and the status line says why.
 
 ## Try it in Claude Desktop on your Mac
 
-You need Node 22 or newer (`node --version`) and the fork on your Mac with `exp7-composer-mcp/` and
-`exp7-platform/exp7-platform-lean.html` in it (the build reads the lean).
+You need Node 22 or newer (`node --version`) and the fork on your Mac with `exp7-composer-mcp/` in it.
 
-1. Install and build. `npm install` downloads the packages in `package.json` (the MCP SDK, zod, TypeScript, acorn and jsdom).
+1. Install and build. `npm install` downloads the packages in `package.json` (the MCP SDK, zod, TypeScript and jsdom).
 
    ```
    cd <your exp7-platform folder>/exp7-composer-mcp
@@ -178,8 +177,8 @@ The tests live in exp7-jrender, as all Exp7 tests do: from the repository's root
 node exp7-jrender/tests/run.mjs composermcp
 ```
 
-after `npm install` and `npm run build` here. They check that the extracted functions give exactly what the lean's composer
-gives, that the server answers both ways of opening and lists its tools and screen, that saves are whole or not at all and
+after `npm install` and `npm run build` here. They check that the box and artboard functions give what the platform's own copies
+give, that the server answers both ways of opening and lists its tools and screen, that saves are whole or not at all and
 stay in the data folder, and they run the built screen in jsdom against the real server through the SDK's own host side
 (`AppBridge`): make a layout, drag the box, save it, go fullscreen, and Send. jsdom has no layout engine and no real pointer, so
 the screen's size is given and the pointer events are synthetic. A real host is checked on your Mac.

@@ -1,5 +1,5 @@
 /* The editor serves the composer's bridge (step 2 of the composer's UE6 integration, Matthew 2026-12-21: "Do these"). The UE6
- * editor answers the composer on 127.0.0.1:47807 exactly as the bridge script (the lean's composer-bridge block,
+ * editor answers the composer on 127.0.0.1:47807 exactly as the bridge script (ue/composer-13/exp7-bridge.py, the lean's composer-bridge block until 1.8.222,
  * exp7-bridge.py) does, so the browser composer links to the editor with no script running. The answers come from the
  * plugin's standard C++ core (Exp7BridgeServe.cpp); the engine's HTTP server only carries the bytes. Made-up data only.
  *
@@ -23,7 +23,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Checks } from './lib/check.mjs';
-import { leanPath, leanText, blocksOf } from './lib/lean.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(HERE, '../ue/Plugins/Exp7Composer/Source/Exp7Composer/Private');
@@ -191,8 +190,8 @@ async function startScript(src, folder) {
 
 export async function layerUeBridge() {
   const C = Checks('uebridge');
-  const src = (blocksOf(leanText(leanPath())).find(b => b.key === 'composer-bridge') || {}).code || '';
-  C.ok('the lean has the bridge script', /^PORT = 47807$/m.test(src));
+  const src = fs.readFileSync(path.resolve(HERE, '../ue/composer-13/exp7-bridge.py'), 'utf8');
+  C.ok('the bridge script is there (ue/composer-13/exp7-bridge.py, the platform\'s until 1.8.222)', /^PORT = 47807$/m.test(src));
   const serve = fs.readFileSync(path.join(SRC, 'Exp7BridgeServe.cpp'), 'utf8');
   const server = fs.existsSync(path.join(SRC, 'Exp7ComposerBridgeServer.cpp')) ? fs.readFileSync(path.join(SRC, 'Exp7ComposerBridgeServer.cpp'), 'utf8') : '';
   C.ok('the editor serves the core\'s answers on the bridge port, only on this computer, and a taken port fails alone', /exp7bridge::Serve\(/.test(server) && /GetHttpRouter\(exp7bridge::Port, true\)/.test(server)

@@ -577,17 +577,17 @@ Pay.Subscribe(Paid)
   const notList = attempt(W, 'test:apps', () => A.listing({ name: 'apps' })), notFiles = attempt(W, 'test:apps', () => A.fromFiles(null));
   C.ok('A2: listing and fromFiles fail only when they are not given a list', notList.failed && notFiles.failed && A.FOLDER === 'apps' && A.MAX_FILE === 2 << 20);
   const builtBlock = W.__blocks.find(b => b.key === 'builtin-apps'), built = builtBlock ? JSON.parse(builtBlock.code) : null;
-  C.ok('A2: the lean ships its built-in apps as data in the builtin-apps block (the composer since 1.8.134, Budget since 1.8.139)',
-    !!built && built.format === 'exp7-builtin-apps/1' && Array.isArray(built.apps) && built.apps.map(a => a.id).join() === 'composer,budget', builtBlock && builtBlock.code.slice(0, 200));
+  C.ok('A2: the lean ships its built-in apps as data in the builtin-apps block (Budget since 1.8.139; the composer from 1.8.134 to 1.8.222)',
+    !!built && built.format === 'exp7-builtin-apps/1' && Array.isArray(built.apps) && built.apps.map(a => a.id).join() === 'budget', builtBlock && builtBlock.code.slice(0, 200));
 
   /* phase A7 (1.8.139): Budget in the app format. Its record owns the parts Budget changes (items, joys, components) and its
    * circuit shares Budget.Rename, Show and Hide, which a person's apps list to change Budget's data (made-up data) */
   F.clear();
   const both = built ? A.load({ builtIn: built.apps, atlas: [] }) : F.FAIL, bud = both !== F.FAIL ? both.apps.budget : null;
-  C.ok('A7: the built-in apps load together with nothing left out; Budget owns items, joys and components, the composer views',
-    !!bud && bud.builtIn === true && bud.name === 'Budget' && bud.circuit.invalid.length === 0 && both.apps.composer.circuit.invalid.length === 0
-    && JSON.stringify(both.owners) === '{"views":"composer","items":"budget","joys":"budget","components":"budget"}' && F.records().length === 0, JSON.stringify(F.records()));
-  const pub = bud ? L0.check(bud.circuit.src !== undefined ? bud.circuit.src : built.apps[1].circuit, [], bud.owns, []).decls.filter(d => d.kind === 'function' && /^Budget\./.test(d.name)).map(d => d.name + (d.effects.indexOf('transacts') >= 0 ? '!' : '')).sort().join() : '';
+  C.ok('A7: the built-in apps load together with nothing left out; Budget owns items, joys and components, and nobody views',
+    !!bud && bud.builtIn === true && bud.name === 'Budget' && bud.circuit.invalid.length === 0
+    && JSON.stringify(both.owners) === '{"items":"budget","joys":"budget","components":"budget"}' && F.records().length === 0, JSON.stringify(F.records()));
+  const pub = bud ? L0.check(bud.circuit.src !== undefined ? bud.circuit.src : built.apps[0].circuit, [], bud.owns, []).decls.filter(d => d.kind === 'function' && /^Budget\./.test(d.name)).map(d => d.name + (d.effects.indexOf('transacts') >= 0 ? '!' : '')).sort().join() : '';
   C.ok('A7: Budget\'s shared write functions include Budget.Rename, Show and Hide', /Budget\.Hide!/.test(pub) && /Budget\.Rename!/.test(pub) && /Budget\.Show!/.test(pub), pub);
   const planner = rec('planner', { name: 'Planner', owns: ['plans'], using: ['budget'], uses: ['/budget/Budget.Rename', '/budget/Budget.Show', '/budget/Budget.Hide'],
     circuit: 'using { /budget/Budget }\nplan := struct{n:int}\natlas := struct{plans:[string]plan, items:[string]Budget.item, components:[string]Budget.board}\nName(Item:string, Name:string)<transacts><decides>:void = Rename[Item, Name]\nOn(Board:string, Item:string)<transacts><decides>:void = Show[Board, Item]\nOff(Board:string, Item:string)<transacts><decides>:void = Hide[Board, Item]\nRenamed.Subscribe(Name)\nShown.Subscribe(On)\nHidden.Subscribe(Off)\n' });

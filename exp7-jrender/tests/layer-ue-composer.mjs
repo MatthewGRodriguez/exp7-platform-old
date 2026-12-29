@@ -1,6 +1,6 @@
 /* The composer's agent bridge as an Unreal MCP toolset (ue/Plugins/Exp7Composer): Exp7's own plugin for the independently
  * maintained Unreal Engine fork exp7-platform. It offers an agent, through the editor's Unreal MCP server, what the bridge
- * script (the lean's composer-bridge block, exp7-bridge.py) lets it do today: the composer's view and app drafts and a
+ * script (ue/composer-13/exp7-bridge.py, the lean's composer-bridge block until 1.8.222) lets it do today: the composer's view and app drafts and a
  * layer's art files in the drafts folder on this computer, never the atlas repo, never a delete. Made-up data only.
  *
  * 1. Same bridge: the plugin's composer version, draft formats, limits, names and code file are the bridge script's, so a
@@ -22,7 +22,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Checks } from './lib/check.mjs';
-import { leanPath, leanText, blocksOf } from './lib/lean.mjs';
 import { scriptOnStandIn, STANDIN, bodyFromStandIn } from './lib/bridge_port.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -71,9 +70,8 @@ function buildCore(C) {
 
 export async function layerUeComposer() {
   const C = Checks('uecomposer');
-  const lean = leanPath();
-  const script = (blocksOf(leanText(lean)).find(b => b.key === 'composer-bridge') || {}).code || '';
-  C.ok('the lean has the bridge script (its composer-bridge block)', /^#!\/usr\/bin\/env python3/m.test(script), lean);
+  const script = fs.readFileSync(path.resolve(HERE, '../ue/composer-13/exp7-bridge.py'), 'utf8');
+  C.ok('the bridge script is there (ue/composer-13/exp7-bridge.py, the platform\'s until 1.8.222)', /^#!\/usr\/bin\/env python3/m.test(script));
   const core = read(path.join(SRC, 'Exp7BridgeCore.h')), coreCpp = read(path.join(SRC, 'Exp7BridgeCore.cpp'));
   const tool = read(path.join(SRC, 'Exp7ComposerToolset.cpp')), mod = read(path.join(SRC, 'Exp7ComposerModule.cpp'));
   const uplugin = JSON.parse(read(path.join(PLUGIN, 'Exp7Composer.uplugin'))), build = read(path.join(PLUGIN, 'Source/Exp7Composer/Exp7Composer.Build.cs'));

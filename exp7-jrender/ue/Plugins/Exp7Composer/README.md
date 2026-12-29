@@ -1,8 +1,11 @@
 # Exp7Composer: the composer's agent bridge as an Unreal MCP toolset
 
+**2026-12-29:** the platform's composer app, the other end of this bridge, went in 1.8.223: the composer is an MCP app now
+(`exp7-composer-mcp`). The plugin is as it was and still checked, but nothing on the platform connects to it any more.
+
 Exp7's composer bridge for the UE6 fork `exp7-platform`, the first step of the composer's integration with Unreal (botnotes,
 2026-12-20). It gives an agent, through the editor's built-in Unreal MCP server, what the bridge script
-(`exp7-bridge.py`, the lean's `composer-bridge` block) lets it do today, on the same drafts folder.
+(`ue/composer-13/exp7-bridge.py`) lets it do today, on the same drafts folder.
 
 **In the fork it is a module of Epic's Toolset Registry plugin**, `Engine/Plugins/Experimental/ToolsetRegistry/Source/Exp7Composer`
 (fork branch `local/exp7-composer-source`, local only), not this separate plugin. This folder is the copy the exp7-jrender
@@ -37,8 +40,7 @@ tests check; keep the two in step. The tools:
 - **The composer's setup prompt as an agent skill** (step 3, 2026-12-21): `skills/exp7-composer/SKILL.md` is the
   composer's own prompt, word for word, after a short preface: the editor is the bridge, so the agent skips the steps that
   start it, and uses these tools with `composer: 11`. The Toolset Registry publishes it to agents when
-  `AgentMarkdownSkills.Enabled` is on. It is made from the lean by `node tools/ue/make_skill.mjs`; when the composer
-  changes, the ueskill tests fail until it is made again.
+  `AgentMarkdownSkills.Enabled` is on. It was made from the lean's composer; the file is kept as 1.8.222 gave it.
 - `Source/Exp7Composer/Private/Exp7BridgeCore.*` and `Exp7BridgeServe.cpp` are standard C++ with no engine headers, so the
   exp7-jrender tests build and run them against the real bridge script (`node tests/run.mjs uecomposer uebridge`). The rest
   is the editor module (`Exp7ComposerModule.cpp`, `Exp7ComposerToolset.*`, `Exp7ComposerBridgeServer.*`).

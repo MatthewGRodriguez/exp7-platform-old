@@ -1,14 +1,15 @@
 {
   "format": "exp7-platform-release/1",
-  "version": "1.8.222",
+  "version": "1.8.223",
   "file": "exp7-platform/exp7-platform-lean.html",
-  "sha256": "19f972ebcaff594935ee4cfb5c3b04d24f04fbc3c3877198f3aae43e836d5d54",
+  "sha256": "6960160d69bda9429d71564f3aab1ece69d6018bc9d8170f4f5206e9ff39116c",
   "paused": {
     "file": "exp7-platform/exp7-paused-apps.json",
     "sha256": "108a0e444ff63bec3dba8ab4d6a0f459684fa02697c310616a1fa209dc21c0dd"
   },
   "minLauncherMajor": 1,
   "contains": {
+    "1.8.223": "The platform's composer app is gone (2026-12-29), language 15, no Rust change. Matthew: \"not yet, first let's remove the composer app from the platform, since the composer is now a mcp app.\" The editor, its bridge to an agent, its drafts, its art stages and its built-in record are out of the lean, about 325 kB. What draws and checks the views it made stays, for the public viewer and the person's apps made from views, which open and run as before. With no app to open the platform starts on the Apps list, which says so when nobody is signed in. Views, copies and layouts of the old kind can no longer be made, changed or deleted on the platform. The paused file is unchanged.",
     "1.8.222": "The public viewer's screens are a layout made in the composer (2026-12-29), composer 13, language 15, no Rust change. Matthew, 2026-12-28: \"The launcher, and viewer too\". The viewer file (launcher/exp7-viewer.html) holds the layout viewer and hands it to the platform, which goes on with it: Opening stays till what was shared is drawn whole, what went wrong is one plain sentence with Try again, and what was shared is on a white sheet over the layout's ground. A viewer file saved before brings no screens and is shown as before. The look is that layout's alone. The paused file is unchanged.",
     "1.8.221": "The platform's own screens run in the Shortcuts app's web view (2026-12-29), composer 13, language 15, no Rust change. That view runs no script in any frame that loads something, so in 1.8.220 the top bar and the Apps list were drawn there and did nothing. They are this program's own code, so they are now written into the page and held by tests to what a sealed box could do. A person's own layout app stays sealed; in a window that runs none of its boxes, it says to open the platform in Safari or Chrome. Also: the initials or picture no longer stay \"?\" when the launcher's key signs in while the platform is still starting. The paused file is unchanged.",
     "1.8.220": "The platform's own top bar, Apps list and app page are a layout made in the composer (2026-12-28), composer 13, language 15, no Rust change. Matthew, 2026-12-28: \"ideally we should be able to make the platform with the composer\". The file is exp7-platform/screens/platform.exp7-app.json, embedded whole, run sealed as every layout app is and filling the window. The shell keeps what its boxes share: the apps, the one open, who is signed in; the GitHub key stays in the shell's own account menu, which is as it was but opens at the right, with Debug in it. Its look is the layout's alone and no theme: the account menu and every other app look as before. PlatformChromeJR, the bar and picker drawn before, is out. The paused file is unchanged.",

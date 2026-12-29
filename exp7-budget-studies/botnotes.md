@@ -613,6 +613,14 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29, Claude (exp7-platform 1.8.223: the composer app is out of the platform)
+
+- PR #30 is merged. Matthew, asked about Change this: "not yet, first let's remove the composer app from the platform, since the composer is now a mcp app."
+- **Now:** the composer is `exp7-composer-mcp` alone, with its own `screen/geometry.js`. The lean keeps only what draws and checks views (`Exp7Composer`, 76 kB of 315) for the viewer and the apps made from views. `docs/circuit-language.md` "The composer" says what still holds.
+- With no app to open the platform starts on the Apps list. Its box in the layout `platform` says Not signed in yet when nobody is.
+- **Left, for Matthew:** the Unreal plugin (`exp7-jrender/ue/Plugins/Exp7Composer`) served the old composer and has nothing to talk to now; `lvMake` (zoom levels) is made by nothing but its tests.
+- **Next:** step 4 (Change this).
+
 ### 2026-12-29 07:45 CT, Claude (exp7-platform 1.8.222: the viewer's screens are made in the composer)
 
 - PR #29 is merged; Matthew signed in with a real key through his shortcut: "it's working now, signing in works too".
