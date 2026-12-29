@@ -1,6 +1,7 @@
 /* The composer's MCP server: its tools and its screen (one ui:// resource).
  * For the agent: open_composer (shows the screen), read_layout, read_image, write_result, read_result.
- * Only for the screen (visibility ["app"]): list_layouts, create_layout, save_layout, add_image.
+ * Only for the screen (visibility ["app"]): list_layouts, create_layout, save_layout, add_image,
+ * read_data, save_data. What the built boxes share is never given to the agent: it can hold someone's real data.
  * find_schedule comes with step 5. */
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerAppTool, registerAppResource, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
@@ -9,7 +10,7 @@ import type { Geometry } from './geometry.js';
 import { Layouts, type Read, type Result } from './layouts.js';
 
 export const NAME = 'exp7-composer';
-export const VERSION = '0.5.1';
+export const VERSION = '0.6.0';
 export const SCREEN_URI = 'ui://exp7-composer/composer.html';
 
 export const INSTRUCTIONS = [
@@ -95,7 +96,7 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
 
   registerAppTool(server, 'write_result', {
     title: 'Put what you built in its box',
-    description: 'Saves what you built for one box; the composer shows it in the box. One self-contained file: html (a page of its own, scripts and styles inline, nothing loaded from outside), svg, or png, jpg or webp. It is drawn at the box\'s own size, w x h pixels, where the artboard is 1200 across: on a phone artboard body text is about 48 px. Fill the whole box and let the page fit when the box is resized (100% wide and high, no outer margin). It replaces what was built for this box and touches no other box. An html page has globalThis.exp7 from the start, its one way to anything outside itself: exp7.page(pageId) shows a page (ids are in pages; in Preview only); exp7.set(key, value) and exp7.get(key) are data every box of the layout shares, any JSON, kept while the composer is open; exp7.watch(key, f) calls f(value) now and on each change, from any box; exp7.send(boxId or groupId, name, value) reaches boxes on any page, which hear it with exp7.on(name, f(value, from)). Every built box runs from when the composer opens and keeps running while another page is shown; it starts afresh when it is built again or the composer opens again. There is no localStorage.',
+    description: 'Saves what you built for one box; the composer shows it in the box. One self-contained file: html (a page of its own, scripts and styles inline, nothing loaded from outside), svg, or png, jpg or webp. It is drawn at the box\'s own size, w x h pixels, where the artboard is 1200 across: on a phone artboard body text is about 48 px. Fill the whole box and let the page fit when the box is resized (100% wide and high, no outer margin). It replaces what was built for this box and touches no other box. An html page has globalThis.exp7 from the start, its one way to anything outside itself: exp7.page(pageId) shows a page (ids are in pages; in Preview only); exp7.set(key, value) and exp7.get(key) are data every box of the layout shares, any JSON, saved with the layout and there again next time (keep the shape of a key that boxes built before use; you can\'t read the values); exp7.watch(key, f) calls f(value) now and on each change, from any box; exp7.send(boxId or groupId, name, value) reaches boxes on any page, which hear it with exp7.on(name, f(value, from)). Every built box runs from when the composer opens and keeps running while another page is shown; it starts afresh when it is built again or the composer opens again, so what must last goes in the shared data. There is no localStorage.',
     inputSchema: z.object({ layout: layoutId, box: boxId, ask: z.string().describe('The box\'s value in asks, from the read_layout you built it from.'), kind: z.enum(['html', 'svg', 'png', 'jpg', 'webp']),
       content: z.string().describe('The file: its text for html and svg, base64 for a picture. At most 1 MiB.') }),
     _meta: { ui: { visibility: ['model'] } }
@@ -123,6 +124,21 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
     annotations: { readOnlyHint: true },
     _meta: { ui: { visibility: ['app'] } }
   }, async () => { const l = layouts.list(); return { content: [text(l.length + ' layouts.')], structuredContent: { layouts: l } }; });
+
+  registerAppTool(server, 'read_data', {
+    title: 'Read what the boxes share',
+    description: 'Screen only. The shared data of a layout\'s built boxes.',
+    inputSchema: z.object({ layout: layoutId }),
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ['app'] } }
+  }, async ({ layout }) => { const r = layouts.readData(layout); return r.ok ? { content: [text('The shared data.')], structuredContent: { data: r.value } } : failed(r.why); });
+
+  registerAppTool(server, 'save_data', {
+    title: 'Save what the boxes share',
+    description: 'Screen only. Sets some keys of a layout\'s shared data and takes some away; the others stay as they are.',
+    inputSchema: z.object({ layout: layoutId, set: z.record(z.string(), z.unknown()), gone: z.array(z.string()) }),
+    _meta: { ui: { visibility: ['app'] } }
+  }, async ({ layout, set, gone }) => { const r = layouts.writeData(layout, set, gone); return r.ok ? { content: [text('Saved.')], structuredContent: {} } : failed(r.why); });
 
   registerAppTool(server, 'add_image', {
     title: 'Add a reference image',

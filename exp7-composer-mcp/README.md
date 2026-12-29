@@ -38,6 +38,7 @@ tools and resources only: no Roots, Sampling, Logging or HTTP+SSE. It answers a 
 | `write_result` | the agent | Puts one self-contained file in one box: html, svg, png, jpg or webp, up to 1 MiB. |
 | `read_result` | the agent and the screen | What is built for a box. |
 | `list_layouts` | the screen only (`visibility: ["app"]`) | The layouts, for the tabs. |
+| `read_data`, `save_data` | the screen only | What the built boxes share. A save sets the keys that changed and leaves the others. |
 | `create_layout` | the screen only (`visibility: ["app"]`) | Makes a new layout: phone portrait artboard, one box. |
 | `save_layout` | the screen only (`visibility: ["app"]`) | Saves the whole layout, only if every check passes and the file is still the one the screen read (`rev`, the sha256 of its bytes, which every read gives). |
 | `add_image` | the screen only (`visibility: ["app"]`) | Keeps a PNG, JPEG or WebP in a box's folder and gives its name. |
@@ -49,6 +50,7 @@ tools and resources only: no Roots, Sampling, Logging or HTTP+SSE. It answers a 
 ```
 <data folder>/<layout id>/layout.json                      exp7-composer-layout/1
 <data folder>/<layout id>/<box id>/images/<name>           reference images
+<data folder>/<layout id>/data.json                       what the built boxes share: { format, data }
 <data folder>/<layout id>/<box id>/result.json             what is built: { format, file, ask }
 <data folder>/<layout id>/<box id>/result-<sha>.<kind>     the file itself; the ones before stay
 ```
@@ -90,8 +92,13 @@ A built html page has `exp7` (`screen/link.js`), its one way to anything outside
 | `exp7.on(name, f)` | `f(value, from)` when a box sends that here. |
 
 Every built box runs from when the composer opens, and keeps running, out of sight, while another page is shown. It starts
-afresh when it is built again or the composer opens again. The shared data lasts as long as the composer is open and is not
-saved. A call that can't be done changes nothing, and the status line says why.
+afresh when it is built again or the composer opens again. The shared data is saved as it
+changes, in `data.json` in the layout's folder, and is there the next time. It can be someone's real data, so it stays on the
+computer: the agent has no tool that reads it, and it does not belong in this repository. Take the file away to start clean.
+This is for a layout while it is being built. On the platform, the same `exp7.set` must save to the user's own public repo (Matthew,
+2026-12-28), encrypted first, as the platform saves its user apps' data now (`exp7-app-v1/apps/<ID>/atlas.sealed.json`). That is
+not built yet.
+A call that can't be done changes nothing, and the status line says why.
 
 ### Rules it keeps
 

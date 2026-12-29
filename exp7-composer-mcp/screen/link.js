@@ -6,7 +6,7 @@
  *   exp7.send(to, name, v)      to a box, or to every box of a group, on any page
  *   exp7.on(name, f)            f(v, from) when a box sends that here
  *   exp7.box                    this box's id
- * The shared data is the composer's, for as long as it is open. Strict fail: a call that can't be done changes nothing, and a
+ * The shared data is the composer's, saved with the layout. Strict fail: a call that can't be done changes nothing, and a
  * function of the page's that fails, fails alone. */
 (function (root) {
   'use strict';

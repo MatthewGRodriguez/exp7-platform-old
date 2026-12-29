@@ -1238,3 +1238,7 @@
 ## 2026-12-28 — exp7-composer-mcp 0.5.1: built boxes keep running when the page is turned (tests)
 
 - `tests/layer-composer-mcp.mjs`: the same frames after turning pages, sends to any page, no jump from a page out of sight. No lean change.
+
+## 2026-12-28 — exp7-composer-mcp 0.6.0: the shared data is saved (tests)
+
+- `tests/layer-composer-mcp.mjs`: saving, two composers at once, refusals, a damaged file, the host closing the composer. No lean change.

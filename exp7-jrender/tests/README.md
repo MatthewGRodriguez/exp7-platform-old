@@ -273,7 +273,8 @@ the repo's root, beside `exp7-platform/` and `exp7-budget-studies/`). Exit code 
   (or while the host changes) keeps moving and is saved, a save keeps the boxes that failed to read, a chat opened again shows the
   file as it is now, a save made from an older file is refused, and a press that moves nothing saves nothing. From 0.2.0 (step 2):
   every edit from the screen, changes run again on a file changed elsewhere, reference images, and 3,000 random changes of the
-  model, each checked by the server's own rules and undone. From 0.5.0 (links): built pages jump, share data and send to
+  model, each checked by the server's own rules and undone. From 0.6.0 (saved): the shared data is on disk
+  for the next composer, two composers keep each other's keys, and a damaged data.json is left alone. From 0.5.0 (links): built pages jump, share data and send to
   each other through the composer, four bad calls change nothing, and a group's or page's brief marks its boxes only. From 0.4.0 (pages): a page shows and orders
   only its own boxes, and Undo brings a removed page back. From 0.3.0 (step 3): a result written for one box changes no other file,
   shows by itself in a sandboxed frame after Send, and is marked when its brief changes; seven bad ones are refused. jsdom has no layout engine: the stage's size is

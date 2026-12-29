@@ -26,6 +26,8 @@
  *   back; a layout without pages is saved without them, and pages change no box's ask.
  * - 0.5.0 (links): a built page asks the composer for a page, shares data and sends to other boxes, and each call that can't be done
  *   changes nothing and says why; a group and a page have briefs, which are part of what their boxes ask for, and no others.
+ * - 0.6.0 (saved): the shared data is on disk a moment after a box sets it and there for the next composer; a save touches the keys it
+ *   names and no others, and a data.json that does not read is left as it is.
  * jsdom has no layout engine: the stage's size is given (640 wide), not measured, and pointer events are synthetic. A real
  * host (Claude Desktop) is checked by Matthew on his Mac. Made-up data only. */
 import { Checks } from './lib/check.mjs';
@@ -102,16 +104,16 @@ export async function layerComposerMcp() {
   const old = raw(), init = await old.req('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } }); old.note('notifications/initialized');
   C.ok('a 2025-era initialize is served', init.result && init.result.serverInfo.name === 'exp7-composer' && !!init.result.capabilities.tools && !init.result.capabilities.logging, JSON.stringify(init).slice(0, 300));
   const tools = (await old.req('tools/list', {})).result.tools, tool = n => tools.find(t => t.name === n);
-  C.ok('tools: open_composer, read_layout, read_image, write_result, read_result; list_layouts, create_layout, save_layout, add_image', tools.map(t => t.name).sort().join() === 'add_image,create_layout,list_layouts,open_composer,read_image,read_layout,read_result,save_layout,write_result', tools.map(t => t.name).join());
+  C.ok('tools: open_composer, read_layout, read_image, write_result, read_result; list_layouts, create_layout, save_layout, add_image, read_data, save_data', tools.map(t => t.name).sort().join() === 'add_image,create_layout,list_layouts,open_composer,read_data,read_image,read_layout,read_result,save_data,save_layout,write_result', tools.map(t => t.name).join());
   C.ok('open_composer shows the ui:// screen', tool('open_composer')._meta.ui.resourceUri === 'ui://exp7-composer/composer.html');
   C.ok('read_layout and read_image are for the agent and the screen; create_layout, save_layout and add_image for the screen only',
-    tool('read_image')._meta.ui.visibility.join() === 'model,app' && tool('add_image')._meta.ui.visibility.join() === 'app' && tool('list_layouts')._meta.ui.visibility.join() === 'app' && tool('write_result')._meta.ui.visibility.join() === 'model' && tool('read_layout')._meta.ui.visibility.join() === 'model,app' && tool('create_layout')._meta.ui.visibility.join() === 'app' && tool('save_layout')._meta.ui.visibility.join() === 'app');
+    tool('read_image')._meta.ui.visibility.join() === 'model,app' && tool('add_image')._meta.ui.visibility.join() === 'app' && tool('list_layouts')._meta.ui.visibility.join() === 'app' && tool('read_data')._meta.ui.visibility.join() === 'app' && tool('save_data')._meta.ui.visibility.join() === 'app' && tool('write_result')._meta.ui.visibility.join() === 'model' && tool('read_layout')._meta.ui.visibility.join() === 'model,app' && tool('create_layout')._meta.ui.visibility.join() === 'app' && tool('save_layout')._meta.ui.visibility.join() === 'app');
   const res = (await old.req('resources/read', { uri: 'ui://exp7-composer/composer.html' })).result.contents[0];
   C.ok('the screen is served as text/html;profile=mcp-app, byte for byte the built file, inline and fullscreen', res.mimeType === 'text/html;profile=mcp-app' && res.text === html && res._meta.ui.availableDisplayModes.join() === 'inline,fullscreen');
   old.end();
   const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} };
   const neu = raw(), disc = await neu.req('server/discover', { _meta: META }), tl2 = await neu.req('tools/list', { _meta: META });
-  C.ok('a 2026-07-28 server/discover is served, and tools/list after it', !!disc.result && disc.result.supportedVersions.includes('2026-07-28') && tl2.result.tools.length === 9, JSON.stringify(disc).slice(0, 300));
+  C.ok('a 2026-07-28 server/discover is served, and tools/list after it', !!disc.result && disc.result.supportedVersions.includes('2026-07-28') && tl2.result.tools.length === 11, JSON.stringify(disc).slice(0, 300));
   neu.end();
 
   /* ---- the screen in jsdom, with the SDK's host side and an MCP client to the real server ---- */
@@ -427,6 +429,25 @@ export async function layerComposerMcp() {
     const bad9 = [await put9({ ...l, briefs: { page9: 'x' } }), await put9({ ...l, briefs: {} }), await put9({ ...l, briefs: { page1: ' ' } }), await put9({ ...l, groups: [{ ...l.groups[0], brief: 5 }] })];
     C.ok('a brief for a page that is not there, an empty one or one that is not text is not read', bad9.every(x => x), bad9.join()); await put9(l); }
   C.ok('a page brief on a layout without pages puts it on page 1', (() => { const l = readFile('proof'), n = Md.run(G, l, { do: 'pagebrief', id: '', was: '', to: 'x' }); return !l.pages && n.pages.join() === 'page1' && n.briefs.page1 === 'x' && n.boxes.every(b => b.page === 'page1'); })());
+
+  /* ---- 0.6.0: the shared data is saved ---- */
+  { const at = path.join(data, 'joined', 'data.json'), disk = () => JSON.parse(fs.readFileSync(at, 'utf8')).data;
+    C.ok('what the boxes shared before is on disk, and the one refused is not', JSON.stringify(disk()) === '{"count":3}', fs.readFileSync(at, 'utf8').slice(0, 200));
+    const open10 = async () => { const s = await ready('joined'); await s.until(() => s.w.document.querySelectorAll('.box iframe').length === 4, 'the built pages run'); return s; };
+    const send10 = async (s, id, m) => { const ev = new s.w.MessageEvent('message', { data: m }); Object.defineProperty(ev, 'source', { value: s.$('.box[data-id=' + id + '] iframe').contentWindow }); s.w.dispatchEvent(ev); };
+    const s10 = await open10(), s11 = await open10();
+    C.ok('a composer opened later starts its pages with it', /"data":\{"count":3\}/.test(s10.$('.box[data-id=a] iframe').srcdoc));
+    await send10(s10, 'a', { exp7: 'set', key: 'left', there: true, value: { x: '</script>' } }); await send10(s11, 'b', { exp7: 'set', key: 'right', there: true, value: 2 }); await send10(s11, 'b', { exp7: 'set', key: 'count', there: false }); await rest(700);
+    C.ok('two composers open at once keep each other\'s keys, and a key taken away is gone', JSON.stringify(disk()) === '{"left":{"x":"</script>"},"right":2}', JSON.stringify(disk()));
+    s10.$('.box[data-id=c] iframe').contentWindow.postMessage = m => { s10.heard = m; }; s10.w.document.dispatchEvent(new s10.w.Event('visibilitychange')); await rest(100);
+    C.ok('a composer come back to hears what the other one saved', s10.heard && s10.heard.exp7 === 'data' && s10.heard.data.right === 2 && !('count' in s10.heard.data), JSON.stringify(s10.heard));
+    await send10(s10, 'a', { exp7: 'set', key: 'last', there: true, value: 1 }); await s10.bridge.teardownResource({}); C.ok('the host closing the composer waits for the save', disk().last === 1, JSON.stringify(disk()));
+    s10.close(); s11.close();
+    const bad = await Promise.all([call('save_data', { layout: 'joined', set: { '../x': 1 }, gone: [] }), call('save_data', { layout: 'joined', set: { big: 'x'.repeat(1048576) }, gone: [] }), call('save_data', { layout: 'nolayout', set: { a: 1 }, gone: [] })]);
+    C.ok('a bad name, too much data or no such layout is refused and nothing is written', bad.every(x => x.isError === true) && Object.keys(disk()).join() === 'left,right,last');
+    fs.writeFileSync(at, '{"format":'); const s12 = await open10(); const said = s12.$('#status').textContent; await send10(s12, 'a', { exp7: 'set', key: 'n', there: true, value: 1 }); await rest(600);
+    C.ok('a data.json that does not read is left as it is, said, and the boxes still run', /did not read, so it is left as it is/.test(said) && fs.readFileSync(at, 'utf8') === '{"format":' && s12.got.errors.length === 0, said);
+    s12.close(); C.ok('the agent\'s read_layout never holds the shared data', !/"left"|<\/script>/.test(JSON.stringify(await call('read_layout', { layout: 'joined' })))); }
 
   /* the model alone: 3,000 random changes, each layout it gives passes the server's own check, and undo gives back the one before */
   { const { Layouts } = await import(pathToFileURL(dist('layouts.js')).href), LS = new Layouts(G, data), pickOf = a => a[Math.floor(rnd() * a.length)], wrong = []; let l = readFile('saves'), did = 0;

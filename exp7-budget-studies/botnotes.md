@@ -613,6 +613,13 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-28 22:05 CT, Claude (exp7-composer-mcp 0.6.0: the shared data is saved while a layout is built)
+
+- PR #24 is merged and 0.5.1 runs on Matthew's Mac: "ok it works" (the game keeps its place when pages are turned).
+- **Now:** what the built boxes share is saved in `data.json` in the layout's folder on the computer, by key, and is there the next time. The agent has no tool that reads it, since it can hold real data.
+- **Matthew, his words (21:45 CT):** "it needs to save to the user public repo on the actual platform". So `data.json` is only for a layout being built. On the platform, `exp7.set` in a finished app must go to that user's repo, sealed first, as 1.8.200 does for user apps (`ubSeal`, `exp7-app-v1/apps/<ID>/atlas.sealed.json`).
+- **Not built:** a composer layout running as an app on the platform. **To settle:** `createDataRepo` makes a new user's repo private, and he says public.
+
 ### 2026-12-28 21:50 CT, Claude (exp7-composer-mcp 0.5.1: built boxes keep running when the page is turned)
 
 - PR #23 is merged and 0.5.0 runs on Matthew's Mac. He had a box on page 3 show the best score of the game on page 2, and found that "each time I switch pages the game resets".

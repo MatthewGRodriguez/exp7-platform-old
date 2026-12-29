@@ -3,6 +3,7 @@
  *   DIR/<layout id>/<box id>/images/<name>   a box's reference images
  *   DIR/<layout id>/<box id>/result.json     what was built for the box (exp7-composer-result/1), naming one file beside it,
  *                                            result-<what is in it>.<kind>
+ *   DIR/<layout id>/data.json     what its built boxes share (exp7-composer-data/1), one value a key; only the screen reads it
  * The fields follow the composer's view drafts (exp7-view-draft/6): a box is { id, name, box, depth } as a layer is, plus its
  * brief, and, when it has them, its group and its images. A layout with groups lists them. A layout with pages lists their ids, in
  * order, and each of its boxes names the one it is on; a layout without is one page.
@@ -35,6 +36,10 @@ export interface Built { kind: Kind; file: string; ask: string }
 /* what a read gives: the layout with every box that passed, each box that failed with why, which file it was (rev, the sha256
  * of its bytes), what each box asks for now (asks), and what is built, for every box folder that holds a result (results) */
 export interface Read { layout: Layout; failed: Failed[]; rev: string; asks: Record<string, string>; results: Record<string, Built> }
+/* bound driven, as screen/link.js has them: a name is at most 80 characters, and all of a layout's shared data at most 1 MiB as
+ * JSON; the file, laid out on lines and in UTF-8, at most 16 */
+export const DATA_FORMAT = 'exp7-composer-data/1', MAX_DATA = 1048576, MAX_FILE_DATA = 16 * MAX_DATA;
+const KEY = /^[A-Za-z][A-Za-z0-9_.]{0,79}$/;
 /* passed: the entries of the file's list that passed, as the file has them */
 type Checked = Pick<Read, 'layout' | 'failed'> & { passed: unknown[] };
 const RESULT = /^result-[0-9a-f]{16}\.(html|svg|png|jpg|webp)$/, ASK = /^[0-9a-f]{12}$/;
@@ -243,6 +248,32 @@ export class Layouts {
     const f = this.boxFolder(id, box, [], false); if (!f.ok) return f;
     const r = this.result(path.dirname(f.value), box); if (!r) return fail('nothing is built for box ' + box);
     return { ok: true, value: { ...r, content: fs.readFileSync(path.join(f.value, r.file), r.kind === 'html' || r.kind === 'svg' ? 'utf8' : 'base64') } };
+  }
+
+  /* data(folder) -> data.json's keys and values as they are, {} when there is none yet, or why it does not read */
+  private data(folder: string): Result<Record<string, unknown>> {
+    const at = path.join(folder, 'data.json'), st = fs.lstatSync(at, { throwIfNoEntry: false });
+    if (!st) return { ok: true, value: {} };
+    if (!st.isFile() || st.size > MAX_FILE_DATA) return fail('data.json is not a plain file of at most ' + MAX_FILE_DATA + ' bytes');
+    let x: unknown; try { x = JSON.parse(fs.readFileSync(at, 'utf8')); } catch (e) { return fail('data.json is not JSON: ' + (e as Error).message); }
+    if (!exactKeys(x, ['format', 'data']) || x.format !== DATA_FORMAT || x.data === null || typeof x.data !== 'object' || Array.isArray(x.data)) return fail('data.json is not exactly { format: ' + DATA_FORMAT + ', data }');
+    return { ok: true, value: x.data as Record<string, unknown> };
+  }
+  readData(id: string): Result<Record<string, unknown>> {
+    const f = this.folder(id); if (!f.ok) return f; const d = this.data(f.value); if (!d.ok) return d;
+    /* a value under a name that can't be one is not given; it stays in the file */
+    return { ok: true, value: Object.fromEntries(Object.entries(d.value).filter(([k]) => KEY.test(k))) };
+  }
+  /* writeData(id, set, gone) -> these keys set and those taken away, in the data as it is on disk now: every other key stays, so
+   * two composers open at once lose nothing of each other's but a key they both set (the later one is kept). A data.json that
+   * does not read is not written over. */
+  writeData(id: string, set: Record<string, unknown>, gone: string[]): Result<null> {
+    const f = this.folder(id); if (!f.ok) return f; const d = this.data(f.value); if (!d.ok) return d;
+    if (![...Object.keys(set), ...gone].every(k => KEY.test(k))) return fail('a shared value\'s name is a letter, then letters, digits, _ or ., 80 characters at most');
+    const data = { ...d.value, ...set }; gone.forEach(k => { delete data[k]; });
+    if (JSON.stringify(data).length > MAX_DATA) return fail('the shared data would be over ' + MAX_DATA + ' characters');
+    const w = atomicWrite(f.value, 'data.json', JSON.stringify({ format: DATA_FORMAT, data }, null, 2) + '\n');
+    return w ? fail(w) : { ok: true, value: null };
   }
 
   /* images(id, box, make) -> the folder of a box's reference images, checked to be plain folders inside the layout's */
