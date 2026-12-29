@@ -1045,6 +1045,42 @@ void FVerseContentSourceSpec::Define()
 			TestEqualSensitive(TEXT("A subfolder of a plugin is the Verse path of the plugin with the subfolder"),
 				ContentSource->ConvertContentBrowserSearch(TEXT("Path:") + FString(PropsFolderPath.ToView()) + TEXT("...")), TEXT("path:") + Plugin->GetVersePath() + TEXT("/Props"));
 		});
+
+		It("Converts a query after the first NAME_SIZE characters of a saved search", [this]()
+		{
+			FString Words;
+			while (Words.Len() < NAME_SIZE)
+			{
+				Words += TEXT("Rock ");
+			}
+			TestEqualSensitive(TEXT("The query at the end converts"), ContentSource->ConvertContentBrowserSearch(Words + TEXT("Path:'/All'...")), Words + TEXT("path:/"));
+		});
+
+		It("Keeps a saved search with a word of NAME_SIZE characters as it is", [this]()
+		{
+			// The reader of the old search makes an FName of the key of the long word
+			const FString SearchText = TEXT("Path:'/All'... ") + FString::ChrN(NAME_SIZE, TEXT('a')) + TEXT("=Rock Path:'/All'...");
+			TestEqualSensitive(TEXT("The saved search stays"), ContentSource->ConvertContentBrowserSearch(SearchText), SearchText);
+		});
+
+		It("Keeps a saved search with a quoted key of NAME_SIZE characters with spaces as it is", [this]()
+		{
+			// The reader of the old search makes an FName of the quoted key, spaces included
+			FString QuotedKey = TEXT("\"");
+			while (QuotedKey.Len() <= NAME_SIZE)
+			{
+				QuotedKey += TEXT("a ");
+			}
+			const FString SearchText = TEXT("Path:'/All'... ") + QuotedKey + TEXT("\"=Rock");
+			TestEqualSensitive(TEXT("The saved search stays"), ContentSource->ConvertContentBrowserSearch(SearchText), SearchText);
+		});
+
+		It("Keeps a saved search with brackets deeper than 32 brackets as it is", [this]()
+		{
+			// The reader of the old search compiles each bracket in a call of its own, with room for each word after it
+			const FString SearchText = TEXT("Path:'/All'... AND ") + FString::ChrN(33, TEXT('(')) + TEXT("Path:'/All'...") + FString::ChrN(33, TEXT(')'));
+			TestEqualSensitive(TEXT("The saved search stays"), ContentSource->ConvertContentBrowserSearch(SearchText), SearchText);
+		});
 	});
 
 	// Each test stages a test mount point with the Verse path <test domain>/Mount, its module, and asset rows in its folders

@@ -361,7 +361,8 @@ public:
 	const TOptional<FCollectionRef>& GetActiveCollection() const;
 
 	// Returns the search of the view as the search of a new dynamic collection: its active badges, its search text, and a path query for
-	// each current location. The pills of the Filters panel stay out
+	// each current location. The pills of the Filters panel stay out. Empty for a search past the limits of
+	// FRowTextSearch::IsReadableSearchText
 	FString MakeDynamicCollectionQuery() const;
 
 	// Walks up the NavigationHierarchy from the given row. Returns the chain from RootLocation down to that row, both included.
@@ -622,8 +623,13 @@ private:
 	TSharedRef<SWidget> MakeSaveSearchMenu();
 
 	// Returns the queries of the active badges which a new palette or dynamic collection saves, with a path badge for each current
-	// location, as the search lists the rows below them, unless a badge already sets a path or a collection is active
-	TArray<FString> GetBadgeQueriesToSave() const;
+	// location, as the search lists the rows below them, unless a saved badge already sets a path or a collection is active. Leaves out the
+	// queries of the pinned filters when bLeavesOutPinnedQueries is set, but not a query which the search of the active dynamic
+	// collection holds
+	TArray<FString> GetBadgeQueriesToSave(bool bLeavesOutPinnedQueries) const;
+
+	// Returns true if the saved search of the active dynamic collection holds Query, such as "type:mesh" or "not(type:mesh)"
+	bool IsCollectionSearchQuery(FStringView Query) const;
 
 	// Adds the palette entries of the right-click menu of SelectedRows: save them as a palette, add them to one, remove them from this one
 	void AddPaletteMenuEntries(FMenuBuilder& MenuBuilder, TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) const;
@@ -1128,8 +1134,14 @@ private:
 	// The saved search of the active dynamic collection, when the view last put it in its search. Unset for a static collection
 	TOptional<FString> ActiveDynamicQuery;
 
+	// The query of each badge which the saved search of the active dynamic collection made, such as "type:mesh", with no "not(...)"
+	TArray<FString> CollectionSearchQueries;
+
 	// The rows of the active static collection which the item list was made with
 	TArray<UE::Editor::DataStorage::RowHandle> ListedCollectionRows;
+
+	// The rows of ListedCollectionRows and the locations above them, when the item list was made
+	TSet<UE::Editor::DataStorage::RowHandle> ListedCollectionPathRows;
 
 	// The active static collection and the child collections which gave ListedCollectionRows
 	TArray<FCollectionNameType> ListedCollections;
