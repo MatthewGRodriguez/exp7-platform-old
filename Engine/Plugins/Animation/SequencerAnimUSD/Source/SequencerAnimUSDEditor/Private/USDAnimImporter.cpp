@@ -5480,7 +5480,7 @@ namespace UE::SequencerAnimUSD
 					break;
 				}
 				// Section-relative keys keep their sequence times when the section's origin moves
-				if (OldOrigin && Task.Channel)
+				if (OldOrigin)
 				{
 					const FFrameNumber OriginDelta = GetRelativeOrigin(*Task.RelativeSection) - *OldOrigin;
 					if (OriginDelta.Value != 0)
