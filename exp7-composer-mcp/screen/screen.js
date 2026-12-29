@@ -9,11 +9,11 @@
   var G = globalThis.Exp7ComposerGeometry, Md = globalThis.Exp7ComposerModel, Lk = globalThis.Exp7ComposerLink, M = globalThis.Exp7McpApps;
   var $ = function (id) { return document.getElementById(id); };
   /* bound driven: inline the composer is this tall; fullscreen it is the window. PANEL: the panel's width beside the artboard */
-  var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600, ASK_MS = 3000, ASK_FOR = 30 * 60000;
+  var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600, ASK_MS = 3000, ASK_FOR = 30 * 60000, DATA_MS = 400;
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
-    asks: {}, results: {}, built: {}, preview: false, watch: null, layouts: [], data: {} };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.5.1' }, {}, { autoResize: true });
+    asks: {}, results: {}, built: {}, preview: false, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {} };
+  var app = new M.App({ name: 'Exp7 composer', version: '0.6.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
@@ -133,6 +133,8 @@
   function result(e, b) {
     var r = Object.prototype.hasOwnProperty.call(st.results, b.id) ? st.results[b.id] : null, key = r && st.layout.id + '/' + b.id + '/' + r.file, d = e.querySelector('.result'), x = shown(b), edge = st.preview ? 0 : e.classList.contains('picked') ? 2 : 1;
     if (d && d.dataset.key !== key) { d.remove(); d = null; }
+    /* a page starts with the shared data, so that is read first */
+    if (r && r.kind === 'html' && !st.data[st.layout.id]) { pull(st.layout.id); return; }
     if (r && !d && st.built[key]) {
       d = document.createElement('div'); d.className = 'result'; d.dataset.key = key; var c = st.built[key], m;
       if (r.kind === 'html') { m = document.createElement('iframe'); m.setAttribute('sandbox', 'allow-scripts'); m.srcdoc = Lk.wrap(c, b.id, data()); m.tabIndex = -1; }
@@ -150,7 +152,31 @@
     if (d) Object.assign(d.style, { left: -edge + 'px', top: -edge + 'px', margin: edge + 'px', width: x.w + 'px', height: x.h + 'px', transform: 'scale(' + (x.w * st.frame.s - 2 * edge) / x.w + ',' + (x.h * st.frame.s - 2 * edge) / x.h + ')' });
   }
   /* ---- what a built box does to the others (link.js): each message is from a built page of this layout, and is done or named with why ---- */
-  function data() { return st.data[st.layout.id] || (st.data[st.layout.id] = {}); }
+  function data() { return st.data[st.layout.id]; }
+  /* pull(id): the layout's shared data as it is on disk, for the pages to start with, or for the ones running to hear what another
+   * composer changed. Data that does not read is left alone: the boxes share what they set till the composer closes */
+  function pull(id) {
+    if (st.loading[id] || st.dirty[id]) return; st.loading[id] = true; var before = st.data[id];
+    tool('read_data', { layout: id }).then(function (r) {
+      st.loading[id] = false; if (st.data[id] !== before) return;
+      if (r.isError) { if (before) return; st.shut[id] = true; say('The shared data did not read, so it is left as it is and nothing is saved: ' + text(r), true); }
+      st.data[id] = r.isError ? {} : r.structuredContent.data;
+      if (st.layout.id !== id) return; if (before) frames().forEach(function (f) { f.win.postMessage({ exp7: 'data', data: st.data[id] }, '*'); }); else draw();
+    }, function (e) { st.loading[id] = false; say('The shared data did not read: ' + e.message, true); });
+  }
+  /* store(): every key changed since the last save, with the value it has now; a layout at a time. One that did not get through
+   * waits for the next change; one refused is said, and stays as it is here till the composer closes */
+  var storing = null, storeAt = null;
+  function store() {
+    clearTimeout(storeAt); storeAt = null; if (storing) return storing.then(store);
+    var id = Object.keys(st.dirty)[0]; if (id === undefined) return Promise.resolve();
+    var keys = Object.keys(st.dirty[id]), all = st.data[id], set = {}, gone = []; delete st.dirty[id];
+    keys.forEach(function (k) { if (Lk.own(all, k)) set[k] = all[k]; else gone.push(k); });
+    storing = tool('save_data', { layout: id, set: set, gone: gone }).then(function (r) { storing = null; if (r.isError) say('The shared data was not saved: ' + text(r), true); return store(); },
+      function (e) { storing = null; keys.forEach(function (k) { (st.dirty[id] = st.dirty[id] || {})[k] = true; }); say('The shared data is not saved yet: ' + e.message, true); });
+    return storing;
+  }
+  function changed(key) { var id = st.layout.id; if (st.shut[id]) return; (st.dirty[id] = st.dirty[id] || {})[key] = true; if (!storeAt) storeAt = setTimeout(store, DATA_MS); }
   function frames() { return Array.prototype.map.call($('stage').querySelectorAll('.result > iframe'), function (f) { return { id: f.closest('.box').dataset.id, win: f.contentWindow }; }); }
   window.addEventListener('message', function (ev) {
     var m = ev.data; if (!st.layout || !m || typeof m !== 'object' || typeof m.exp7 !== 'string') return;
@@ -159,7 +185,7 @@
     function post(f, x) { f.win.postMessage(x, '*'); }
     if (m.exp7 === 'hello') post(from, { exp7: 'data', data: data() });
     else if (m.exp7 === 'set') {
-      var next = Lk.set(data(), m); if (typeof next === 'string') no(next + ', so it was not set'); else st.data[st.layout.id] = next;
+      var next = Lk.set(data(), m); if (typeof next === 'string') no(next + ', so it was not set'); else if (!Md.same(next, data())) { st.data[st.layout.id] = next; changed(m.key); }
       /* everyone hears it as it is now, the one that set it too: refused, it is back to what it was */
       var there = typeof m.key === 'string' && Lk.own(data(), m.key);
       all.forEach(function (f) { if (f === from || typeof next !== 'string') post(f, { exp7: 'set', key: m.key, there: there, value: there ? data()[m.key] : undefined, yours: f === from }); });
@@ -406,7 +432,10 @@
       if (w && !Md.toBuild(st.layout, st.asks, st.results).some(function (b) { return w.ids.indexOf(b.id) >= 0; })) { st.watch = null; draw(); say('Built: ' + (w.ids.length === 1 ? 'the box' : 'all ' + w.ids.length + ' boxes') + ' you sent.'); }
     }, function () { /* the next look finds out */ });
   }
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && st.layout) look(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) store(); else if (st.layout) { look(); if (st.data[st.layout.id]) pull(st.layout.id); } });
+  window.addEventListener('pagehide', store);
+  /* the host closes the composer: what is not saved yet goes first */
+  app.onteardown = function () { take(true); return store().then(function () { return {}; }); };
   $('preview').addEventListener('click', function () { take(true); st.preview = !st.preview; st.grouping = false; draw(); say(st.preview ? 'Preview: what is built, live. Press the eye again to edit.' : 'Back to editing.'); });
 
   /* ---- layouts: a tab each ---- */
