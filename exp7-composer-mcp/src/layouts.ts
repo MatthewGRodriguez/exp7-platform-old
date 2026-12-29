@@ -1,6 +1,8 @@
 /* Layouts on disk: one folder per layout, under the data folder the server was started with.
  *   DIR/<layout id>/layout.json   (exp7-composer-layout/1)
  *   DIR/<layout id>/<box id>/images/<name>   a box's reference images
+ *   DIR/<layout id>/<box id>/result.json     what was built for the box (exp7-composer-result/1), naming one file beside it,
+ *                                            result-<what is in it>.<kind>
  * The fields follow the composer's view drafts (exp7-view-draft/6): a box is { id, name, box, depth } as a layer is, plus its
  * brief, and, when it has them, its group and its images. A layout with groups lists them. Runs and stages are left out. Every check is the composer's own (Exp7ComposerGeometry): boardWhy, boxWhy, depthWhy.
  * Strict fail and carry on: a box that fails is left out of what is read and named with why; the rest is read. A write that
@@ -24,10 +26,24 @@ export interface LayoutBox { id: string; name: string; box: Box; depth: number; 
 export interface Group { id: string; name: string }
 export interface Layout { format: string; id: string; name: string; board: Board; boxes: LayoutBox[]; groups?: Group[] }
 export interface Failed { box: string; why: string }
-/* what a read gives: the layout with every box that passed, each box that failed with why, and which file it was (rev, the
- * sha256 of its bytes) */
-export interface Read { layout: Layout; failed: Failed[]; rev: string }
-type Checked = Omit<Read, 'rev'>;
+/* one built file fills its box: a page of its own, a drawing or a picture. ask names what it was built from (askOf) */
+export const RESULT_FORMAT = 'exp7-composer-result/1', MAX_RESULT = 1048576;
+export type Kind = 'html' | 'svg' | 'png' | 'jpg' | 'webp';
+export interface Built { kind: Kind; file: string; ask: string }
+/* what a read gives: the layout with every box that passed, each box that failed with why, which file it was (rev, the sha256
+ * of its bytes), what each box asks for now (asks), and what is built, for every box folder that holds a result (results) */
+export interface Read { layout: Layout; failed: Failed[]; rev: string; asks: Record<string, string>; results: Record<string, Built> }
+type Checked = Pick<Read, 'layout' | 'failed'>;
+const RESULT = /^result-[0-9a-f]{16}\.(html|svg|png|jpg|webp)$/, ASK = /^[0-9a-f]{12}$/;
+
+/* askOf(b) -> a name for what a box asks for: its brief and its reference images. Its name, place and size are not in it */
+export function askOf(b: LayoutBox): string { return createHash('sha256').update(JSON.stringify([b.brief.trim(), b.images || []])).digest('hex').slice(0, 12); }
+/* kindOf(bytes) -> the picture it is, by its first bytes, or null */
+function kindOf(bytes: Buffer): 'png' | 'jpg' | 'webp' | null {
+  const head = bytes.subarray(0, 12);
+  return head.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? 'png' : head[0] === 255 && head[1] === 216 && head[2] === 255 ? 'jpg' :
+    head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP' ? 'webp' : null;
+}
 
 /* changed: the write was refused because the file is another one than its writer read */
 export type Result<T> = { ok: true; value: T } | { ok: false; why: string; changed?: true };
@@ -125,7 +141,8 @@ export class Layouts {
   read(id: string): Result<Read> {
     const l = this.load(id); if (!l.ok) return l;
     const c = this.check(l.value.x, id); if (!c.ok) return c;
-    return { ok: true, value: { ...c.value, rev: l.value.rev } };
+    const asks: Record<string, string> = {}; c.value.layout.boxes.forEach(b => { asks[b.id] = askOf(b); });
+    return { ok: true, value: { ...c.value, rev: l.value.rev, asks, results: this.results(l.value.folder) } };
   }
 
   /* write(layout, rev) -> the layout as read back; it must pass whole (no failed box) to be written, over the file that rev
@@ -163,24 +180,65 @@ export class Layouts {
     return this.read(id);
   }
 
+  /* list() -> every layout that reads, by id, with its name */
+  list(): { id: string; name: string }[] {
+    return fs.readdirSync(this.root).filter(n => this.G.IDS.test(n)).sort().flatMap(id => { const r = this.read(id); return r.ok ? [{ id, name: r.value.layout.name }] : []; });
+  }
+
+  /* results(folder) -> what is built, by box id; a result that does not read is not there */
+  private results(folder: string): Record<string, Built> {
+    const out: Record<string, Built> = {};
+    for (const box of fs.readdirSync(folder).filter(n => this.G.IDS.test(n))) { const r = this.result(folder, box); if (r) out[box] = r; }
+    return out;
+  }
+  private result(folder: string, box: string): Built | null {
+    const dir = path.join(folder, box), st = fs.lstatSync(dir, { throwIfNoEntry: false }), at = path.join(dir, 'result.json');
+    if (!st || !st.isDirectory()) return null;
+    const f = fs.lstatSync(at, { throwIfNoEntry: false }); if (!f || !f.isFile() || f.size > 4096) return null;
+    let x: unknown; try { x = JSON.parse(fs.readFileSync(at, 'utf8')); } catch { return null; }
+    if (!exactKeys(x, ['format', 'file', 'ask']) || x.format !== RESULT_FORMAT || typeof x.file !== 'string' || !RESULT.test(x.file) || typeof x.ask !== 'string' || !ASK.test(x.ask)) return null;
+    const r = fs.lstatSync(path.join(dir, x.file), { throwIfNoEntry: false });
+    return r && r.isFile() && r.size <= MAX_RESULT ? { kind: x.file.slice(x.file.lastIndexOf('.') + 1) as Kind, file: x.file, ask: x.ask } : null;
+  }
+  /* writeResult(id, box, ask, kind, content) -> what is built for one box of the layout. It writes in that box's folder and nowhere
+   * else: the file first, then result.json naming it, so a reader sees the result before or the new one. Files of results
+   * before stay. */
+  writeResult(id: string, box: string, ask: string, kind: Kind, content: string): Result<Built> {
+    const l = this.read(id); if (!l.ok) return l;
+    if (!l.value.layout.boxes.some(b => b.id === box)) return fail('layout ' + id + ' has no box ' + box);
+    if (!ASK.test(ask)) return fail('ask is the box\'s value in asks, from read_layout');
+    const bytes = Buffer.from(content, kind === 'html' || kind === 'svg' ? 'utf8' : 'base64');
+    if (bytes.length > MAX_RESULT) return fail('a result is at most ' + MAX_RESULT + ' bytes');
+    if (kind === 'html' ? !/<[a-z!][^>]*>/i.test(content) : kind === 'svg' ? !/<svg[\s>]/i.test(content) : kindOf(bytes) !== kind) return fail('that is not ' + kind);
+    const f = this.boxFolder(id, box, [], true); if (!f.ok) return f;
+    const file = 'result-' + createHash('sha256').update(bytes).digest('hex').slice(0, 16) + '.' + kind;
+    const w = atomicWrite(f.value, file, bytes) || atomicWrite(f.value, 'result.json', JSON.stringify({ format: RESULT_FORMAT, file, ask }, null, 2) + '\n');
+    return w ? fail('not written: ' + w) : { ok: true, value: { kind, file, ask } };
+  }
+  readResult(id: string, box: string): Result<Built & { content: string }> {
+    const f = this.boxFolder(id, box, [], false); if (!f.ok) return f;
+    const r = this.result(path.dirname(f.value), box); if (!r) return fail('nothing is built for box ' + box);
+    return { ok: true, value: { ...r, content: fs.readFileSync(path.join(f.value, r.file), r.kind === 'html' || r.kind === 'svg' ? 'utf8' : 'base64') } };
+  }
+
   /* images(id, box, make) -> the folder of a box's reference images, checked to be plain folders inside the layout's */
-  private images(id: string, box: string, make: boolean): Result<string> {
+  private images(id: string, box: string, make: boolean): Result<string> { return this.boxFolder(id, box, ['images'], make); }
+  private boxFolder(id: string, box: string, under: string[], make: boolean): Result<string> {
     const f = this.folder(id); if (!f.ok) return f;
     const w = this.idWhy(box, 'a box'); if (w) return fail(w);
     let p = f.value;
-    for (const part of [box, 'images']) {
+    for (const part of [box, ...under]) {
       p = path.join(p, part);
       let st = fs.lstatSync(p, { throwIfNoEntry: false });
-      if (!st && make) { try { fs.mkdirSync(p); } catch (e) { return fail('the image folder could not be made: ' + (e as Error).message); } st = fs.lstatSync(p); }
-      if (!st) return fail('box ' + box + ' has no images');
-      if (st.isSymbolicLink() || !st.isDirectory()) return fail('the image folder of box ' + box + ' is not a plain folder');
+      if (!st && make) { try { fs.mkdirSync(p); } catch (e) { return fail('the folder of box ' + box + ' could not be made: ' + (e as Error).message); } st = fs.lstatSync(p); }
+      if (!st) return fail('box ' + box + ' has no ' + (under[0] || 'folder'));
+      if (st.isSymbolicLink() || !st.isDirectory()) return fail('the folder of box ' + box + ' is not a plain folder');
     }
     return { ok: true, value: p };
   }
   /* addImage(id, box, bytes) -> the image's name. What it is comes from its bytes; the box lists it when the layout is saved */
   addImage(id: string, box: string, bytes: Buffer): Result<string> {
-    const head = bytes.subarray(0, 12), kind = head.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? 'png' : head[0] === 255 && head[1] === 216 && head[2] === 255 ? 'jpg' :
-      head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP' ? 'webp' : null;
+    const kind = kindOf(bytes);
     if (!kind) return fail('an image is a PNG, a JPEG or a WebP');
     if (bytes.length > MAX_IMAGE) return fail('an image is at most ' + MAX_IMAGE + ' bytes');
     const f = this.images(id, box, true); if (!f.ok) return f;

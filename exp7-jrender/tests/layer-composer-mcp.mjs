@@ -20,6 +20,8 @@
  * - 0.2.0 (step 2): boxes added, named, briefed, sized, turned, ordered, grouped, deleted and undone from the screen; a change made on
  *   a file changed elsewhere is run again on it, and only the same thing changed twice is refused; a parked box comes back; Send
  *   skips and names boxes with no brief; a save the host drops waits; reference images; 3,000 random changes of the model.
+ * - 0.3.0 (step 3): write_result puts a file in one box's folder and changes nothing else, byte for byte; the screen shows it in the box in a
+ *   frame of its own, after Send without being asked; a changed brief marks it; Send names what is built already; a tab a layout.
  * jsdom has no layout engine: the stage's size is given (640 wide), not measured, and pointer events are synthetic. A real
  * host (Claude Desktop) is checked by Matthew on his Mac. Made-up data only. */
 import { Checks } from './lib/check.mjs';
@@ -96,16 +98,16 @@ export async function layerComposerMcp() {
   const old = raw(), init = await old.req('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } }); old.note('notifications/initialized');
   C.ok('a 2025-era initialize is served', init.result && init.result.serverInfo.name === 'exp7-composer' && !!init.result.capabilities.tools && !init.result.capabilities.logging, JSON.stringify(init).slice(0, 300));
   const tools = (await old.req('tools/list', {})).result.tools, tool = n => tools.find(t => t.name === n);
-  C.ok('tools: open_composer, read_layout, read_image; create_layout, save_layout, add_image', tools.map(t => t.name).sort().join() === 'add_image,create_layout,open_composer,read_image,read_layout,save_layout', tools.map(t => t.name).join());
+  C.ok('tools: open_composer, read_layout, read_image, write_result, read_result; list_layouts, create_layout, save_layout, add_image', tools.map(t => t.name).sort().join() === 'add_image,create_layout,list_layouts,open_composer,read_image,read_layout,read_result,save_layout,write_result', tools.map(t => t.name).join());
   C.ok('open_composer shows the ui:// screen', tool('open_composer')._meta.ui.resourceUri === 'ui://exp7-composer/composer.html');
   C.ok('read_layout and read_image are for the agent and the screen; create_layout, save_layout and add_image for the screen only',
-    tool('read_image')._meta.ui.visibility.join() === 'model,app' && tool('add_image')._meta.ui.visibility.join() === 'app' && tool('read_layout')._meta.ui.visibility.join() === 'model,app' && tool('create_layout')._meta.ui.visibility.join() === 'app' && tool('save_layout')._meta.ui.visibility.join() === 'app');
+    tool('read_image')._meta.ui.visibility.join() === 'model,app' && tool('add_image')._meta.ui.visibility.join() === 'app' && tool('list_layouts')._meta.ui.visibility.join() === 'app' && tool('write_result')._meta.ui.visibility.join() === 'model' && tool('read_layout')._meta.ui.visibility.join() === 'model,app' && tool('create_layout')._meta.ui.visibility.join() === 'app' && tool('save_layout')._meta.ui.visibility.join() === 'app');
   const res = (await old.req('resources/read', { uri: 'ui://exp7-composer/composer.html' })).result.contents[0];
   C.ok('the screen is served as text/html;profile=mcp-app, byte for byte the built file, inline and fullscreen', res.mimeType === 'text/html;profile=mcp-app' && res.text === html && res._meta.ui.availableDisplayModes.join() === 'inline,fullscreen');
   old.end();
   const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} };
   const neu = raw(), disc = await neu.req('server/discover', { _meta: META }), tl2 = await neu.req('tools/list', { _meta: META });
-  C.ok('a 2026-07-28 server/discover is served, and tools/list after it', !!disc.result && disc.result.supportedVersions.includes('2026-07-28') && tl2.result.tools.length === 6, JSON.stringify(disc).slice(0, 300));
+  C.ok('a 2026-07-28 server/discover is served, and tools/list after it', !!disc.result && disc.result.supportedVersions.includes('2026-07-28') && tl2.result.tools.length === 9, JSON.stringify(disc).slice(0, 300));
   neu.end();
 
   /* ---- the screen in jsdom, with the SDK's host side and an MCP client to the real server ---- */
@@ -322,6 +324,38 @@ export async function layerComposerMcp() {
     call('read_image', { layout: 'many', box: 'box1', image: '../../layout.json' }), call('read_image', { layout: 'many', box: 'box2', image: nm })]);
   fs.symlinkSync(tmp, path.join(data, 'many', 'box2')); const linkIm = await call('add_image', { layout: 'many', box: 'box2', data: png.toString('base64') });
   C.ok('what is no image, too big, or outside the box\'s folder is refused', badIm.every(x => x.isError === true) && linkIm.isError === true);
+
+  /* ---- 0.3.0, step 3: results in their boxes ---- */
+  const files = dir => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => path.join(e.parentPath, e.name)).sort().map(f => f + ' ' + createHash('sha256').update(fs.readFileSync(f)).digest('hex'));
+  await call('create_layout', { layout: 'built', name: 'Built' });
+  { const l = readFile('built'); l.boxes = [{ id: 'top', name: 'Top', box: { x: 0, y: 0, w: 1200, h: 300, turn: 0 }, depth: 1, brief: 'a made-up bar' }, { id: 'low', name: 'Low', box: { x: 0, y: 300, w: 1200, h: 300, turn: 0 }, depth: 1, brief: 'made-up rows' }, { id: 'bare', name: 'Bare', box: { x: 0, y: 600, w: 1200, h: 300, turn: 0 }, depth: 1, brief: '' }]; fs.writeFileSync(layoutFile('built'), JSON.stringify(l)); }
+  const s7 = await ready('built'), span = n => { const i = [...s7.w.document.querySelectorAll('#list .item')].find(x => x.querySelector('button').textContent === n), t = i && i.querySelector('span'); return t ? t.textContent : ''; };
+  s7.$('#send').click(); await s7.until(() => s7.got.messages.length === 1, 'Send posts the boxes to build'); await rest(40);
+  C.ok('after Send, the boxes sent say Building', span('Top') === 'Building…' && span('Low') === 'Building…' && span('Bare') === 'No brief', span('Top') + span('Low') + span('Bare'));
+  const a7 = (await call('read_layout', { layout: 'built' })).structuredContent, page = '<!doctype html><title>Top</title><p>made up</p>', put = (box, kind, content, ask) => call('write_result', { layout: 'built', box, ask: ask || a7.asks[box], kind, content });
+  const w1 = await put('top', 'html', page), before7 = files(path.join(data, 'built')), w2 = await put('low', 'svg', '<svg xmlns="http://www.w3.org/2000/svg"/>'), after7 = files(path.join(data, 'built'));
+  C.ok('write_result keeps a box\'s file and changes no other file, byte for byte', !w1.isError && !w2.isError && before7.every(f => after7.includes(f)) && after7.filter(f => !before7.includes(f)).every(f => f.startsWith(path.join(data, 'built', 'low') + path.sep)), JSON.stringify([w1, w2]).slice(0, 300));
+  const rr = await call('read_result', { layout: 'built', box: 'top' });
+  C.ok('read_result gives it back', rr.structuredContent.content === page && rr.structuredContent.kind === 'html');
+  if (await s7.until(() => s7.w.document.querySelectorAll('.box.full').length === 2, 'what is built shows in its box by itself')) {
+    const fr = s7.$('.box[data-id=top] iframe');
+    C.ok('...a page in a frame of its own that may run scripts and nothing else, a drawing as an image, and Building is gone', fr.getAttribute('sandbox') === 'allow-scripts' && fr.srcdoc === page && /^data:image\/svg/.test(s7.$('.box[data-id=low] img').src) && span('Top') === '' && /^Built: all 2 boxes/.test(s7.$('#status').textContent), s7.$('#status').textContent);
+    const fresh = s7.$('.box[data-id=top] iframe'); pull(s7, 12); await rest(120);
+    C.ok('moving a box keeps the page in it running (the same frame)', s7.$('.box[data-id=top] iframe') === fresh);
+  }
+  s7.$('#send').click(); await rest(60); C.ok('Send with everything built posts nothing and says so', s7.got.messages.length === 1 && /Nothing to build/.test(s7.$('#status').textContent), s7.$('#status').textContent);
+  [...s7.w.document.querySelectorAll('#list button.pick')].find(b => b.textContent === 'Low').click(); word(s7, 'other made-up rows'); await rest(800); const marked = span('Low'); s7.$('#send').click(); await s7.until(() => s7.got.messages.length === 2, 'Send posts again');
+  C.ok('a changed brief marks its result, and Send asks for that box alone', marked === 'Brief changed' && /To build: low\. Built already: top\. Skipped, with no brief: bare\./.test(s7.got.messages[1].content[0].text), marked + ' / ' + s7.got.messages[1].content[0].text);
+  s7.$('#preview').click(); C.ok('Preview shows the results without handles', s7.$('#stage').classList.contains('preview') && s7.$('#gizmo').hidden && !s7.$('.box.picked')); s7.$('#preview').click();
+  const tab = [...s7.w.document.querySelectorAll('#tabs button')]; C.ok('a tab a layout, the open one marked', tab.length >= 5 && s7.$('#tabs [aria-current]').textContent === 'Built', tab.map(t => t.textContent).join());
+  tab.find(t => t.dataset.id === 'saves').click(); await rest(120); C.ok('...and a tab opens its layout', s7.$('#tabs [aria-current]').dataset.id === 'saves' && s7.w.document.querySelectorAll('.box').length === readFile('saves').boxes.length);
+  C.ok('no error on the page with results', s7.got.errors.length === 0, s7.got.errors.join(' | ').slice(0, 400));
+  s7.close();
+  const kept7 = files(path.join(data, 'built')), no = await Promise.all([put('nobox', 'html', page, a7.asks.top), put('..', 'html', page, a7.asks.top), put('top', 'html', 'only words'), put('top', 'svg', '<p>'), put('top', 'png', Buffer.from('no').toString('base64')), put('top', 'html', '<p>' + 'x'.repeat(1048577)), put('top', 'html', page, 'nope')]);
+  C.ok('a box that is not in the layout, a file that is not what it says, one too big, or no ask is refused and nothing is written', no.every(x => x.isError === true) && JSON.stringify(files(path.join(data, 'built'))) === JSON.stringify(kept7), no.map(x => !!x.isError).join());
+  fs.writeFileSync(path.join(data, 'built', 'top', 'result.json'), '{"format":"exp7-composer-result/1","file":"../../saves/layout.json","ask":"' + a7.asks.top + '"}');
+  const stray = await call('read_layout', { layout: 'built' }); C.ok('a result that names a file elsewhere is not read, and the rest is', !('top' in stray.structuredContent.results) && stray.structuredContent.results.low.kind === 'svg' && (await call('read_result', { layout: 'built', box: 'top' })).isError === true);
+  C.ok('a new box never takes the id of a box whose result is still there', Md.added(G, readFile('saves'), ['box2', 'box3']).box.id === 'box4');
 
   /* the model alone: 3,000 random changes, each layout it gives passes the server's own check, and undo gives back the one before */
   { const { Layouts } = await import(pathToFileURL(dist('layouts.js')).href), LS = new Layouts(G, data), pickOf = a => a[Math.floor(rnd() * a.length)], wrong = []; let l = readFile('saves'), did = 0;

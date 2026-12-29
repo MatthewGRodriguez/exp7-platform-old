@@ -4,9 +4,9 @@ Matthew's decision (2026-12-28): the composer becomes an MCP app that opens insi
 artboard, names each and writes a short brief, and presses **Send**; the same agent builds what goes in them. The composer's
 job is to hold what he decided: boxes, order, briefs and change requests.
 
-This folder is at **step 2**: every box of a layout is edited in the composer. Step 3 is Send putting what the agent builds into
-its boxes; until then the agent gives it in the chat. The web composer in `exp7-platform/exp7-platform-lean.html` is unchanged
-and keeps working until Matthew says to retire it.
+This folder is at **step 3**: every box is edited in the composer, and what the agent builds shows in its box. Step 4 is Change
+this, on one box. The web composer in `exp7-platform/exp7-platform-lean.html` is unchanged and keeps working until Matthew says
+to retire it.
 
 This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine. It contains no engine code; the fork's
 `LICENSE.md` and `LICENSE.txt` (the Unreal EULA) stay at the repository's root.
@@ -34,17 +34,22 @@ tools and resources only: no Roots, Sampling, Logging or HTTP+SSE. It answers a 
 | `open_composer` | the agent | Shows the screen in the chat (`_meta.ui.resourceUri` = `ui://exp7-composer/composer.html`), opened on one layout. |
 | `read_layout` | the agent and the screen | The layout's artboard and boxes, and each box that failed to read with why. |
 | `read_image` | the agent and the screen | One reference image of a box. |
+| `write_result` | the agent | Puts one self-contained file in one box: html, svg, png, jpg or webp, up to 1 MiB. |
+| `read_result` | the agent and the screen | What is built for a box. |
+| `list_layouts` | the screen only (`visibility: ["app"]`) | The layouts, for the tabs. |
 | `create_layout` | the screen only (`visibility: ["app"]`) | Makes a new layout: phone portrait artboard, one box. |
 | `save_layout` | the screen only (`visibility: ["app"]`) | Saves the whole layout, only if every check passes and the file is still the one the screen read (`rev`, the sha256 of its bytes, which every read gives). |
 | `add_image` | the screen only (`visibility: ["app"]`) | Keeps a PNG, JPEG or WebP in a box's folder and gives its name. |
 
-`write_result` comes with step 3 (Send builds the boxes) and `find_schedule` with step 5.
+`find_schedule` comes with step 5.
 
 ### Files
 
 ```
 <data folder>/<layout id>/layout.json                      exp7-composer-layout/1
 <data folder>/<layout id>/<box id>/images/<name>           reference images
+<data folder>/<layout id>/<box id>/result.json             what is built: { format, file, ask }
+<data folder>/<layout id>/<box id>/result-<sha>.<kind>     the file itself; the ones before stay
 ```
 
 ```json
@@ -57,6 +62,11 @@ and stages are left out. The artboard is 1200 units across with square rows, as 
 A box in a group also has `"group": "<group id>"`, and the layout then has `"groups": [{ "id", "name" }]`; a box with reference
 images has `"images": [names]`. With none, those fields are not there. Removing an image or a box leaves its image files, so Undo
 can bring them back. The format may still change before step 3.
+
+A result is drawn at its box's own size, one pixel a unit, and shrunk with the artboard, so text on a phone artboard is about
+48 px. A page runs in a sandboxed frame: its scripts run, it reaches nothing outside itself. `ask` names the brief and
+reference images it was built from: when the box asks for something else by now, the list says "Brief changed" and Send names
+the box again. A box built from what it still asks for is not sent again.
 
 ### Rules it keeps
 
@@ -117,7 +127,9 @@ You need Node 22 or newer (`node --version`) and the fork on your Mac with `exp7
 2. **Fullscreen.** Numbers, Bring forward, Send backward, Group with, Snap to grid (100 units) and Delete are there.
 3. **Off the artboard.** Drag a box right off it: the artboard keeps its size, and the list offers Bring back.
 4. **A reference image.** Add one from a file, or paste one. Ask the agent what it shows.
-5. **Send.** The message names the boxes to build, and the ones skipped for having no brief.
+5. **Send.** The message names the boxes to build, and the ones skipped for having no brief. The list says Building…, and each
+   result shows in its box when it is written, within a few seconds.
+6. **Preview** (the eye): the results alone, and they can be pressed. The tabs open your other layouts.
 
 Keys, with the artboard picked: arrows move a box, Delete deletes it, Cmd+Z undoes.
 

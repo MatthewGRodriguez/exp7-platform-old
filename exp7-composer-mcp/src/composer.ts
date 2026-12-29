@@ -1,7 +1,7 @@
 /* The composer's MCP server: its tools and its screen (one ui:// resource).
- * For the agent: open_composer (shows the screen), read_layout, read_image.
- * Only for the screen (visibility ["app"]): create_layout, save_layout, add_image.
- * write_result and find_schedule come with steps 3 and 5. */
+ * For the agent: open_composer (shows the screen), read_layout, read_image, write_result, read_result.
+ * Only for the screen (visibility ["app"]): list_layouts, create_layout, save_layout, add_image.
+ * find_schedule comes with step 5. */
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerAppTool, registerAppResource, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import * as z from 'zod/v4';
@@ -9,7 +9,7 @@ import type { Geometry } from './geometry.js';
 import { Layouts, type Read, type Result } from './layouts.js';
 
 export const NAME = 'exp7-composer';
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 export const SCREEN_URI = 'ui://exp7-composer/composer.html';
 
 export const INSTRUCTIONS = [
@@ -17,7 +17,7 @@ export const INSTRUCTIONS = [
   'Call open_composer with a layout id to show the composer in the chat. Each change he makes is saved to a file as he makes it.',
   'When a message says the composer sent a layout, call read_layout with that id: it gives every box (id, name, place on the artboard, depth, brief, group and reference images when it has them) and names any box that failed to read and why. Look at a box\'s reference images with read_image.',
   'Build only the boxes the message says to build; name the ones it says were skipped for having no brief.',
-  'This is step 2 of the conversion (every box edited in the composer). Putting what you build into its box comes in step 3; until then give it in the chat or as files where he asks.'
+  'Build each box with write_result, one call a box, in one pass, without asking for approval box by box; he sees each one in its box as it is written. Then say in the chat, in a line or two, what you built and what you left out. The boxes are parts of one design: give them one look, and keep to what each brief and its reference images say.'
 ].join(' ');
 
 const text = (t: string) => ({ type: 'text' as const, text: t });
@@ -50,7 +50,7 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
 
   registerAppTool(server, 'read_layout', {
     title: 'Read a composer layout',
-    description: 'Reads one layout: its artboard ({ w, h }, the ratio; 1200 units across, rows square), and each box with its id, name, box { x, y, w, h, turn } in artboard units, depth (higher is in front) and brief, and its group and images (names for read_image) when it has them; groups lists the groups. A box that fails to read is left out and named in failed with why; the rest still read. rev names the file it was read from.',
+    description: 'Reads one layout: its artboard ({ w, h }, the ratio; 1200 units across, rows square), and each box with its id, name, box { x, y, w, h, turn } in artboard units, depth (higher is in front) and brief, and its group and images (names for read_image) when it has them; groups lists the groups. asks names what each box asks for now (give it to write_result); results names what is built, and a result whose ask is another one than the box\'s was built from an older brief. A box that fails to read is left out and named in failed with why; the rest still read. rev names the file it was read from.',
     inputSchema: z.object({ layout: layoutId }),
     annotations: { readOnlyHint: true },
     _meta: { ui: { visibility: ['model', 'app'] } }
@@ -91,6 +91,37 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
     const r = layouts.readImage(layout, box, image);
     return r.ok ? { content: [{ type: 'image' as const, data: r.value.data, mimeType: r.value.mimeType }, text(r.value.file)] } : failed(r.why);
   });
+
+  registerAppTool(server, 'write_result', {
+    title: 'Put what you built in its box',
+    description: 'Saves what you built for one box; the composer shows it in the box. One self-contained file: html (a page of its own, scripts and styles inline, nothing loaded from outside), svg, or png, jpg or webp. It is drawn at the box\'s own size, w x h pixels, where the artboard is 1200 across: on a phone artboard body text is about 48 px. Fill the whole box and let the page fit when the box is resized (100% wide and high, no outer margin). It replaces what was built for this box and touches no other box.',
+    inputSchema: z.object({ layout: layoutId, box: boxId, ask: z.string().describe('The box\'s value in asks, from the read_layout you built it from.'), kind: z.enum(['html', 'svg', 'png', 'jpg', 'webp']),
+      content: z.string().describe('The file: its text for html and svg, base64 for a picture. At most 1 MiB.') }),
+    _meta: { ui: { visibility: ['model'] } }
+  }, async ({ layout, box, ask, kind, content }) => {
+    const r = layouts.writeResult(layout, box, ask, kind, content);
+    return r.ok ? { content: [text('Box ' + box + ' of layout ' + layout + ' shows it now (' + r.value.file + ').')], structuredContent: r.value as unknown as Record<string, unknown> } : failed(r.why);
+  });
+
+  registerAppTool(server, 'read_result', {
+    title: 'Read what is built for a box',
+    description: 'Gives the file built for one box: its kind and its content (text for html and svg, base64 for a picture).',
+    inputSchema: z.object({ layout: layoutId, box: boxId }),
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ['model', 'app'] } }
+  }, async ({ layout, box }) => {
+    const r = layouts.readResult(layout, box); if (!r.ok) return failed(r.why);
+    const pic = r.value.kind !== 'html' && r.value.kind !== 'svg';
+    return { content: [pic ? { type: 'image' as const, data: r.value.content, mimeType: r.value.kind === 'jpg' ? 'image/jpeg' : 'image/' + r.value.kind } : text(r.value.content)], structuredContent: r.value as unknown as Record<string, unknown> };
+  });
+
+  registerAppTool(server, 'list_layouts', {
+    title: 'List the layouts',
+    description: 'Screen only. Every layout that reads: its id and name.',
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ['app'] } }
+  }, async () => { const l = layouts.list(); return { content: [text(l.length + ' layouts.')], structuredContent: { layouts: l } }; });
 
   registerAppTool(server, 'add_image', {
     title: 'Add a reference image',

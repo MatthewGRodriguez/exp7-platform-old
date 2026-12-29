@@ -1221,3 +1221,7 @@
 
 - `tests/layer-composer-mcp.mjs`: 67 checks. The screens' stage follows the composer's own columns now, and a synthetic pointer
   says whether its button is down. No lean change.
+
+## 2026-12-28 — exp7-composer-mcp 0.3.0: step 3, results in their boxes (tests)
+
+- `tests/layer-composer-mcp.mjs`: the results, the tabs and Preview. No lean change.
