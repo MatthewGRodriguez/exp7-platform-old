@@ -1,173 +1,345 @@
-/* The composer's screen, step 1 (prove the host): one layout's artboard and its boxes, a box dragged with the composer's own
- * moveBox and saved through the server's save_layout tool when it is let go, Fullscreen, and Send, which posts a message into
- * the chat naming the layout and its boxes for the agent to read with read_layout.
- * Nothing is kept in the browser: the layout shown is always what the server last read or saved. A save the server refuses
- * changes nothing on disk; the screen says why and shows the file as it is. A save names the file it was made from (rev), so a
- * screen that shows an older layout can't write over a newer one; and a chat opened again shows the file as it is now, not as
- * the tool result in the chat has it.
- * Nothing is drawn again while a box is held: it would take the held box off the page and its drag would never end.
- * Exp7ComposerScreen (the pure part) is also loaded by the tests in Node. */
-(function (root) {
+/* The composer's screen, step 2: one layout's boxes, edited and saved through the server's tools. Every change is an op of
+ * Exp7ComposerModel; it shows at once and is saved with the ones made since the last save, one save at a time.
+ * Nothing is kept in the browser. A save names the file it was made from (rev). When that file was changed elsewhere, it is read
+ * again and the ops not saved yet are run on it: each works, or fails alone and is named. A chat opened again reads the file, not
+ * the result the chat holds. Send waits for the save, then posts a message naming the boxes to build. */
+(function () {
   'use strict';
-  /* viewOf(layout) -> the layout as the composer's functions take a view: { name, layers, board } */
-  function viewOf(layout) { return { name: layout.name, layers: layout.boxes, board: layout.board }; }
-  /* place(G, layout, w, h) -> where everything shows on a stage w by h pixels: the frame (composer frameOf: the artboard and
-   * every box shrunk to fit, centred, never grown), the artboard's rectangle, and each box's rectangle before it turns */
-  function place(G, layout, w, h) {
-    var f = G.frameOf(viewOf(layout), [0, 0, w, h]); if (f === null) return null;
-    var a = G.boardRect(layout.board);
-    return { frame: f, board: { left: f.ox + a[0] * f.s, top: f.oy + a[1] * f.s, width: (a[2] - a[0]) * f.s, height: (a[3] - a[1]) * f.s },
-      boxes: layout.boxes.map(function (b) { return { id: b.id, name: b.name, depth: b.depth, left: f.ox + b.box.x * f.s, top: f.oy + b.box.y * f.s, width: b.box.w * f.s, height: b.box.h * f.s, turn: b.box.turn }; }) };
-  }
-  /* withBox(layout, id, box) -> a copy of the layout with box id's box changed */
-  function withBox(layout, id, box) {
-    return { format: layout.format, id: layout.id, name: layout.name, board: { w: layout.board.w, h: layout.board.h },
-      boxes: layout.boxes.map(function (b) { return b.id === id ? { id: b.id, name: b.name, box: box, depth: b.depth, brief: b.brief } : b; }) };
-  }
-  /* sendText(layout) -> the message Send posts into the chat: the layout and its boxes by id; the agent reads the rest */
-  function sendText(layout) {
-    return 'The Exp7 composer sent layout ' + layout.id + ' (' + layout.name + ') with ' + layout.boxes.length + (layout.boxes.length === 1 ? ' box: ' : ' boxes: ') +
-      layout.boxes.map(function (b) { return b.id; }).join(', ') + '. Read it with read_layout.';
-  }
-  root.Exp7ComposerScreen = Object.freeze({ viewOf: viewOf, place: place, withBox: withBox, sendText: sendText });
-})(globalThis);
-
-/* the page: only in a browser, with the SDK loaded */
-if (typeof document !== 'undefined') (function () {
-  'use strict';
-  var G = globalThis.Exp7ComposerGeometry, S = globalThis.Exp7ComposerScreen, M = globalThis.Exp7McpApps;
+  var G = globalThis.Exp7ComposerGeometry, Md = globalThis.Exp7ComposerModel, M = globalThis.Exp7McpApps;
   var $ = function (id) { return document.getElementById(id); };
-  var INLINE_H = 480; /* bound driven: the stage is this tall inline; fullscreen gives it the rest of the window */
-  /* rev: the file the layout shown was read from; saves: how many saves were asked for, so an older read is told apart */
-  var st = { layout: null, failed: [], rev: null, saves: 0, open: null, mode: 'inline', drag: null, saving: false, queued: null, dirty: false };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.1.1' }, {}, { autoResize: true });
+  /* bound driven: inline the composer is this tall; fullscreen it is the window. PANEL: the panel's width beside the artboard */
+  var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600;
+  var st = { layout: null, failed: [], rev: null, open: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
+    wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0 };
+  var app = new M.App({ name: 'Exp7 composer', version: '0.2.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
-  function stageH() { return st.mode === 'fullscreen' ? Math.max(120, window.innerHeight - $('bar').offsetHeight - $('status').offsetHeight - $('size').offsetHeight) : INLINE_H; }
-  function sizeLine() {
-    var c = app.getHostContext(), d = c && c.containerDimensions ? JSON.stringify(c.containerDimensions) : 'none given';
-    $('size').textContent = 'Shown ' + st.mode + ': stage ' + $('stage').clientWidth + ' × ' + $('stage').clientHeight + ' px, window ' + window.innerWidth + ' × ' + window.innerHeight + ' px; host container ' + d + '.';
+  function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
+  function tool(name, args) { return app.callServerTool({ name: name, arguments: args }); }
+  function leftOut() { return st.failed.length ? 'Left out: ' + st.failed.map(function (b) { return 'box ' + b.box + ', ' + b.why; }).join('; ') + ' (kept in the file as it is).' : ''; }
+  function selBox() { return st.sel && st.sel.box !== undefined ? Md.boxOf(st.layout, st.sel.box) : undefined; }
+  function selGroup() { return st.sel && st.sel.group !== undefined ? Md.groupOf(st.layout, st.sel.group) : undefined; }
+  function selBoxes() { var b = selBox(); return b ? [b] : selGroup() ? Md.members(st.layout, st.sel.group) : []; }
+
+  /* ---- saving ---- */
+  /* change(op): the op on the layout shown, saved; false, saying why, when it can't be done */
+  function change(op) {
+    var r = Md.run(G, st.layout, op); if (typeof r === 'string') { say(r.charAt(0).toUpperCase() + r.slice(1) + '.', true); return false; }
+    if (r === st.layout) return true;
+    if (op.do !== 'restore') st.undo.push({ was: st.layout, to: r });
+    st.layout = r; st.wait.push(op); draw(); flush(); return true;
+  }
+  function flush() {
+    if (st.saving || !st.wait.length) return;
+    var ops = st.wait; st.wait = []; st.saving = true; st.asked++; $('again').hidden = true; say('Saving…');
+    tool('save_layout', { layout: st.layout, rev: st.rev }).then(function (r) {
+      if (r.isError && r.structuredContent && r.structuredContent.changed) { rebase(ops); return; }
+      if (r.isError) { ops = []; st.wait = []; st.notes.push(text(r)); rebase(ops); return; }
+      st.saving = false; st.tries = 0; st.rev = r.structuredContent.rev; st.failed = r.structuredContent.failed;
+      if (st.wait.length) flush(); else saved();
+    }, function (e) { unsent(ops, e); });
+  }
+  /* unsent: the host did not pass it on. The ops wait; Try again, or the next change, sends them all */
+  function unsent(ops, e) { st.wait = ops.concat(st.wait); st.saving = false; st.sendNext = false; $('again').hidden = false; say('Not saved yet: the host did not pass it on (' + e.message + ').', true); }
+  function saved() {
+    var notes = st.notes; st.notes = [];
+    if (notes.length) { st.sendNext = false; say('Not saved: ' + notes.join('; ') + '. This is the layout as it is now.', true); return; }
+    if (st.sendNext) { st.sendNext = false; send(); return; }
+    var none = Md.noBrief(st.layout), n = none.length === 1 ? none[0].name + ' still needs a brief.' : none.length ? none.length + ' boxes still need a brief.' : '';
+    say(['Saved.', n, leftOut()].filter(Boolean).join(' '), st.failed.length > 0);
+  }
+  /* rebase(ops): the file as it is now, with the ops not saved yet run on it, each on its own */
+  function rebase(ops) {
+    tool('read_layout', { layout: st.open }).then(function (r) {
+      if (r.isError) { st.saving = false; st.wait = []; st.sendNext = false; say('Not saved, and ' + st.open + ' did not read back: ' + text(r), true); return; }
+      var all = ops.concat(st.wait), L = r.structuredContent.layout, kept = [], typed = null;
+      all.forEach(function (op) {
+        var n = Md.run(G, L, op);
+        if (typeof n === 'string') { st.notes.push(n); if (op.do === 'text' || op.do === 'groupname') typed = op; } else if (n !== L) { L = n; kept.push(op); }
+      });
+      st.saving = false; st.rev = r.structuredContent.rev; st.failed = r.structuredContent.failed; st.layout = L; st.undo = []; st.wait = kept;
+      if (st.drag && st.drag.boxes.some(function (d) { var b = Md.boxOf(L, d.id); return !b || !Md.same(b.box, d.was); })) letGo();
+      if (typed) keepTyped(typed);
+      draw();
+      if (kept.length && ++st.tries <= TRIES) flush(); else if (kept.length) unsent([], { message: 'the file keeps changing' }); else { st.tries = 0; saved(); }
+    }, function (e) { unsent(ops, e); });
+  }
+  /* keepTyped: words that could not be saved over someone else's stay in their field; typing on puts them over */
+  function keepTyped(op) {
+    var b = op.do === 'text' ? Md.boxOf(st.layout, op.id) : Md.groupOf(st.layout, op.id); if (!b) return;
+    st.sel = op.do === 'text' ? { box: op.id } : { group: op.id };
+    var field = op.do === 'text' ? op.field : 'name';
+    st.typing = { op: Object.assign({}, op, { was: b[field] }), el: $(field === 'brief' ? 'brief' : 'boxName'), held: true };
+    st.typing.el.value = op.to; st.notes.push('your words are still in the field: type on to put them in place of the others');
+  }
+  /* show(read): a file read afresh, with nothing of ours waiting */
+  function show(read) {
+    st.drag = null; st.wait = []; st.undo = []; st.typing = null; st.rev = read.rev; st.layout = read.layout; st.failed = read.failed; st.open = read.layout.id;
+    if (!selBoxes().length) st.sel = read.layout.boxes.length ? { box: read.layout.boxes[0].id } : null;
+    $('make').hidden = true; $('main').hidden = false; ['undo', 'mode', 'send'].forEach(function (i) { $(i).hidden = false; });
+    draw(); say(leftOut() || 'Drag a box to move it. Changes save as you make them.', st.failed.length > 0);
   }
 
-  function leftOut() { return st.failed.length ? 'Left out: ' + st.failed.map(function (b) { return 'box ' + b.box + ', ' + b.why; }).join('; ') : ''; }
-  /* show(read): the file as it is; a box being dragged is let go, since what it was dragged from is gone */
-  function show(read) {
-    st.drag = null; st.rev = read.rev; st.layout = read.layout; st.failed = read.failed; st.open = read.layout.id;
-    $('name').textContent = read.layout.name + ' (' + read.layout.id + ')';
-    $('make').hidden = true; $('stage').hidden = false; $('send').hidden = false; $('mode').hidden = false;
-    draw();
-    if (read.failed.length) say(leftOut(), true);
+  /* ---- drawing ---- */
+  function shape() {
+    var full = st.mode === 'fullscreen', W = document.documentElement.clientWidth, H = full ? window.innerHeight : INLINE_H, a = G.boardRect(st.layout.board), ratio = a[2] / a[3];
+    var stacked = W < 440 || (ratio > 0.8 && W < WIDE), midH = H - 52 - 34;
+    document.documentElement.style.overflow = full ? 'hidden' : '';
+    $('app').className = full ? 'full' : ''; $('app').style.height = (stacked && !full ? 'auto' : H + 'px');
+    $('main').className = stacked ? 'stacked' : ''; $('place').hidden = !full; $('groups').hidden = !full;
+    var left = stacked ? W : full ? W - (W < WIDE ? PANEL : 320) : Math.min(W - PANEL, Math.max(180, Math.round((midH - 32) * ratio) + 32));
+    $('left').style.width = left + 'px'; $('stage').style.flex = stacked ? 'none' : ''; $('stage').style.height = stacked ? Math.round(Math.min(480, (left - 32) / ratio + 32)) + 'px' : '';
   }
   function draw() {
-    if (st.drag) return; /* letting go draws */
-    var stage = $('stage'); stage.style.height = stageH() + 'px';
-    var p = S.place(G, st.layout, stage.clientWidth, stage.clientHeight), board = $('board');
-    Array.prototype.slice.call(stage.querySelectorAll('.box')).forEach(function (e) { e.remove(); });
-    if (p === null) { say('This layout has nothing to show.', true); return; }
-    st.frame = p.frame;
-    Object.assign(board.style, { left: p.board.left + 'px', top: p.board.top + 'px', width: p.board.width + 'px', height: p.board.height + 'px' });
-    /* boxes are top first; a lower depth is drawn first so a higher one sits in front */
-    p.boxes.slice().reverse().forEach(function (b) {
-      var e = document.createElement('div'); e.className = 'box' + ''; e.dataset.id = b.id; e.textContent = b.name;
-      Object.assign(e.style, { left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px', transform: 'rotate(' + b.turn + 'deg)' });
-      e.addEventListener('pointerdown', grab);
-      stage.appendChild(e);
+    if (!st.layout) return;
+    shape();
+    var L = st.layout, stage = $('stage'), f = st.frame = Md.boardFrame(G, L, stage.clientWidth, stage.clientHeight), a = G.boardRect(L.board);
+    $('name').textContent = L.name; $('undo').disabled = !st.undo.length;
+    Object.assign($('board').style, { left: f.ox + 'px', top: f.oy + 'px', width: a[2] * f.s + 'px', height: a[3] * f.s + 'px' });
+    var picked = selBoxes().map(function (b) { return b.id; }), old = {};
+    Array.prototype.forEach.call(stage.querySelectorAll('.box'), function (e) { old[e.dataset.id] = e; });
+    /* one element a box, kept between draws; the front box is last */
+    L.boxes.slice().reverse().forEach(function (b, i) {
+      var e = old[b.id]; delete old[b.id];
+      if (!e) { e = document.createElement('div'); e.dataset.id = b.id; stage.insertBefore(e, $('gizmo')); }
+      e.className = 'box' + (picked.indexOf(b.id) >= 0 ? ' picked' : ''); e.style.zIndex = i + 1; e.textContent = b.name; at(e, shown(b));
     });
-    sizeLine();
+    Object.keys(old).forEach(function (k) { old[k].remove(); });
+    gizmo(); list(); edit(); numbers();
+  }
+  /* shown(b): where the box is, or where the drag has it */
+  function shown(b) { var d = st.drag && st.drag.boxes.filter(function (x) { return x.id === b.id; })[0]; return d ? d.to : b.box; }
+  function at(e, b) { var f = st.frame; Object.assign(e.style, { left: f.ox + b.x * f.s + 'px', top: f.oy + b.y * f.s + 'px', width: b.w * f.s + 'px', height: b.h * f.s + 'px', transform: b.turn ? 'rotate(' + b.turn + 'deg)' : '' }); }
+  /* the picked box's handles: 4 corners, and a round one to turn it, inside its bottom edge (under it when the box is short) */
+  function gizmo() {
+    var b = selBox(), g = $('gizmo'); g.hidden = !b; if (!b) return;
+    var x = shown(b), h = x.h * st.frame.s, up = h >= 60 ? -26 : 26; at(g, x); g.style.zIndex = 1000;
+    if (!g.children.length) ['0', '1', '2', '3', 'stem', 'turn'].forEach(function (k) { var i = document.createElement('i'); i.dataset.part = k; i.className = isNaN(k) ? k : 'corner'; g.appendChild(i); });
+    [[0, 0], [100, 0], [100, 100], [0, 100]].forEach(function (p, k) { g.children[k].style.left = p[0] + '%'; g.children[k].style.top = p[1] + '%'; });
+    Object.assign(g.children[4].style, { left: '50%', top: h + Math.min(0, up) + 'px', height: '26px' }); Object.assign(g.children[5].style, { left: '50%', top: h + up + 'px' });
+  }
+  function button(cls, label, on) { var b = document.createElement('button'); b.className = cls; b.textContent = label; b.addEventListener('click', on); return b; }
+  function list() {
+    var L = st.layout, box = $('list'), had = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.key : null, top = box.scrollTop;
+    box.replaceChildren();
+    Md.units(L).forEach(function (u) {
+      var g = u.group !== undefined ? Md.groupOf(L, u.group) : undefined;
+      if (g) {
+        var on = !!selGroup() && st.sel.group === g.id, row = document.createElement('div'); row.className = 'item group' + (on ? ' picked' : '');
+        var fold = button('fold', st.folded[g.id] ? '▸' : '▾', function () { st.folded[g.id] = !st.folded[g.id]; draw(); });
+        fold.setAttribute('aria-label', (st.folded[g.id] ? 'Show' : 'Hide') + ' the boxes in ' + g.name); fold.dataset.key = 'fold ' + g.id;
+        var p = button('pick', g.name + ' (group)', function () { pick({ group: g.id }); }); p.dataset.key = 'group ' + g.id; p.setAttribute('aria-pressed', String(on));
+        row.append(fold, p); box.appendChild(row); if (st.folded[g.id]) return;
+      }
+      u.boxes.forEach(function (b) {
+        var on = !!selBox() && st.sel.box === b.id, off = Md.parked(G, L, b), row = document.createElement('div'); row.className = 'item' + (g ? ' in' : '') + (on ? ' picked' : '') + (off ? ' off' : '');
+        var p = button('pick', b.name, function () { pick({ box: b.id }); }); p.dataset.key = 'box ' + b.id; p.setAttribute('aria-pressed', String(on)); row.appendChild(p);
+        if (off) { var k = button('plain', 'Bring back', function () { change({ do: 'move', boxes: [{ id: b.id, was: b.box, to: Md.back(G, st.layout, b) }] }); }); k.dataset.key = 'back ' + b.id; row.appendChild(k); }
+        else if (!b.brief.trim()) { var s = document.createElement('span'); s.textContent = 'No brief'; row.appendChild(s); }
+        box.appendChild(row);
+      });
+    });
+    box.scrollTop = top;
+    if (had) Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) { if (b.dataset.key === had) b.focus(); });
+    var sb = selBox(), gr = $('group');
+    gr.textContent = st.grouping ? 'Cancel grouping' : selGroup() ? 'Ungroup' : sb && sb.group !== undefined ? 'Take out of group' : 'Group with…';
+    gr.disabled = !st.grouping && !selBoxes().length;
+  }
+  /* fill(el, v): a field shows the layout, unless it holds words not taken yet */
+  function fill(el, v) { if (st.typing && st.typing.el === el) return; if (el.value !== v) el.value = v; }
+  function edit() {
+    var b = selBox(), g = selGroup();
+    $('none').hidden = !!(b || g); $('nameField').hidden = !(b || g); $('briefField').hidden = $('imageField').hidden = !b;
+    if (b || g) fill($('boxName'), (b || g).name);
+    if (b) { fill($('brief'), b.brief); images(b); }
+  }
+  function numbers() {
+    var b = selBox(), x = b && shown(b);
+    ['x', 'y', 'w', 'h', 'turn'].forEach(function (k) { var e = $('n' + k); e.disabled = !b; if (document.activeElement !== e || st.drag) e.value = b ? String(x[k]) : ''; });
+    var any = selBoxes().length > 0; $('forward').disabled = $('backward').disabled = $('remove').disabled = !any; $('remove').textContent = selGroup() ? 'Delete group' : 'Delete box';
   }
 
+  /* ---- picking and grouping ---- */
+  function pick(sel) {
+    take();
+    if (st.grouping) {
+      st.grouping = false; var from = selBoxes().map(function (b) { return b.id; }), b = sel.box !== undefined ? Md.boxOf(st.layout, sel.box) : null, gid = sel.group !== undefined ? sel.group : b.group;
+      if (sel.box !== undefined && from.indexOf(sel.box) >= 0) { draw(); say('Grouping stopped.'); return; }
+      var into = gid !== undefined ? Md.groupOf(st.layout, gid) : Md.newGroup(st.layout);
+      if (change({ do: 'group', ids: gid !== undefined ? from : from.concat([sel.box]), group: into })) st.sel = { group: into.id };
+      draw(); return;
+    }
+    st.sel = sel; draw();
+  }
+  $('group').addEventListener('click', function () {
+    take(); var b = selBox();
+    if (st.grouping) { st.grouping = false; draw(); say('Grouping stopped.'); }
+    else if (selGroup()) { var g = st.sel.group, first = Md.members(st.layout, g)[0].id; st.sel = { box: first }; change({ do: 'ungroup', group: g }); }
+    else if (b && b.group !== undefined) change({ do: 'leave', id: b.id });
+    else if (b) { st.grouping = true; draw(); say('Pick the box or group to put ' + b.name + ' with.'); }
+  });
+
+  /* ---- words: taken when typing stops, and before anything else happens ---- */
+  var timer = null;
+  function typed(el, field) {
+    if (!st.typing || st.typing.el !== el) {
+      var g = selGroup(), b = selBox(); if (!g && !b) return;
+      st.typing = { el: el, op: g ? { do: 'groupname', id: g.id, was: g.name } : { do: 'text', id: b.id, field: field, was: b[field] } };
+    }
+    st.typing.held = false; clearTimeout(timer); timer = setTimeout(take, 600);
+  }
+  /* take(left): the words typed so far become a change; left: the field is left, so words that can't be a name go */
+  function take(left) {
+    clearTimeout(timer); var t = st.typing; if (!t || t.held) { if (t && left === true) { st.typing = null; draw(); } return true; }
+    var op = Object.assign({}, t.op, { to: t.el.value }), ok = change(op);
+    if (ok || left === true) { st.typing = null; draw(); }
+    return ok;
+  }
+  [['boxName', 'name'], ['brief', 'brief']].forEach(function (p) {
+    $(p[0]).addEventListener('input', function () { typed($(p[0]), p[1]); }); $(p[0]).addEventListener('blur', function () { take(true); });
+  });
+  $('boxName').maxLength = G.NAME; $('brief').maxLength = G.BRIEF;
+
+  /* ---- the stage ---- */
   function point(ev) { var r = $('stage').getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
-  function grab(ev) {
-    if (st.drag) return;
-    var id = ev.currentTarget.dataset.id, b = st.layout.boxes.filter(function (x) { return x.id === id; })[0];
-    st.drag = { id: id, b0: b.box, f: st.frame, from: point(ev), before: st.layout };
-    ev.currentTarget.classList.add('dragging'); ev.currentTarget.setPointerCapture(ev.pointerId);
-    ev.currentTarget.addEventListener('pointermove', move); ev.currentTarget.addEventListener('pointerup', drop); ev.currentTarget.addEventListener('pointercancel', cancel);
-    ev.preventDefault();
-  }
-  function move(ev) {
-    var d = st.drag; if (!d) return;
-    /* the composer's own move: screen pixels to artboard units through the frame the drag started in; no grid in step 1 */
-    var nb = G.moveBox(d.b0, d.f, d.from, point(ev), 0), e = ev.currentTarget;
-    st.layout = S.withBox(st.layout, d.id, nb);
-    e.style.left = (d.f.ox + nb.x * d.f.s) + 'px'; e.style.top = (d.f.oy + nb.y * d.f.s) + 'px';
-  }
-  function end(e) { e.removeEventListener('pointermove', move); e.removeEventListener('pointerup', drop); e.removeEventListener('pointercancel', cancel); }
-  function drop(ev) {
-    var d = st.drag; end(ev.currentTarget); if (!d) return;
-    move(ev); st.drag = null;
-    var b = st.layout.boxes.filter(function (x) { return x.id === d.id; })[0].box, still = b.x === d.b0.x && b.y === d.b0.y;
-    if (still) st.layout = d.before; /* a press that moves nothing saves nothing */
-    draw(); if (!still) save(st.layout);
-  }
-  function cancel(ev) { var d = st.drag; end(ev.currentTarget); if (!d) return; st.layout = d.before; st.drag = null; draw(); }
+  function step() { return $('snap').checked ? GRID : 0; }
+  $('stage').addEventListener('pointerdown', function (ev) {
+    if (st.drag || !st.layout || ev.button) return;
+    ev.preventDefault(); $('stage').focus({ preventScroll: true }); take(true);
+    var p = point(ev), f = st.frame, part = ev.target.dataset && ev.target.dataset.part, b = selBox(), how = 'move', k = 0;
+    if (part === 'turn' && b) how = 'turn';
+    else if (part !== undefined && b) { how = 'size'; k = Number(part); }
+    else {
+      var hit = st.layout.boxes.filter(function (x) { var h = G.hitBox(x.box, f, p[0], p[1]), q = h && h.part === 'corner' ? G.hitBox(x.box, f, p[0] + (h.corner === 0 || h.corner === 3 ? 9 : -9), p[1] + (h.corner < 2 ? 9 : -9)) : h; return !!q && q.part !== 'turn'; })[0];
+      if (!hit) { if (!st.grouping) { st.sel = null; draw(); } return; }
+      if (st.grouping) { pick({ box: hit.id }); return; }
+      if (!(selGroup() && hit.group === st.sel.group)) { st.sel = { box: hit.id }; draw(); }
+    }
+    st.drag = { id: ev.pointerId, how: how, corner: k, f: f, from: p, going: false, boxes: selBoxes().map(function (x) { return { id: x.id, was: x.box, to: x.box }; }) };
+    try { $('stage').setPointerCapture(ev.pointerId); } catch (e) { /* a pointer that is gone already: its up or cancel ends the drag */ }
+  });
+  $('stage').addEventListener('pointermove', function (ev) {
+    var d = st.drag; if (!d || ev.pointerId !== d.id) return;
+    if (!ev.buttons) { drop(); return; } /* let go where the page could not hear it: it stays where it was last seen */
+    var p = point(ev); if (!d.going && Math.abs(p[0] - d.from[0]) < 3 && Math.abs(p[1] - d.from[1]) < 3) return;
+    d.going = true; $('stage').classList.add('dragging');
+    if (d.how === 'size') d.boxes[0].to = G.scaleBox(d.boxes[0].was, d.f, d.corner, p, !ev.shiftKey, step());
+    else if (d.how === 'turn') d.boxes[0].to = G.turnBox(d.boxes[0].was, d.f, d.from, p, $('snap').checked);
+    else {
+      /* a group moves as one: by what its first box moves */
+      var a = d.boxes[0], n = G.moveBox(a.was, d.f, d.from, p, step()), dx = n.x - a.was.x, dy = n.y - a.was.y;
+      d.boxes.forEach(function (b, i) { b.to = i === 0 ? n : Object.assign({}, b.was, { x: G.snap(b.was.x + dx, 0.01), y: G.snap(b.was.y + dy, 0.01) }); });
+    }
+    draw();
+  });
+  function letGo() { st.drag = null; $('stage').classList.remove('dragging'); }
+  function drop() { var d = st.drag; letGo(); if (d.going) change({ do: 'move', boxes: d.boxes }); draw(); }
+  $('stage').addEventListener('pointerup', function (ev) { if (st.drag && ev.pointerId === st.drag.id) drop(); });
+  $('stage').addEventListener('pointercancel', function (ev) { if (st.drag && ev.pointerId === st.drag.id) { letGo(); draw(); } });
+  function nudge(x, y) { var bs = selBoxes(); if (bs.length) change({ do: 'move', boxes: bs.map(function (b) { return { id: b.id, was: b.box, to: Object.assign({}, b.box, { x: G.snap(b.box.x + x, 0.01), y: G.snap(b.box.y + y, 0.01) }) }; }) }); }
+  $('stage').addEventListener('keydown', function (ev) {
+    var n = step() || 10, by = { ArrowLeft: [-n, 0], ArrowRight: [n, 0], ArrowUp: [0, -n], ArrowDown: [0, n] }[ev.key];
+    if (by) { ev.preventDefault(); nudge(by[0], by[1]); } else if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); remove(); }
+    else if (ev.key === 'Escape') { st.grouping = false; if (st.drag) letGo(); else st.sel = null; draw(); }
+  });
 
-  /* save(layout): one save at a time; while one is out, only the newest waiting layout is sent after it */
-  function save(layout) {
-    st.dirty = true; st.saves++;
-    if (st.saving) { st.queued = layout; return; }
-    st.saving = true; say('Saving…');
-    app.callServerTool({ name: 'save_layout', arguments: { layout: layout, rev: st.rev } }).then(function (r) {
-      st.saving = false;
-      if (r.isError) { reread('Not saved: ' + text(r) + ' This is the layout as it is now.'); return; }
-      st.rev = r.structuredContent.rev; st.failed = r.structuredContent.failed;
-      if (st.queued) { var q = st.queued; st.queued = null; save(q); return; }
-      else { st.dirty = false; if (!st.drag) show(r.structuredContent); say('Saved to ' + layout.id + '/layout.json.' + (st.failed.length ? ' ' + leftOut() + ' (kept in the file as it is).' : ''), st.failed.length > 0); }
-    }, function (e) { st.saving = false; reread('Not saved: the host did not pass the save on (' + e.message + ').'); });
+  /* ---- buttons ---- */
+  function remove() {
+    var bs = selBoxes(); if (!bs.length) return; take();
+    var at0 = st.layout.boxes.findIndex(function (b) { return b.id === bs[0].id; }), ids = bs.map(function (b) { return b.id; }), rest = st.layout.boxes.filter(function (b) { return ids.indexOf(b.id) < 0; }), n = rest[Math.min(at0, rest.length - 1)];
+    st.typing = null; st.sel = n ? { box: n.id } : null; change({ do: 'remove', ids: ids });
   }
-  /* reread(why): after a save that failed, the file as it is, and why */
-  function reread(why) {
-    st.queued = null; say(why, true);
-    app.callServerTool({ name: 'read_layout', arguments: { layout: st.open } }).then(function (r) {
-      if (r.isError) say('Could not read ' + st.open + ' back: ' + text(r), true); else { st.dirty = false; show(r.structuredContent); say(why + (st.failed.length ? ' ' + leftOut() : ''), true); }
-    }, function (e) { say('Could not read ' + st.open + ' back: ' + e.message, true); });
-  }
-  function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
+  function order(by) { take(); if (selGroup()) change({ do: 'order', group: st.sel.group, by: by }); else if (selBox()) change({ do: 'order', id: st.sel.box, by: by }); }
+  function undo() { take(true); var u = st.undo.pop(); if (!u) return; change({ do: 'restore', was: u.to, to: u.was }); if (!selBoxes().length) st.sel = st.layout.boxes.length ? { box: st.layout.boxes[0].id } : null; draw(); }
+  $('remove').addEventListener('click', remove); $('forward').addEventListener('click', function () { order(-1); }); $('backward').addEventListener('click', function () { order(1); });
+  $('undo').addEventListener('click', undo);
+  document.addEventListener('keydown', function (ev) { if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z' && st.layout && !/^(INPUT|TEXTAREA)$/.test(ev.target.tagName)) { ev.preventDefault(); undo(); } });
+  $('add').addEventListener('click', function () { take(true); st.grouping = false; var op = Md.added(G, st.layout, st.failed); if (change(op)) { st.sel = { box: op.box.id }; draw(); $('boxName').focus(); $('boxName').select(); } });
+  ['x', 'y', 'w', 'h', 'turn'].forEach(function (k) {
+    var e = $('n' + k);
+    function set() { var b = selBox(); if (!b) return; var v = e.value.trim(), n = Number(v), to = Object.assign({}, b.box); if (v === String(b.box[k])) return;
+      if (v === '' || !isFinite(n)) { say('That is not a number.', true); numbers(); return; } to[k] = G.snap(n, 0.01); if (!change({ do: 'move', boxes: [{ id: b.id, was: b.box, to: to }] })) e.value = String(b.box[k]); }
+    e.addEventListener('change', set); e.addEventListener('blur', function () { numbers(); });
+  });
+  $('again').addEventListener('click', flush);
 
-  /* opened(r): the tool result the host gives. A chat opened again gives the result it had then, so the file is read too, and
-   * shown when it is another one by now (unless a save was asked for meanwhile: that says for itself whether it was taken). */
-  function opened(r) {
-    show1(r);
-    if (!st.open) return;
-    var saves = st.saves, rev = st.rev;
-    app.callServerTool({ name: 'read_layout', arguments: { layout: st.open } }).then(function (n) {
-      if (n.isError || st.saves !== saves || st.rev !== rev || n.structuredContent.rev === rev) return;
-      show(n.structuredContent); if (!st.failed.length) say('Drag the box. It is saved when you let go.');
-    }, function (e) { say('Could not check that this is the latest layout: ' + e.message, true); });
+  /* ---- reference images: a file the server keeps in the box's folder, named by what is in it ---- */
+  function images(b) {
+    var box = $('images'), names = b.images || [], key = st.layout.id + '/' + b.id; $('addImage').disabled = names.length >= Md.IMAGES;
+    if (box.dataset.shows === key + ' ' + names.join()) return; box.dataset.shows = key + ' ' + names.join(); box.replaceChildren();
+    names.forEach(function (n, i) {
+      var d = document.createElement('div'), x = button('', '×', function () { change({ do: 'image', id: b.id, name: n, on: false }); }); d.className = 'shot'; x.setAttribute('aria-label', 'Remove reference image ' + (i + 1)); d.appendChild(x); box.appendChild(d);
+      var put = function (url) { var im = document.createElement('img'); im.alt = 'Reference image ' + (i + 1); im.onerror = function () { im.replaceWith('The host does not show images'); }; im.src = url; d.insertBefore(im, x); };
+      if (st.shots[key + n]) { put(st.shots[key + n]); return; }
+      tool('read_image', { layout: st.layout.id, box: b.id, image: n }).then(function (r) {
+        var c = (r.content || []).filter(function (c) { return c.type === 'image'; })[0];
+        if (r.isError || !c) { d.insertBefore(document.createTextNode(text(r)), x); return; } put(st.shots[key + n] = 'data:' + c.mimeType + ';base64,' + c.data);
+      }, function (e) { d.insertBefore(document.createTextNode('Not shown: ' + e.message), x); });
+    });
   }
-  function show1(r) {
+  function dataUrl(blob) { return new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(r.result); }; r.onerror = function () { no(r.error); }; r.readAsDataURL(blob); }); }
+  /* small(file): the file as it is when it is a PNG, JPEG or WebP of at most 1 MiB; else drawn at most 1600 across as a JPEG */
+  function small(file) {
+    if (/^image\/(png|jpeg|webp)$/.test(file.type) && file.size <= IMAGE_MAX) return Promise.resolve(file);
+    return createImageBitmap(file).then(function (m) {
+      var s = Math.min(1, IMAGE_SIDE / Math.max(m.width, m.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(m.width * s)); c.height = Math.max(1, Math.round(m.height * s));
+      var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(m, 0, 0, c.width, c.height);
+      return new Promise(function (ok, no) { c.toBlob(function (b) { if (b && b.size <= IMAGE_MAX) ok(b); else no(new Error('it is over 1 MB even when shrunk')); }, 'image/jpeg', 0.85); });
+    });
+  }
+  function addImage(file) {
+    var b = selBox(), layout = st.layout.id; if (!b) return; say('Adding the image…');
+    small(file).then(dataUrl).then(function (url) {
+      return tool('add_image', { layout: layout, box: b.id, data: url.slice(url.indexOf(',') + 1) }).then(function (r) {
+        if (r.isError) { say('Not added: ' + text(r), true); return; }
+        st.shots[layout + '/' + b.id + r.structuredContent.image] = url; if (change({ do: 'image', id: b.id, name: r.structuredContent.image, on: true }) && !st.saving) saved();
+      });
+    }).catch(function (e) { say('Not added: ' + (e && e.message || 'the image did not read'), true); });
+  }
+  $('addImage').addEventListener('click', function () { $('file').click(); });
+  $('file').addEventListener('change', function () { var f = $('file').files[0]; $('file').value = ''; if (f) addImage(f); });
+  document.addEventListener('paste', function (ev) { var f = Array.prototype.filter.call(ev.clipboardData ? ev.clipboardData.files : [], function (x) { return /^image\//.test(x.type); })[0]; if (f && selBox()) { ev.preventDefault(); addImage(f); } });
+
+  /* ---- Send ---- */
+  function send() {
+    var t = Md.sendText(st.layout);
+    app.sendMessage({ role: 'user', content: [{ type: 'text', text: t }] }).then(function (r) {
+      var none = Md.noBrief(st.layout);
+      say(r && r.isError ? 'The host did not take the message.' : 'Sent.' + (none.length ? ' Skipped, with no brief: ' + none.map(function (b) { return b.name; }).join(', ') + '.' : ''), !!(r && r.isError));
+    }, function (e) { say('The host did not take the message: ' + e.message, true); });
+  }
+  $('send').addEventListener('click', function () { if (!take()) return; if (st.saving || st.wait.length) { st.sendNext = true; say('Saving, then sending…'); flush(); } else send(); });
+
+  /* ---- the host ---- */
+  function first(r) {
     var sc = r && r.structuredContent;
-    if (sc && sc.layout) { show(sc); if (!sc.failed.length) say('Drag the box. It is saved when you let go.'); return; }
-    if (sc && sc.open) { st.open = sc.open; $('stage').hidden = true; $('send').hidden = true; $('make').hidden = false; $('makeWhy').textContent = 'Layout ' + sc.open + ' did not read: ' + sc.why; say(''); return; }
+    if (sc && sc.layout) { show(sc); return; }
+    if (sc && sc.open) { st.open = sc.open; $('main').hidden = true; $('make').hidden = false; $('makeWhy').textContent = 'Layout ' + sc.open + ' did not read: ' + sc.why; say(''); return; }
     say('The composer opened without a layout: ' + text(r), true);
+  }
+  /* opened(r): the tool result the host gives. A chat opened again gives the result it had then, so the file is read too, and shown
+   * when it is another one by now (unless a save was asked for meanwhile: that finds out for itself) */
+  function opened(r) {
+    first(r); if (!st.open) return;
+    var asked = st.asked, rev = st.rev;
+    tool('read_layout', { layout: st.open }).then(function (n) { if (!n.isError && st.asked === asked && st.rev === rev && !st.wait.length && n.structuredContent.rev !== rev) show(n.structuredContent); },
+      function (e) { say('Could not check that this is the latest layout: ' + e.message, true); });
   }
   $('makeIt').addEventListener('click', function () {
     say('Making ' + st.open + '…');
-    app.callServerTool({ name: 'create_layout', arguments: { layout: st.open, name: st.open } }).then(function (r) {
-      if (r.isError) say('Not made: ' + text(r), true); else { show(r.structuredContent); if (!r.structuredContent.failed.length) say('Made ' + st.open + '. Drag the box. It is saved when you let go.'); }
-    }, function (e) { say('Not made: ' + e.message, true); });
+    tool('create_layout', { layout: st.open, name: st.open }).then(function (r) { if (r.isError) say('Not made: ' + text(r), true); else show(r.structuredContent); }, function (e) { say('Not made: ' + e.message, true); });
   });
+  function setMode(m) { st.mode = m; var full = m === 'fullscreen'; $('mode').title = full ? 'Back to the chat' : 'Fullscreen'; $('mode').setAttribute('aria-label', $('mode').title); $('modeIcon').setAttribute('d', full ? 'M14 8h-4V4M4 10h4v4M10 8l5-5M8 10l-5 5' : 'M11 3h4v4M7 15H3v-4M15 3l-5 5M3 15l5-5'); if (!full) st.grouping = false; draw(); }
   $('mode').addEventListener('click', function () {
     var want = st.mode === 'fullscreen' ? 'inline' : 'fullscreen';
-    app.requestDisplayMode({ mode: want }).then(function (r) { setMode(r.mode); if (r.mode !== want) say('The host kept the composer ' + r.mode + '.', true); },
-      function (e) { say('The host did not change the display mode: ' + e.message, true); });
+    app.requestDisplayMode({ mode: want }).then(function (r) { setMode(r.mode); if (r.mode !== want) say('The host kept the composer ' + r.mode + '.', true); }, function (e) { say('The host did not change the display mode: ' + e.message, true); });
   });
-  $('send').addEventListener('click', function () {
-    if (st.dirty) { say('Wait for the save to finish, then Send.', true); return; }
-    var t = S.sendText(st.layout);
-    app.sendMessage({ role: 'user', content: [{ type: 'text', text: t }] }).then(function (r) {
-      say(r && r.isError ? 'The host did not take the message.' : 'Sent: ' + t, r && r.isError);
-    }, function (e) { say('The host did not take the message: ' + e.message, true); });
-  });
-  function setMode(m) { st.mode = m; $('mode').textContent = m === 'fullscreen' ? 'Inline' : 'Fullscreen'; if (st.layout) draw(); }
-
   app.ontoolinput = function (p) { if (p && p.arguments && typeof p.arguments.layout === 'string' && !st.layout) say('Opening ' + p.arguments.layout + '…'); };
   app.ontoolresult = opened;
-  app.onhostcontextchanged = function (c) { if (c.theme) M.applyDocumentTheme(c.theme); if (c.displayMode) setMode(c.displayMode); else if (st.layout) draw(); };
-  window.addEventListener('resize', function () { if (st.layout) draw(); });
+  app.onhostcontextchanged = function (c) { if (c.theme) M.applyDocumentTheme(c.theme); if (c.displayMode) setMode(c.displayMode); else draw(); };
+  window.addEventListener('resize', draw);
   app.connect().then(function () {
-    var c = app.getHostContext(); if (c && c.theme) M.applyDocumentTheme(c.theme); if (c && c.displayMode) st.mode = c.displayMode;
+    var c = app.getHostContext(); if (c && c.theme) M.applyDocumentTheme(c.theme); if (c && c.displayMode) setMode(c.displayMode);
     if (!st.layout && !st.open) say('Connected. Waiting for the layout…');
-    sizeLine();
   }, function (e) { say('Could not connect to the host: ' + e.message, true); });
 })();

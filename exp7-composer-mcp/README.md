@@ -4,9 +4,9 @@ Matthew's decision (2026-12-28): the composer becomes an MCP app that opens insi
 artboard, names each and writes a short brief, and presses **Send**; the same agent builds what goes in them. The composer's
 job is to hold what he decided: boxes, order, briefs and change requests.
 
-This folder is **step 1, prove the host**: one artboard with one box he can drag, saved to a file through a tool, Fullscreen,
-and Send, which posts a message the agent acts on. The web composer in `exp7-platform/exp7-platform-lean.html` is unchanged and
-keeps working until Matthew says to retire it.
+This folder is at **step 2**: every box of a layout is edited in the composer. Step 3 is Send putting what the agent builds into
+its boxes; until then the agent gives it in the chat. The web composer in `exp7-platform/exp7-platform-lean.html` is unchanged
+and keeps working until Matthew says to retire it.
 
 This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine. It contains no engine code; the fork's
 `LICENSE.md` and `LICENSE.txt` (the Unreal EULA) stay at the repository's root.
@@ -18,7 +18,8 @@ This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine
 | `src/server.ts` | Starts the server over stdio: `node dist/server.js --dir <folder>`. |
 | `src/composer.ts` | The tools and the screen resource. |
 | `src/layouts.ts` | Layout files: one folder per layout, atomic writes, the composer's own checks. |
-| `screen/composer.html`, `screen/screen.js` | The screen: plain HTML, one box dragged with the composer's own `moveBox`. |
+| `screen/composer.html`, `screen/screen.js` | The screen: plain HTML, the artboard on the left and one panel on the right (the mockup Matthew approved, 2026-12-28). |
+| `screen/model.js` | What can be done to a layout, with no page: every change is an op that works or says why it can't. |
 | `build/extract-geometry.mjs` | Copies the composer's box and artboard functions out of the lean, word for word. |
 | `build/build-screen.mjs` | Puts the screen, those functions and the MCP Apps SDK into one file, `dist/composer.html`. |
 
@@ -32,15 +33,18 @@ tools and resources only: no Roots, Sampling, Logging or HTTP+SSE. It answers a 
 |---|---|---|
 | `open_composer` | the agent | Shows the screen in the chat (`_meta.ui.resourceUri` = `ui://exp7-composer/composer.html`), opened on one layout. |
 | `read_layout` | the agent and the screen | The layout's artboard and boxes, and each box that failed to read with why. |
+| `read_image` | the agent and the screen | One reference image of a box. |
 | `create_layout` | the screen only (`visibility: ["app"]`) | Makes a new layout: phone portrait artboard, one box. |
 | `save_layout` | the screen only (`visibility: ["app"]`) | Saves the whole layout, only if every check passes and the file is still the one the screen read (`rev`, the sha256 of its bytes, which every read gives). |
+| `add_image` | the screen only (`visibility: ["app"]`) | Keeps a PNG, JPEG or WebP in a box's folder and gives its name. |
 
 `write_result` comes with step 3 (Send builds the boxes) and `find_schedule` with step 5.
 
 ### Files
 
 ```
-<data folder>/<layout id>/layout.json      exp7-composer-layout/1
+<data folder>/<layout id>/layout.json                      exp7-composer-layout/1
+<data folder>/<layout id>/<box id>/images/<name>           reference images
 ```
 
 ```json
@@ -50,7 +54,9 @@ tools and resources only: no Roots, Sampling, Logging or HTTP+SSE. It answers a 
 
 A box has the fields of a layer in the composer's view drafts (`exp7-view-draft/6`: id, name, box, depth) plus its brief; runs
 and stages are left out. The artboard is 1200 units across with square rows, as in the composer. Boxes are listed top first.
-Each box gets its own folder for its results from step 3 on. The format may still change before step 3.
+A box in a group also has `"group": "<group id>"`, and the layout then has `"groups": [{ "id", "name" }]`; a box with reference
+images has `"images": [names]`. With none, those fields are not there. Removing an image or a box leaves its image files, so Undo
+can bring them back. The format may still change before step 3.
 
 ### Rules it keeps
 
@@ -58,12 +64,13 @@ Each box gets its own folder for its results from step 3 on. The format may stil
   that fails writes nothing and says why. There is no default value, placeholder or repair. A save keeps each box that failed to
   read in the file, in its place and as it was.
 - **The newest layout wins.** A chat opened again shows the layout as it is now, not as it was then. A save made from an older
-  file is refused, and the screen shows the file as it is; the drag has to be made again. Two servers writing in the same
+  file is run again on the file as it is now: each change works or is refused alone (the same box moved, or the same brief
+  written, on both sides), and words refused stay in their field. Two servers writing in the same
   instant are not told apart.
 - **The composer's own checks.** Boxes, artboards and depths are checked by `boxWhy`, `boardWhy` and `depthWhy` from the lean,
   and moved by its `moveBox` and `frameOf`. `dist/composer-geometry.js` names the lean's sha256 it was built from.
-- **Bound driven.** At most 64 boxes, names 1 to 60 characters, briefs up to 2000, a layout file up to 1 MiB, a stage 480 px
-  tall inline.
+- **Bound driven.** At most 64 boxes, names 1 to 60 characters, briefs up to 2000, a layout file up to 1 MiB, 6 reference
+  images a box of up to 1 MiB each (the screen shrinks bigger ones to 1600 px), the composer 603 px tall inline.
 - **Files only.** The screen keeps nothing in the browser. Writes go to a file beside `layout.json` and are renamed over it, and
   never leave the layout's folder. The server makes no data folder of its own: it starts only with `--dir` naming one that
   exists.
@@ -104,20 +111,15 @@ You need Node 22 or newer (`node --version`) and the fork on your Mac with `exp7
 
 6. In a new chat, ask: "Open the Exp7 composer on layout proof."
 
-### The five checks
+### What to check
 
-1. **It loads from the local server.** The composer shows in the chat and offers "Make this layout". Press it: one box appears
-   on a dashed phone-shaped artboard.
-2. **How big it gets.** The grey line under the stage gives the stage's size, the window's size and the container size the host
-   reported. Note it inline, press **Fullscreen**, and note it again.
-3. **Dragging works.** Drag the box. It follows the pointer.
-4. **It saves through a tool.** When you let go it says "Saved to proof/layout.json". Open
-   `~/Exp7/composer-layouts/proof/layout.json` and see the box's new x and y; or close the chat, open a new one, open the
-   composer on proof again, and see the box where you left it.
-5. **It posts a message the agent acts on.** Press **Send**. A message appears in the chat naming layout proof and box1, and the
-   agent reads the layout with `read_layout` and says where the box is.
+1. **Boxes.** Add box, name it, write a brief. Drag it, pull a corner, turn it by the round handle. Each change says "Saved."
+2. **Fullscreen.** Numbers, Bring forward, Send backward, Group with, Snap to grid (100 units) and Delete are there.
+3. **Off the artboard.** Drag a box right off it: the artboard keeps its size, and the list offers Bring back.
+4. **A reference image.** Add one from a file, or paste one. Ask the agent what it shows.
+5. **Send.** The message names the boxes to build, and the ones skipped for having no brief.
 
-If any check fails, note which and what you saw; the next step depends on it.
+Keys, with the artboard picked: arrows move a box, Delete deletes it, Cmd+Z undoes.
 
 ## Tests
 
