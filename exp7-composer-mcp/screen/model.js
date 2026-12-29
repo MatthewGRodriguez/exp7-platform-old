@@ -154,6 +154,12 @@
       var has = b.changes || []; if (has[op.at] !== op.text) return 'the changes of ' + b.name + ' were changed elsewhere';
       var next = has.filter(function (c, i) { return i !== op.at; }); return put(G, L, op.id, function (x) { return next.length ? Object.assign({}, x, { changes: next }) : without(x, 'changes'); });
     },
+    /* layoutname { was, to }: the layout's name, the app's on the platform */
+    layoutname: function (G, L, op) {
+      if (L.name === op.to) return L; if (L.name !== op.was) return 'the name of the layout was changed elsewhere';
+      if (!op.to.trim() || op.to.length > G.NAME) return 'a name is 1 to ' + G.NAME + ' characters';
+      return Object.assign({}, L, { name: op.to });
+    },
     /* addpage { id }: one more page, after the others, with nothing on it. The first time, the boxes there are go on page1 */
     addpage: function (G, L, op) {
       if (pages(L).indexOf(op.id) >= 0) return L;

@@ -1287,3 +1287,8 @@
 
 - `tests/layer-composer-mcp.mjs`: the changes a box keeps, which of them are still to make, what is refused, picking a box in Preview, the
   message for one box, taking one back, and that a finished app holds none of it.
+
+## 2026-12-29 — exp7-composer-mcp 0.10.0: Push app (tests)
+
+- `tests/layer-composer-mcp.mjs`: a stand-in for GitHub's `gh`; what a push writes and what it never does, the same app twice, two at once, what
+  GitHub refuses, the button, the name, and that a server with no app repo has no push.

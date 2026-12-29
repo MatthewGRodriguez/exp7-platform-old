@@ -19,6 +19,7 @@ This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine
 | `src/server.ts` | Starts the server over stdio: `node dist/server.js --dir <folder>`. |
 | `src/online.ts`, `src/door.ts` | The same server over HTTP for a tunnel, and the sign-in in front of it. |
 | `mac/composer-online.sh` | Keeps the online composer and its tunnel running on a Mac. |
+| `src/platform.ts` | Push app: a finished layout put in the person's app repo, through GitHub's own `gh`. |
 | `src/composer.ts` | The tools and the screen resource. |
 | `src/layouts.ts` | Layout files: one folder per layout, atomic writes, the composer's own checks. |
 | `screen/composer.html`, `screen/screen.js` | The screen: plain HTML, the artboard on the left and one panel on the right (the mockup Matthew approved, 2026-12-28). |
@@ -40,6 +41,7 @@ Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 w
 | `read_image` | the agent and the screen | One reference image of a box. |
 | `write_result` | the agent | Puts one self-contained file in one box: html, svg, png, jpg or webp, up to 1 MiB. |
 | `read_result` | the agent and the screen | What is built for a box. |
+| `push_app` | the agent, the screen | Finishes the layout and puts it in the app repo, where the platform lists it. Only there when the server was started with one. |
 | `finish_layout` | the agent | Writes the layout as one file the platform runs as an app, with no brief, picture or shared data. |
 | `list_layouts` | the screen only (`visibility: ["app"]`) | The layouts, for the tabs. |
 | `read_data`, `save_data` | the screen only | What the built boxes share. A save sets the keys that changed and leaves the others. |
@@ -92,6 +94,20 @@ The box keeps what was asked, in order, in `"changes": [texts]`: at most 12, of 
 after its brief, so nothing asked is lost if it is ever built afresh. `read_layout` gives in `changes`, by box id, only the ones that what
 is built does not have yet; the agent makes those in the built file and leaves the rest of it alone. A changed brief or image, or a
 change taken back after it was made, is a box to build again instead. A composer older than 0.9.0 leaves out a box that has changes.
+
+### Push app
+
+In Preview, **Push app** puts the layout on the platform. It asks once, with the name the app will have in the Apps list (it becomes the
+layout's name too), and says how it went. The platform shows it at its next sync; pushing again replaces it, and the same app again
+writes nothing. Boxes with nothing built are left out and named.
+
+Start the server with `--platform owner/name --gh /path/to/gh`, or give `mac/composer-online.sh install` the repo as its last word. GitHub's
+program `gh` does the work with the sign-in the computer already has, so the composer never sees or keeps a key. It writes one file,
+`layouts/<layout id>.json`, in that one repo, and takes nothing away. What is written is what `finish_layout` makes: no brief, reference
+image or shared data. A public repo can be read by anyone. Whoever can use the composer can push to it, so the passcode guards this too.
+
+On the platform a pushed app runs sealed off from the platform and its GitHub key. The Shortcuts app runs no script in such a frame, so there the
+app is listed but says to open the platform in a browser.
 
 ### What a built box does to the others
 
@@ -182,6 +198,8 @@ You need Node 22 or newer (`node --version`) and the fork on your Mac with `exp7
 
 9. **Change this:** in Preview, press it, tap a built box, say what should be different. Only that box is sent.
 
+10. **Push app:** in Preview, press it, give the app its name, **Push to platform**. It is in Apps at the platform's next sync.
+
 Keys, with the artboard picked: arrows move a box, Delete deletes it, Cmd+Z undoes.
 
 ## On your phone
@@ -191,7 +209,7 @@ own domain to it, and Claude signs in with a passcode only you know. The Mac mus
 
 ```
 mac/composer-online.sh passcode        # type it yourself, 12 characters or more; it is not shown
-mac/composer-online.sh install https://composer.example.com/mcp <tunnel id> ~/Exp7/composer-layouts
+mac/composer-online.sh install https://composer.example.com/mcp <tunnel id> ~/Exp7/composer-layouts <owner>/<app repo>
 mac/composer-online.sh status
 ```
 

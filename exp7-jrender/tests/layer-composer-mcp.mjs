@@ -32,6 +32,8 @@
  *   of what the phone covers; a corner grabbed off its middle does not jump; a phone that can't show it full screen edits it in the chat.
  * - 0.9.0 (Change this): a box keeps the changes asked for; only the ones not made yet are given to the agent, with what is built to make them
  *   in; in Preview a tap picks the box and does not reach what is built there; Send this change names that box alone.
+ * - 0.10.0 (Push app): a layout is finished and put in the one repo the server was started with, as the one file layouts/ID.json, by a
+ *   stand-in for gh here; the same twice writes nothing; a refusal is said; with no --platform there is no push. GitHub itself is not here.
  * jsdom has no layout engine: the stage's size is given (640 wide), not measured, and pointer events are synthetic. A real
  * host (Claude Desktop) is checked by Matthew on his Mac. Made-up data only. */
 import { Checks } from './lib/check.mjs';
@@ -131,7 +133,19 @@ export async function layerComposerMcp() {
   const { Client } = await imp('@modelcontextprotocol/client'), { StdioClientTransport } = await imp('@modelcontextprotocol/client/stdio');
   const { AppBridge } = await imp('@modelcontextprotocol/ext-apps/app-bridge'), { JSDOM } = await imp('jsdom');
   const client = new Client({ name: 'exp7-test-host', version: '1' }, { capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } } });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [dist('server.js'), '--dir', data] }));
+  /* a stand-in for GitHub's gh: one repo in a file, answering the three calls a push makes; what it was asked is kept */
+  const ghDir = fs.mkdtempSync(path.join(os.tmpdir(), 'exp7-gh-')), gh = path.join(ghDir, 'gh'), ghFile = path.join(ghDir, 'repo.json'), hub = f => { const x = JSON.parse(fs.readFileSync(ghFile, 'utf8')); if (f) { f(x); fs.writeFileSync(ghFile, JSON.stringify(x)); } return x; };
+  fs.writeFileSync(ghFile, JSON.stringify({ files: {}, asked: [], refuse: null, private: false }));
+  fs.writeFileSync(gh, `#!${process.execPath}
+const fs = require('fs'), crypto = require('crypto'), F = ${JSON.stringify(ghFile)}, x = JSON.parse(fs.readFileSync(F)), a = process.argv.slice(2), at = a[a.length - 1], put = a.includes('PUT');
+const sha = b => crypto.createHash('sha1').update('blob ' + b.length + '\\0').update(b).digest('hex'), no = (s, w) => { fs.writeFileSync(F, JSON.stringify(x)); process.stderr.write('gh: ' + w + ' (HTTP ' + s + ')'); process.exit(1); };
+x.asked.push((put ? 'PUT ' : 'GET ') + at); if (x.refuse) no(x.refuse, 'refused');
+if (at === 'repos/someone/apps') process.stdout.write(JSON.stringify(['main', x.private]));
+else { const f = at.replace('repos/someone/apps/contents/', '').split('?')[0], had = x.files[f] && Buffer.from(x.files[f], 'base64');
+  if (!put) { if (!had) no(404, 'Not Found'); process.stdout.write(sha(had)); }
+  else { const b = JSON.parse(fs.readFileSync(0)); if (had ? b.sha !== sha(had) : b.sha) no(409, 'Conflict'); x.files[f] = b.content; x.last = b.message; process.stdout.write(sha(Buffer.from(b.content, 'base64'))); } }
+fs.writeFileSync(F, JSON.stringify(x));`, { mode: 0o755 });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [dist('server.js'), '--dir', data, '--platform', 'someone/apps', '--gh', gh] }));
   const call = (name, args) => client.callTool({ name, arguments: args });
   const layoutFile = id => path.join(data, id, 'layout.json');
 
@@ -529,6 +543,31 @@ export async function layerComposerMcp() {
     const run = (l, op) => Md.run(G, l, op), l0 = J(), l1 = run(l0, { do: 'ask', id: 'box1', at: 1, text: 'Round' }); C.ok('a change saved whose answer was lost is not asked twice', run(l1, { do: 'ask', id: 'box1', at: 1, text: 'Round' }) === l1 && l1.boxes[0].changes.length === 2);
     { const f = { ...J() }; f.boxes[0].changes = ['z']; await put(l => { l.boxes[0].changes = ['Private words']; }); const x = await call('finish_layout', { layout: 'alter' }); C.ok('a finished app holds none of it', !x.isError && !fs.readFileSync(path.join(data, 'alter', 'alter.exp7-app.json'), 'utf8').includes('Private words')); }
   }
+
+  /* ---- 0.10.0: Push app ---- */
+  { await call('create_layout', { layout: 'pushed', name: 'pushed' }); const push = () => call('push_app', { layout: 'pushed' }), file = 'layouts/pushed.json', asked = () => hub().asked.splice(0), fresh = () => hub(x => { x.asked = []; });
+    { const r = await push(); C.ok('a layout with nothing built is not pushed, and GitHub is not asked', r.isError && /nothing is built/.test(r.content[0].text) && hub().asked.length === 0, r.content[0].text); }
+    let r = (await call('read_layout', { layout: 'pushed' })).structuredContent; { const l = structuredClone(r.layout); l.boxes[0].brief = 'Words of a brief'; await call('save_layout', { layout: l, rev: r.rev }); r = (await call('read_layout', { layout: 'pushed' })).structuredContent; }
+    await call('write_result', { layout: 'pushed', box: 'box1', ask: r.asks.box1, kind: 'html', content: '<p>one</p>' }); await call('save_data', { layout: 'pushed', set: { secret: 'kept here' }, gone: [] });
+    let p = await push(); const put = () => Buffer.from(hub().files[file] || '', 'base64').toString();
+    C.ok('a push puts the finished app in the repo, whole', !p.isError && p.structuredContent.was === 'new' && put() === fs.readFileSync(path.join(data, 'pushed', 'pushed.exp7-app.json'), 'utf8') && Object.keys(hub().files).join() === file, p.content[0].text);
+    C.ok('with no brief or shared data in it', !/Words of a brief|kept here/.test(put())); C.ok('its message is the platform\'s own', hub().last === 'exp7 layout pushed');
+    fresh(); p = await push(); C.ok('the same app again writes nothing', p.structuredContent?.was === 'same' && !hub().asked.some(a => a.startsWith('PUT')), hub().asked.join('; '));
+    await call('write_result', { layout: 'pushed', box: 'box1', ask: r.asks.box1, kind: 'html', content: '<p>two</p>' }); const [p1, p2] = await Promise.all([push(), push()]); C.ok('changed, it replaces the one there; two at once go one after the other', p1.structuredContent?.was === 'updated' && p2.structuredContent?.was === 'same' && /two/.test(put()), p1.content[0].text + ' / ' + p2.content[0].text);
+    { const w = []; for (const [s, say] of [[401, /not signed in/], [403, /did not allow/], [404, /no repo someone\/apps/], [500, /said 500/]]) { hub(x => { x.refuse = s; }); const e = await push(); if (!e.isError || !say.test(e.content[0].text)) w.push(s + ': ' + e.content[0].text); } hub(x => { x.refuse = null; }); C.ok('what GitHub refuses is said as it is', w.length === 0, w.join('; ')); }
+    C.ok('it asks for nothing but this repo and this file', hub().asked.every(a => /^(GET|PUT) repos\/someone\/apps(\/contents\/layouts\/pushed\.json(\?ref=main)?)?$/.test(a)), hub().asked.join('; '));
+    { const bare = new Client({ name: 'bare', version: '1' }); await bare.connect(new StdioClientTransport({ command: process.execPath, args: [dist('server.js'), '--dir', data] })); const n = (await bare.listTools()).tools.map(x => x.name); C.ok('started with no app repo, there is no push', !n.includes('push_app') && (await bare.callTool({ name: 'list_layouts', arguments: {} })).structuredContent.platform === null); await bare.close(); }
+
+    const s = await open('pushed', 660); await s.until(() => s.$('.box iframe'), 'the built box shows'); C.ok('Push app is offered in Preview', s.$('#pushThis').hidden && (s.$('#preview').click(), !s.$('#pushThis').hidden));
+    fresh(); s.$('#pushThis').click(); C.ok('it asks first, and says where it goes', !s.$('#pushField').hidden && /your repo apps/.test(s.$("#pushNote").textContent) && s.$('#appName').value === 'pushed' && hub().asked.length === 0);
+    s.$('#pushNo').click(); C.ok('Cancel pushes nothing', s.$('#pushField').hidden && s.$('#stage').classList.contains('preview') && hub().asked.length === 0);
+    s.$('#pushThis').click(); s.$('#appName').value = 'My game'; s.$('#pushGo').click(); await s.until(() => /My game is updated on the platform/.test(s.$('#status').textContent), 'the push is said when it is done');
+    C.ok('the name given is the app\'s and the layout\'s', JSON.parse(put()).name === 'My game' && JSON.parse(fs.readFileSync(path.join(data, 'pushed', 'layout.json'), 'utf8')).name === 'My game');
+    s.$('#pushThis').click(); s.$('#pushGo').click(); await s.until(() => /on the platform already/.test(s.$('#status').textContent), 'pushed again with nothing new, it says so');
+    hub(x => { x.refuse = 403; }); s.$('#pushThis').click(); s.$('#pushGo').click(); await s.until(() => /Not pushed: GitHub did not allow it/.test(s.$('#status').textContent), 'a refusal is said on the screen'); hub(x => { x.refuse = null; });
+    s.$('#undo').click(); await rest(120); C.ok('Undo gives the old name back', JSON.parse(fs.readFileSync(path.join(data, 'pushed', 'layout.json'), 'utf8')).name === 'pushed'); C.ok('Push app: no errors', s.got.errors.length === 0, s.got.errors.join('; '));
+  }
+  fs.rmSync(ghDir, { recursive: true, force: true });
 
   await client.close();
   fs.rmSync(tmp, { recursive: true, force: true });

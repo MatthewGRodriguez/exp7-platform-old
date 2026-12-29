@@ -1,5 +1,5 @@
 /* The composer's MCP server: its tools and its screen (one ui:// resource).
- * For the agent: open_composer (shows the screen), read_layout, read_image, write_result, read_result, finish_layout.
+ * For the agent: open_composer (shows the screen), read_layout, read_image, write_result, read_result, finish_layout, push_app.
  * Only for the screen (visibility ["app"]): list_layouts, create_layout, save_layout, add_image,
  * read_data, save_data. What the built boxes share is never given to the agent: it can hold someone's real data.
  * find_schedule comes with step 5. */
@@ -8,9 +8,10 @@ import { registerAppTool, registerAppResource, RESOURCE_MIME_TYPE } from '@model
 import * as z from 'zod/v4';
 import type { Geometry } from './geometry.js';
 import { Layouts, type Read, type Result } from './layouts.js';
+import type { Platform } from './platform.js';
 
 export const NAME = 'exp7-composer';
-export const VERSION = '0.9.0';
+export const VERSION = '0.10.0';
 export const SCREEN_URI = 'ui://exp7-composer/composer.html';
 
 export const INSTRUCTIONS = [
@@ -30,7 +31,7 @@ function readResult(r: Read, lead: string) {
   return { content: [text(lead + '\n' + JSON.stringify(r))], structuredContent: r as unknown as Record<string, unknown> };
 }
 
-export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): McpServer {
+export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string, platform: Platform | null = null): McpServer {
   const server = new McpServer({ name: NAME, version: VERSION }, { instructions: INSTRUCTIONS });
   const layoutId = z.string().describe('The layout\'s id: a letter, then letters, digits or _, 40 characters at most (for example proof).');
 
@@ -97,7 +98,7 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
 
   registerAppTool(server, 'write_result', {
     title: 'Put what you built in its box',
-    description: 'Saves what you built for one box; the composer shows it in the box. One self-contained file: html (a page of its own, scripts and styles inline, nothing loaded from outside), svg, or png, jpg or webp. It is drawn at the box\'s own size, w x h pixels, where the artboard is 1200 across: on a phone artboard body text is about 48 px. Fill the whole box and let the page fit when the box is resized (100% wide and high, no outer margin). It replaces what was built for this box and touches no other box. An html page has globalThis.exp7 from the start, its one way to anything outside itself: exp7.page(pageId) shows a page (ids are in pages; in Preview only); exp7.set(key, value) and exp7.get(key) are data every box of the layout shares, any JSON, saved with the layout and there again next time (keep the shape of a key that boxes built before use; you can\'t read the values); exp7.watch(key, f) calls f(value) now and on each change, from any box; exp7.send(boxId or groupId, name, value) reaches boxes on any page, which hear it with exp7.on(name, f(value, from)). Every built box runs from when the composer opens and keeps running while another page is shown; it starts afresh when it is built again or the composer opens again, so what must last goes in the shared data. There is no localStorage.',
+    description: 'Saves what you built for one box; the composer shows it in the box. One self-contained file: html (a page of its own, scripts and styles inline, nothing loaded from outside), svg, or png, jpg or webp. It is drawn at the box\'s own size, w x h pixels, where the artboard is 1200 across: on a phone artboard body text is about 48 px. Fill the whole box and let the page fit when the box is resized (100% wide and high, no outer margin). On the platform a page starts before its box has a size: what a script measures, it measures again on resize. It replaces what was built for this box and touches no other box. An html page has globalThis.exp7 from the start, its one way to anything outside itself: exp7.page(pageId) shows a page (ids are in pages; in Preview only); exp7.set(key, value) and exp7.get(key) are data every box of the layout shares, any JSON, saved with the layout and there again next time (keep the shape of a key that boxes built before use; you can\'t read the values); exp7.watch(key, f) calls f(value) now and on each change, from any box; exp7.send(boxId or groupId, name, value) reaches boxes on any page, which hear it with exp7.on(name, f(value, from)). Every built box runs from when the composer opens and keeps running while another page is shown; it starts afresh when it is built again or the composer opens again, so what must last goes in the shared data. There is no localStorage.',
     inputSchema: z.object({ layout: layoutId, box: boxId, ask: z.string().describe('The box\'s value in asks, from the read_layout you built it from.'), kind: z.enum(['html', 'svg', 'png', 'jpg', 'webp']),
       content: z.string().describe('The file: its text for html and svg, base64 for a picture. At most 1 MiB.') }),
     _meta: { ui: { visibility: ['model'] } }
@@ -108,13 +109,25 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
 
   registerAppTool(server, 'finish_layout', {
     title: 'Make a layout an app',
-    description: 'Writes a layout as one file the Exp7 platform runs as an app: its pages and what is built in each box, with no brief, reference image or shared data. Use it when he asks to put a layout on the platform. It gives the file\'s place on his computer; he adds it on the platform himself (account menu, Add an app from the composer), which puts it in his own data repo. Boxes with nothing built are left out and named.',
+    description: 'Writes a layout as one file the Exp7 platform runs as an app: its pages and what is built in each box, with no brief, reference image or shared data. Use it when he wants the file itself; to put the app on the platform, use push_app. It gives the file\'s place on his computer. Boxes with nothing built are left out and named.',
     inputSchema: z.object({ layout: layoutId }),
     _meta: { ui: { visibility: ['model'] } }
   }, async ({ layout }) => {
     const r = layouts.finish(layout); if (!r.ok) return failed(r.why);
     const v = r.value, list = (a: string[]) => a.join(', ') + '.';
     return { content: [text('Wrote ' + v.file + ' with ' + list(v.boxes) + (v.left.length ? ' Left out, with nothing built: ' + list(v.left) : '') + (v.older.length ? ' Built from an older brief: ' + list(v.older) : ''))], structuredContent: v as unknown as Record<string, unknown> };
+  });
+
+  if (platform) registerAppTool(server, 'push_app', {
+    title: 'Push an app to the platform',
+    description: 'Finishes a layout and puts it in his own app repo on GitHub (' + platform.repo + '), where the Exp7 platform lists it in Apps at its next sync. Pushed again, it replaces the one there. The repo can be public, so what is built can be read by anyone; no brief, reference image or shared data goes. Only when he asks for it, for that layout; the composer has a button for it too.',
+    inputSchema: z.object({ layout: layoutId }),
+    annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    _meta: { ui: { visibility: ['model', 'app'] } }
+  }, async ({ layout }) => {
+    const r = await platform.push(layouts, layout); if (!r.ok) return failed(r.why);
+    const v = r.value, list = (a: string[]) => a.join(', ') + '.';
+    return { content: [text((v.was === 'same' ? v.name + ' is on the platform already, as it is now.' : v.name + (v.was === 'new' ? ' is on the platform: it shows in Apps at the next sync.' : ' is updated on the platform, at its next sync.')) + (v.left.length ? ' Left out, with nothing built: ' + list(v.left) : '') + (v.older.length ? ' Built from an older brief: ' + list(v.older) : ''))], structuredContent: v as unknown as Record<string, unknown> };
   });
 
   registerAppTool(server, 'read_result', {
@@ -131,11 +144,11 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
 
   registerAppTool(server, 'list_layouts', {
     title: 'List the layouts',
-    description: 'Screen only. Every layout that reads: its id and name.',
+    description: 'Screen only. Every layout that reads: its id and name; and platform, the app repo a push goes to, or null.',
     inputSchema: z.object({}),
     annotations: { readOnlyHint: true },
     _meta: { ui: { visibility: ['app'] } }
-  }, async () => { const l = layouts.list(); return { content: [text(l.length + ' layouts.')], structuredContent: { layouts: l } }; });
+  }, async () => { const l = layouts.list(); return { content: [text(l.length + ' layouts.')], structuredContent: { layouts: l, platform: platform ? platform.repo : null } }; });
 
   registerAppTool(server, 'read_data', {
     title: 'Read what the boxes share',
