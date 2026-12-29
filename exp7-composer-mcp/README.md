@@ -33,7 +33,7 @@ tools and resources only: no Roots, Sampling, Logging or HTTP+SSE. It answers a 
 | `open_composer` | the agent | Shows the screen in the chat (`_meta.ui.resourceUri` = `ui://exp7-composer/composer.html`), opened on one layout. |
 | `read_layout` | the agent and the screen | The layout's artboard and boxes, and each box that failed to read with why. |
 | `create_layout` | the screen only (`visibility: ["app"]`) | Makes a new layout: phone portrait artboard, one box. |
-| `save_layout` | the screen only (`visibility: ["app"]`) | Saves the whole layout, only if every check passes. |
+| `save_layout` | the screen only (`visibility: ["app"]`) | Saves the whole layout, only if every check passes and the file is still the one the screen read (`rev`, the sha256 of its bytes, which every read gives). |
 
 `write_result` comes with step 3 (Send builds the boxes) and `find_schedule` with step 5.
 
@@ -55,7 +55,11 @@ Each box gets its own folder for its results from step 3 on. The format may stil
 ### Rules it keeps
 
 - **Strict fail and carry on.** A box that fails to read is left out and named with why; the other boxes read and show. A save
-  that fails writes nothing and says why. There is no default value, placeholder or repair.
+  that fails writes nothing and says why. There is no default value, placeholder or repair. A save keeps each box that failed to
+  read in the file, in its place and as it was.
+- **The newest layout wins.** A chat opened again shows the layout as it is now, not as it was then. A save made from an older
+  file is refused, and the screen shows the file as it is; the drag has to be made again. Two servers writing in the same
+  instant are not told apart.
 - **The composer's own checks.** Boxes, artboards and depths are checked by `boxWhy`, `boardWhy` and `depthWhy` from the lean,
   and moved by its `moveBox` and `frameOf`. `dist/composer-geometry.js` names the lean's sha256 it was built from.
 - **Bound driven.** At most 64 boxes, names 1 to 60 characters, briefs up to 2000, a layout file up to 1 MiB, a stage 480 px

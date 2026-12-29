@@ -1210,3 +1210,9 @@
 - `tests/layer-composer.mjs`: a 1.8.218 block (6 checks) takes both circuits out of the prompt, loads them and presses
   them: a schedule, no room, a month summed up, and exp6's rules for fixed and loose orders and for `down`.
 - The skill (both copies) and `ue/fixtures/composer-setup-390.dl` are made again. `rust/lang/src/plan.rs`: a comment only.
+
+## 2026-12-28 — exp7-composer-mcp 0.1.1: a frozen drag and two ways to lose work (tests)
+
+- Matthew, 2026-12-28: "yes" to fixing what a run in a real Chrome found in step 1. No lean change.
+- `tests/layer-composer-mcp.mjs`: 11 more checks (50 in all); 10 fail on 0.1.0. Its pointer events now stop at an element
+  taken off the page, as a browser's do: without that the frozen drag was not seen.
