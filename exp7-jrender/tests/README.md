@@ -253,6 +253,7 @@ the repo's root, beside `exp7-platform/` and `exp7-budget-studies/`). Exit code 
   page does it (in a Node vm, `src/`'s binaries base64 under their ids) runs with no error and no failure record, Budget's
   art pack is assigned and `Exp7Lang` starts; `src/` matches `provenance/manifest.json`. Before it, the page ran the four
   data blocks as scripts: 4 SyntaxErrors, no art and no circuit module. Drawing is checked in Chrome on a Mac.
+- `layer-layouts.mjs` (1.8.219): layout apps: a file or a box that fails, the sealed frames, the public data repo.
 - `layer-paused.mjs` (1.8.201): the paused apps' code out of the lean, into `exp7-paused-apps.json` beside it. Every other layer
   reads the lean with that file's blocks put back where they were (`tests/lib/lean.mjs` `withPaused`, or `EXP7_PAUSED` for
   another path); `loadLean(file, { noPaused: true })` loads the lean alone, as the trace checks do.
@@ -273,7 +274,8 @@ the repo's root, beside `exp7-platform/` and `exp7-budget-studies/`). Exit code 
   (or while the host changes) keeps moving and is saved, a save keeps the boxes that failed to read, a chat opened again shows the
   file as it is now, a save made from an older file is refused, and a press that moves nothing saves nothing. From 0.2.0 (step 2):
   every edit from the screen, changes run again on a file changed elsewhere, reference images, and 3,000 random changes of the
-  model, each checked by the server's own rules and undone. From 0.6.0 (saved): the shared data is on disk
+  model, each checked by the server's own rules and undone. From 0.7.0: a finished layout reads whole on the
+  platform and holds no brief or shared data. From 0.6.0 (saved): the shared data is on disk
   for the next composer, two composers keep each other's keys, and a damaged data.json is left alone. From 0.5.0 (links): built pages jump, share data and send to
   each other through the composer, four bad calls change nothing, and a group's or page's brief marks its boxes only. From 0.4.0 (pages): a page shows and orders
   only its own boxes, and Undo brings a removed page back. From 0.3.0 (step 3): a result written for one box changes no other file,

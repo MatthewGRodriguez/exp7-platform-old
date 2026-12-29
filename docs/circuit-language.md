@@ -2593,6 +2593,26 @@ a search that fails proves nothing. It has a whole circuit for each, and `tests/
 prompt, loads them and presses them. Composer 13 and the bridge are unchanged, so a bridge that runs keeps working; the
 prompt has to be copied into the agent again for it to know. No Rust change.
 
+
+### Layout apps (1.8.219)
+
+A layout made in the composer's MCP App (`exp7-composer-mcp`) runs as an app of the person's own, beside the apps made from views.
+It has no circuit: its boxes are built pages, and they share data through `exp7` (`exp7-composer-mcp/README.md` has the calls).
+
+- **The file.** `finish_layout` writes `ID.exp7-app.json`: `{ format: "exp7-layout-app/1", id, name, board, pages?, boxes }`, each box
+  `{ id, name, box, depth, group?, page?, kind, content }`. No brief, reference image or shared data is in it. Add an app from the
+  composer (account menu) reads it whole, or not at all, and writes `layouts/ID.json` in the data repo, over the one of that id.
+- **Reading.** Each sync reads the folder as it does `apps/`. A file whose own fields fail is no app; a box that fails is left out
+  alone, recorded in context `layouts:ID:BOX`.
+- **Running.** Every box runs from the start, in a frame with `sandbox="allow-scripts"`. A built page can load nothing (its own
+  policy) and go nowhere (this page's `frame-src 'none'`), so what it is given can't leave. A phone shows the artboard its full
+  width; a window shows it whole. Under it are numbers for the pages that have a box, and what its backup says.
+- **Saving.** The shared data is the app's data, under the id `layout_ID`: E7C2 in `exp7-app-layout_ID-v1` on this computer, then
+  sealed to `exp7-app-v1/apps/layout_ID/atlas.sealed.json`, at most every 5 seconds, by the same code as every user app's backup
+  (key code, Restore and Replace too). What was kept while GitHub was out of reach is sent when the app opens again.
+- **A public data repo.** The platform makes a new data repo public (private from 1.8.62 to 1.8.218). An existing one stays as it is.
+  In the open there: apps, views, screens, layouts, art, and the GitHub names in a share. Sealed: Budget's data and every app's.
+
 ### Resident circuits and column scores (1.8.183, runtime upgrade phase 3)
 
 A circuit is parsed, linked and checked once per circuit-wasm instance (`open`) and kept there under a handle. `score` and `fire`

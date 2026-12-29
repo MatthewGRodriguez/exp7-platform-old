@@ -1242,3 +1242,8 @@
 ## 2026-12-28 — exp7-composer-mcp 0.6.0: the shared data is saved (tests)
 
 - `tests/layer-composer-mcp.mjs`: saving, two composers at once, refusals, a damaged file, the host closing the composer. No lean change.
+
+## 2026-12-28 — exp7-platform 1.8.219 and exp7-composer-mcp 0.7.0: layout apps (tests)
+
+- New `tests/layer-layouts.mjs` (`layouts`, in the default run): reading a layout app, the sealed frames, the public data repo.
+- `tests/layer-composer-mcp.mjs`: `finish_layout`, read back by the lean. `tests/layer-composer.mjs`: its cut of the shell has no layout apps.

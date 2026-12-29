@@ -1,5 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+<!-- 1.8.219: no frame here is a page from anywhere else: a box of a layout app (srcdoc) can't go to another address -->
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">
 <title>Exp7 Platform</title>
 <style>
 :root{
@@ -102,6 +104,9 @@ input[type=text],input[type=password],textarea{font:inherit;width:100%;max-width
 html.exp7-viewer #topChrome,html.exp7-viewer #btnDebug,html.exp7-viewer #exp7DbgPanel,html.exp7-viewer #appsOverlay,html.exp7-viewer #accountMenu,html.exp7-viewer #accountScrim,html.exp7-viewer #out,html.exp7-viewer #syncstatBar,html.exp7-viewer #budgetSyncBar{display:none!important}
 html.exp7-viewer #appShell{top:0!important;left:0!important;right:0!important;bottom:0!important;overflow:hidden}
 html.exp7-viewer #appSlot-user{overflow:hidden}
+/* 1.8.219: a layout app: its artboard whole in a window, the full width on a phone */
+.layoutPage{padding:12px 0 24px}.layoutBoard{position:relative;overflow:clip;margin:0 auto;background:#fff}.layoutBox{position:absolute;overflow:clip}.layoutBox>*{display:block;border:0;transform-origin:0 0}.layoutBox>img{object-fit:contain}
+.layoutUnder{padding:8px 16px 0;text-align:center}.layoutUnder p{margin:.3rem 0}.layoutPages button{min-width:44px;min-height:44px;border:0;background:transparent;color:var(--ink)}.layoutPages button[aria-current]{font-weight:700;text-decoration:underline;text-underline-offset:4px}
 html.exp7-viewer .viewerPage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 html.exp7-viewer .viewerPage canvas{display:block}
 html.exp7-viewer #viewerStat{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);margin:0;padding:0 16px;text-align:center;font:14px ui-monospace,Menlo,Consolas,monospace;color:#667;overflow-wrap:anywhere}
@@ -166,7 +171,9 @@ html.exp7-viewer .viewerPage canvas:focus,html.exp7-viewer .viewerPage canvas:fo
 <p id="tstat" aria-live="polite"></p>
 <p id="syncstat" class="na" aria-live="polite">Sync idle.</p>
 <p id="appsStat" class="na" aria-live="polite"></p>
-<label class="na">Data repo <input type="text" id="tgt" value="exp7-app-data" autocomplete="off" spellcheck="false" title="Your personal data repo name. Made private for you if it does not exist."></label>
+<p class="na"><label>Add an app from the composer (.exp7-app.json): <input type="file" id="layoutFile" accept=".json,application/json"></label></p>
+<p id="layoutsStat" class="na" aria-live="polite"></p>
+<label class="na">Data repo <input type="text" id="tgt" value="exp7-app-data" autocomplete="off" spellcheck="false" title="Your personal data repo name. Made for you if it does not exist: public, with your data encrypted on this device first."></label>
 <div class="row">
 <input type="text" id="userIn" placeholder="GitHub username or paste invite JSON" autocomplete="off" spellcheck="false">
 <button type="button" id="btnAdd">Add user</button>
@@ -14168,6 +14175,171 @@ if __name__ == '__main__':
     artIn: artIn, tickedOf: tickedOf, copiedOf: copiedOf, grouping: grouping, gathered: gathered, instanceLayers: instanceLayers, within: within, groupItems: groupItems, groupDraw: groupDraw });
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
+<script data-exp7-shared="layout-apps">
+/* Exp7ComposerLink: how what is built in one box does things to other boxes. A built page runs sealed in a frame of its own; wrap
+ * puts globalThis.exp7 in it, and each call is a message to the composer, which does it or says why not. Nothing else gets out.
+ *   exp7.page(id)               show that page (in Preview only, from a box on the page shown)
+ *   exp7.get(key), set(key, v)  the layout's shared data: one value a key, any JSON; set with no value takes the key away
+ *   exp7.watch(key, f)          f(value) now, and each time any box changes it
+ *   exp7.send(to, name, v)      to a box, or to every box of a group, on any page
+ *   exp7.on(name, f)            f(v, from) when a box sends that here
+ *   exp7.box                    this box's id
+ * The shared data is the composer's, saved with the layout. Strict fail: a call that can't be done changes nothing, and a
+ * function of the page's that fails, fails alone. */
+(function (root) {
+  'use strict';
+  /* bound driven: a key is a name of at most 80 characters; the shared data of a layout is at most 1 MiB as JSON */
+  var KEY = /^[A-Za-z][A-Za-z0-9_.]{0,79}$/, MAX_DATA = 1048576;
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+
+  /* runtime(start): runs in the built page, before anything of its own; it can use nothing from outside itself. A key this page
+   * has set and not heard back about (mine) keeps its own value till then, so an answer to an older set never undoes a newer one */
+  function runtime(start) {
+    var data = start.data, watch = {}, on = {}, mine = {}, has = Object.prototype.hasOwnProperty;
+    function copy(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+    function get(k) { return has.call(data, k) ? copy(data[k]) : undefined; }
+    function run(fs, args) { (fs || []).slice().forEach(function (f) { try { f.apply(null, args()); } catch (e) { console.error(e); } }); }
+    function put(k, there, v) {
+      if (there ? has.call(data, k) && JSON.stringify(data[k]) === JSON.stringify(v) : !has.call(data, k)) return;
+      if (there) data[k] = v; else delete data[k];
+      if (has.call(watch, k)) run(watch[k], function () { return [get(k)]; });
+    }
+    function say(m) { parent.postMessage(m, '*'); }
+    function listen(all, k, f) { if (!has.call(all, k)) all[k] = []; all[k].push(f); }
+    addEventListener('message', function (e) {
+      var m = e.data; if (e.source !== parent || !m) return;
+      if (m.exp7 === 'set') { if (m.yours) mine[m.key]--; if (!mine[m.key]) put(m.key, m.there, m.value); }
+      else if (m.exp7 === 'data') { Object.keys(data).concat(Object.keys(m.data)).forEach(function (k) { if (!mine[k]) put(k, has.call(m.data, k), m.data[k]); }); }
+      else if (m.exp7 === 'got' && has.call(on, m.name)) run(on[m.name], function () { return [copy(m.value), m.from]; });
+    });
+    globalThis.exp7 = Object.freeze({
+      box: start.box,
+      page: function (id) { say({ exp7: 'page', page: id }); },
+      get: get,
+      set: function (k, v) { k = String(k); v = copy(v); mine[k] = (mine[k] || 0) + 1; put(k, v !== undefined, v); say({ exp7: 'set', key: k, there: v !== undefined, value: v }); },
+      watch: function (k, f) { listen(watch, k, f); run([f], function () { return [get(k)]; }); },
+      send: function (to, name, v) { say({ exp7: 'send', to: to, name: name, value: copy(v) }); },
+      on: function (name, f) { listen(on, name, f); }
+    });
+    say({ exp7: 'hello' });
+  }
+  /* what a built page may load: what it holds itself, and nothing from anywhere else. (Where it runs must also refuse frames from
+   * elsewhere, or a page could go to another address: the platform does, and so does the composer's host) */
+  var CSP = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; media-src data: blob:; font-src data:">';
+  /* wrap(html, box, data) -> the page with that and exp7 in it, right after its doctype, so they are there before any script of the
+   * page's */
+  function wrap(html, box, data) {
+    var at = /^(\s|<!--[\s\S]*?-->)*<!doctype[^>]*>/i.exec(html), n = at ? at[0].length : 0;
+    /* the data can hold any text, <\/script> too: no < of it is written as one */
+    return html.slice(0, n) + CSP + '<script>(' + runtime.toString() + ')(' + JSON.stringify({ box: box, data: data }).replace(/</g, '\\u003c') + ')<\/script>' + html.slice(n);
+  }
+  /* set(data, m) -> the data with that done, or why not */
+  function set(data, m) {
+    if (typeof m.key !== 'string' || !KEY.test(m.key)) return 'a shared value\'s name is a letter, then letters, digits, _ or ., 80 characters at most';
+    var next = Object.assign({}, data); delete next[m.key]; if (m.there) next[m.key] = m.value;
+    var text; try { text = JSON.stringify(next); } catch (e) { return 'a shared value is JSON'; }
+    return text.length > MAX_DATA ? 'the shared data would be over 1 MB' : JSON.parse(text);
+  }
+  root.Exp7ComposerLink = Object.freeze({ wrap: wrap, set: set, own: own });
+})(globalThis);
+/* Exp7LayoutApps (1.8.219, Matthew 2026-12-28: "it needs to save to the user public repo on the actual platform"): a layout made in
+ * the composer's MCP App, run as an app. The file (exp7-layout-app/1, the composer's finish_layout) is layouts/ID.json in the
+ * person's data repo: { format, id, name, board, pages?, boxes }, each box { id, name, box, depth, group?, page?, kind, content }.
+ * What is built in a box is a page of its own (html), a drawing or a picture. A page runs sealed in a frame (allow-scripts only) that
+ * can load nothing and go nowhere (the policy wrap puts in it, and this document's own frame-src 'none'); exp7 (above, the
+ * composer's screen/link.js word for word) is its one way out. The shared data is the app's data: the shell keeps it on this
+ * computer and sends it sealed to the data repo, as every app of the person's own.
+ * Strict fail and carry on: a file whose own fields fail is no app; a box that fails is left out alone, recorded. */
+(function (root) {
+  'use strict';
+  var F = root.Exp7Fail, C = root.Exp7Composer, Lk = root.Exp7ComposerLink;
+  var FOLDER = 'layouts', FORMAT = 'exp7-layout-app/1', IDS = /^[A-Za-z][A-Za-z0-9_]{0,39}$/, KINDS = ['html', 'svg', 'png', 'jpg', 'webp'];
+  /* bound driven: a file is at most 8 MiB, one box's content 1 MiB as built (a picture is base64, a third more) */
+  var MAX_FILE = 8388608, MAX_CONTENT = 1398104;
+  function keys(o, want, may) { if (o === null || typeof o !== 'object' || Array.isArray(o)) return false; var k = Object.keys(o); return want.every(function (w) { return k.indexOf(w) >= 0; }) && k.every(function (x) { return want.indexOf(x) >= 0 || may.indexOf(x) >= 0; }); }
+  function named(n) { return typeof n === 'string' && n.trim().length > 0 && n.length <= C.NAME; }
+  function boxWhy(b, pages, seen) {
+    if (!keys(b, ['id', 'name', 'box', 'depth', 'kind', 'content'], ['group', 'page'])) return 'a box is exactly { id, name, box, depth, kind, content }, and group and page when it has them';
+    if (typeof b.id !== 'string' || !IDS.test(b.id)) return 'its id is not one';
+    if (Object.prototype.hasOwnProperty.call(seen, b.id)) return 'there is another box ' + b.id;
+    if (!named(b.name)) return 'its name is not 1 to ' + C.NAME + ' characters';
+    if (pages ? pages.indexOf(b.page) < 0 : b.page !== undefined) return 'its page is not one of the app\'s';
+    if (b.group !== undefined && (typeof b.group !== 'string' || !IDS.test(b.group))) return 'its group is not an id';
+    if (!Number.isInteger(b.depth) || b.depth < 1) return 'its depth is not a whole number from 1';
+    if (KINDS.indexOf(b.kind) < 0 || typeof b.content !== 'string' || b.content.length > MAX_CONTENT) return 'what is built in it is not one of ' + KINDS.join(', ') + ' of at most 1 MiB';
+    if ((b.kind !== 'html' && b.kind !== 'svg') && !/^[A-Za-z0-9+/]+={0,2}$/.test(b.content)) return 'its picture is not base64';
+    return C.boxWhy(b.box);
+  }
+  /* read(id, v) -> { id, name, board, pages, boxes, left }, boxes front first, or FAIL (recorded in context layouts:ID) */
+  function read(id, v) {
+    return F.context('layouts:' + id, function () {
+      function no(why) { return F.with('DATA_MISSING', { app: id, detail: why }); }
+      if (!keys(v, ['format', 'id', 'name', 'board', 'boxes'], ['pages'])) return no('a layout app is exactly { format, id, name, board, boxes }, and pages when it has them');
+      if (v.format !== FORMAT) return no('its format is not ' + FORMAT);
+      if (v.id !== id || !IDS.test(id)) return no('its id is not its file\'s name');
+      if (!named(v.name)) return no('its name is not 1 to ' + C.NAME + ' characters');
+      var w = C.boardWhy(v.board); if (w) return no('its artboard: ' + w);
+      var pages = v.pages; if (pages !== undefined && !(Array.isArray(pages) && pages.length > 0 && pages.length <= C.MAX && pages.every(function (p, i) { return typeof p === 'string' && IDS.test(p) && pages.indexOf(p) === i; }))) return no('its pages are not a list of page ids, each once');
+      if (!Array.isArray(v.boxes) || v.boxes.length > C.MAX) return no('its boxes are not a list of at most ' + C.MAX);
+      var seen = {}, left = [], boxes = v.boxes.filter(function (b, i) {
+        var why = boxWhy(b, pages, seen); if (why === null) { seen[b.id] = true; return true; }
+        var n = b && typeof b.id === 'string' ? b.id : '#' + (i + 1); left.push(n);
+        F.context('layouts:' + id + ':' + n, function () { return no('box ' + n + ' is left out: ' + why); }, function (f) { F.record(f); }); return false;
+      });
+      if (!boxes.length) return no('no box of it can be shown');
+      return { id: id, name: v.name, board: v.board, pages: pages || [''], boxes: boxes, left: left };
+    }, function (f) { F.record(f); return F.FAIL; });
+  }
+  /* host(el, app, data, on) -> the app running in el, from its first page. on.changed(data): a box changed the shared data;
+   * on.said(line): a call that could not be done, and why; on.turned(page). Every box runs from the start and keeps running while
+   * another page is shown. { page(id), page(), data(), take(data), fit(width), free() } */
+  function host(el, app, data, on) {
+    var doc = el.ownerDocument, win = doc.defaultView, a = C.boardRect(app.board), page = app.pages[0], frames = [], els = [];
+    function pageOf(b) { return b.page === undefined ? '' : b.page; }
+    el.textContent = '';
+    app.boxes.slice().reverse().forEach(function (b, i) {
+      var d = doc.createElement('div'), m; d.className = 'layoutBox'; d.dataset.id = b.id;
+      if (b.kind === 'html') { m = doc.createElement('iframe'); m.setAttribute('sandbox', 'allow-scripts'); m.srcdoc = Lk.wrap(b.content, b.id, data); m.title = b.name; frames.push({ b: b, el: m }); }
+      else { m = doc.createElement('img'); m.alt = b.name; m.src = b.kind === 'svg' ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(b.content) : 'data:image/' + (b.kind === 'jpg' ? 'jpeg' : b.kind) + ';base64,' + b.content; }
+      d.style.zIndex = i + 1; d.appendChild(m); el.appendChild(d); els.push({ b: b, el: d });
+    });
+    function show() { els.forEach(function (x) { x.el.style.visibility = pageOf(x.b) === page ? 'visible' : 'hidden'; }); }
+    function turn(p) { if (app.pages.indexOf(p) < 0 || p === page) return; page = p; show(); on.turned(p); }
+    function post(f, m) { f.el.contentWindow.postMessage(m, '*'); }
+    function hear(ev) {
+      var m = ev.data; if (!m || typeof m !== 'object' || typeof m.exp7 !== 'string') return;
+      var from = frames.filter(function (f) { return f.el.contentWindow === ev.source; })[0]; if (!from) return;
+      function no(why) { on.said(from.b.name + ': ' + why + '.'); }
+      if (m.exp7 === 'hello') post(from, { exp7: 'data', data: data });
+      else if (m.exp7 === 'set') {
+        var next = Lk.set(data, m), bad = typeof next === 'string', moved = !bad && JSON.stringify(next) !== JSON.stringify(data);
+        if (bad) no(next + ', so it was not set'); else data = next;
+        var there = typeof m.key === 'string' && Lk.own(data, m.key);
+        frames.forEach(function (f) { if (f === from || !bad) post(f, { exp7: 'set', key: m.key, there: there, value: there ? data[m.key] : undefined, yours: f === from }); });
+        if (moved) on.changed(data);
+      } else if (m.exp7 === 'send') {
+        var to = frames.filter(function (f) { return f.b.id === m.to || (typeof m.to === 'string' && f.b.group === m.to); });
+        if (to.length) to.forEach(function (f) { post(f, { exp7: 'got', name: m.name, value: m.value, from: from.b.id }); }); else no('nothing here is ' + String(m.to) + ', so nothing was sent');
+      } else if (m.exp7 === 'page') { if (app.pages.indexOf(m.page) < 0) no('there is no page ' + String(m.page)); else if (pageOf(from.b) === page) turn(m.page); }
+    }
+    win.addEventListener('message', hear); show();
+    return {
+      page: function (p) { if (p !== undefined) turn(p); return page; },
+      data: function () { return data; },
+      take: function (d) { data = d; frames.forEach(function (f) { post(f, { exp7: 'data', data: data }); }); },
+      /* fit(w): the artboard w pixels wide; a box is drawn at its own size in artboard units and shrunk with it */
+      fit: function (w) {
+        var s = w / a[2]; el.style.width = w + 'px'; el.style.height = a[3] * s + 'px';
+        els.forEach(function (x) { var b = x.b.box; Object.assign(x.el.style, { left: b.x * s + 'px', top: b.y * s + 'px', width: b.w * s + 'px', height: b.h * s + 'px', transform: b.turn ? 'rotate(' + b.turn + 'deg)' : '' }); Object.assign(x.el.firstChild.style, { position: 'absolute', left: 0, top: 0, width: b.w + 'px', height: b.h + 'px', transform: 'scale(' + s + ')' }); });
+      },
+      free: function () { win.removeEventListener('message', hear); el.textContent = ''; }
+    };
+  }
+  /* shownPages(app) -> the pages that have a box, in order */
+  function shownPages(app) { return app.pages.filter(function (p) { return app.boxes.some(function (b) { return (b.page === undefined ? '' : b.page) === p; }); }); }
+  root.Exp7LayoutApps = Object.freeze({ FOLDER: FOLDER, FORMAT: FORMAT, IDS: IDS, MAX_FILE: MAX_FILE, read: read, host: host, shownPages: shownPages });
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
 <script>/* PlatformChromeJR: the platform's top bar (back, the avatar, the title) and the Apps picker, drawn by JRender.
  * Phase 4 (part 2): both are design system components (design-chrome: TopBar, ChromeButton, Avatar, AppsPanel, AppCard),
  * laid out by Exp7Chrome.layout from a model; their art is the exp7-chrome pack and their sizes the chrome token set.
@@ -14604,7 +14776,7 @@ function lock(f){return async()=>{if(busy)return;busy=true;CTL().forEach(b=>b.di
 
 function invalidate(){S.cfg=null;setSyncStatus("Not ready.");appsReset();viewsReset()}
 
-/* Create the personal data repo. Private by default (1.8.62). Creation is automatic once GitHub access is available;
+/* Create the personal data repo. Public (1.8.219, Matthew 2026-12-28: "the user public repo"; private from 1.8.62 to 1.8.218). Creation is automatic once GitHub access is available;
    an existing repo this key can use is reused, public or private, and is never overwritten. Budget data stays sealed.
    Fine-grained keys need Administration write on all repositories to create one; GitHub names what is missing in a header. */
 let CREATING=null;
@@ -14613,7 +14785,7 @@ async function createDataRepo(){const t=S.token,login=S.login,repo=$("tgt").valu
  if(CREATING===login+"/"+repo)return;CREATING=login+"/"+repo;
  $("tstat").textContent="Creating "+login+"/"+repo+"…";let res,body=null,need="";
  try{res=await fetch(API+"/user/repos",{method:"POST",headers:{"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Authorization":"Bearer "+t,"Content-Type":"application/json"},
-  body:JSON.stringify({name:repo,description:"Exp7 personal data. Budget data is sealed (encrypted) before it is written here.",private:true,auto_init:true,has_issues:false,has_wiki:false,has_projects:false}),
+  body:JSON.stringify({name:repo,description:"Exp7 personal data. Your data is sealed (encrypted) before it is written here.",private:false,auto_init:true,has_issues:false,has_wiki:false,has_projects:false}),
   redirect:"error",cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer"});need=res.headers.get("x-accepted-github-permissions")||"";try{body=await res.json()}catch{}}
  catch(e){$("tstat").textContent="Could not reach GitHub to create "+login+"/"+repo+". Local saving continues.";return rec("repo_create","fail","network")}
  finally{CREATING=null}
@@ -14633,10 +14805,10 @@ async function validate(){if(busy)return;invalidate();if(ctrl)ctrl.abort();const
  setAvatar(S.avatarUrl,login);rec("key_check","pass",{signedIn:true});
  $("keyArea").hidden=true;$("after").hidden=false;$("kstat").textContent="";$("who").textContent="Signed in as "+login+".";$("tstat").textContent="Checking data repo…";
  const r=await gh("/repos/"+login+"/"+repo,{tok:t,signal:c.signal});if(stale()||r.aborted||S.token!==t)return;
- if(!r.ok){if(r.status===404){$("tstat").textContent="No data repo "+login+"/"+repo+" yet. Creating a private one…";setTimeout(createDataRepo,50);return rec("target_check","info",{status:404,autoCreate:true})}else{$("tstat").textContent="Could not check "+login+"/"+repo+" ("+r.status+"). Local saving continues.";return rec("target_check","fail",{status:r.status})}}
+ if(!r.ok){if(r.status===404){$("tstat").textContent="No data repo "+login+"/"+repo+" yet. Creating a public one; your data is encrypted before it goes there…";setTimeout(createDataRepo,50);return rec("target_check","info",{status:404,autoCreate:true})}else{$("tstat").textContent="Could not check "+login+"/"+repo+" ("+r.status+"). Local saving continues.";return rec("target_check","fail",{status:r.status})}}
   if(!(r.data.owner&&r.data.owner.login===login)){$("tstat").textContent="Data repo must be yours ("+login+"). Local saving continues.";return rec("target_check","fail","not own repo")}
  const src={owner:login,repo:r.data.name,branch:r.data.default_branch};const res=await enterScope(src,true);if(stale()||S.token!==t)return;
- if(res&&res.ok){S.cfg=Object.freeze({gen:my,tok:t,...src});$("tstat").textContent="Ready. Sync to "+login+"/"+src.repo+(r.data.private?" (private)":"")+".";rec("target_check","pass",{private:!!r.data.private});startAutoSync();await rememberAppForUser(UI.mountedAppId||DEFAULT_APP_ID)}
+ if(res&&res.ok){S.cfg=Object.freeze({gen:my,tok:t,...src});$("tstat").textContent="Ready. Sync to "+login+"/"+src.repo+(r.data.private?" (private)":" (public)")+".";rec("target_check","pass",{private:!!r.data.private});startAutoSync();await rememberAppForUser(UI.mountedAppId||DEFAULT_APP_ID)}
  else{$("tstat").textContent=res&&res.msg||"Not ready.";rec("target_check","fail",res&&res.msg)};await renderUI()}
 function leaseOk(L,wc){return !!L&&!!L.tok&&!wc.signal.aborted&&S.cfg===L&&gen===L.gen&&S.token===L.tok&&($("tgt").value.trim()||"exp7-app-data")===L.repo}
 
@@ -14965,7 +15137,7 @@ async function fetchAndApplyRemote(){if(!scoped())return;if(!window.exp7||!windo
    that fails (offline, a GitHub error) changes nothing: the apps loaded last stay as they are until a read works, and the
    failure is shown. With no folder there are no apps of the person's own. Nothing here writes to the repo. */
 const AA={key:null,files:{},result:null,left:[],note:"",reading:false,names:null};
-function appsReset(){AA.key=null;AA.files={};AA.result=null;AA.left=[];AA.names=null;appsMsg("")}
+function appsReset(){layoutsReset();AA.key=null;AA.files={};AA.result=null;AA.left=[];AA.names=null;appsMsg("")}
 function appsMsg(t,bad){AA.note=t;const e=$("appsStat");if(e){e.textContent=t;e.className=bad?"bad":"na"}}
 function builtInApps(){const el=document.getElementById("builtin-apps");const j=el?JSON.parse(el.textContent):null;
  return j&&j.format==="exp7-builtin-apps/1"&&Array.isArray(j.apps)?j.apps:null}
@@ -14996,7 +15168,7 @@ async function readAtlasApps(L){if(AA.reading||!L||!window.Exp7AtlasApps||!windo
   rec("atlas_apps","pass",{apps:mine.length,leftOut:AA.left.length})}
  finally{AA.reading=false}}
 window.__exp7Apps=()=>AA.result;
-async function autoSync(){if(!S.cfg||!scoped())return;try{setSyncStatus("Syncing…");await publishOutbox();await fetchAndApplyRemote();await readAtlasApps(S.cfg);await readAtlasViews(S.cfg);await readAtlasGroups(S.cfg);if(UA.id)await userAppDraw();await renderUI();setSyncStatus(`Synced · pending ${M.sync.pending} · published ${M.sync.published} · applied ${M.sync.applied}`)}catch(e){setSyncStatus("Sync error (local edits kept): "+(e&&e.message||e));rec("auto_sync","fail",String(e&&e.message||e))}}
+async function autoSync(){if(!S.cfg||!scoped())return;try{setSyncStatus("Syncing…");await publishOutbox();await fetchAndApplyRemote();await readAtlasApps(S.cfg);await readAtlasViews(S.cfg);await readAtlasGroups(S.cfg);await readAtlasLayouts(S.cfg);if(UA.id)await userAppDraw();await renderUI();setSyncStatus(`Synced · pending ${M.sync.pending} · published ${M.sync.published} · applied ${M.sync.applied}`)}catch(e){setSyncStatus("Sync error (local edits kept): "+(e&&e.message||e));rec("auto_sync","fail",String(e&&e.message||e))}}
 function startAutoSync(){stopAutoSync();syncTimer=setInterval(()=>{if(!busy)autoSync()},8000);autoSync();bsStart()}
 function stopAutoSync(){if(syncTimer){clearInterval(syncTimer);syncTimer=null}bsStop()}
 
@@ -15606,11 +15778,11 @@ async function copyDb(from,to){const open=n=>new Promise(res=>{const q=indexedDB
  const ok=await new Promise(res=>{const t=b.transaction("kv","readwrite"),st=t.objectStore("kv");st.clear();got.keys.forEach((k,i)=>st.put(got.values[i],k));t.oncomplete=()=>res(true);t.onerror=()=>res(false);t.onabort=()=>res(false)});b.close();
  return ok?{}:{why:"a copy of its data could not be made on this computer"}}
 /* a person's app (1.8.164): its view as the atlas repo holds it, its layers' live views read from the repo's art folder */
-const UA={id:null,view:null,vm:null,art:{},busy:{},drawing:false,again:false,screens:null,atlas:null,dataWhy:null,firing:false,trial:null,fields:{},typed:{},typedFor:{},pick:null,said:null,parts:[],k:null,rev:0,none:false};
+const UA={id:null,view:null,vm:null,art:{},busy:{},drawing:false,again:false,screens:null,atlas:null,dataWhy:null,firing:false,trial:null,fields:{},typed:{},typedFor:{},pick:null,said:null,parts:[],k:null,rev:0,none:false,layout:null};
 function userApps(){const r=AA.result;return r?Object.keys(r.apps).map(id=>r.apps[id]).filter(a=>!a.builtIn&&a.views.length>0):[]}
 /* userAppMount(id, trial): trial (1.8.194, Try it in the composer) is null, or { circuit, file, db }: the agent's result's loaded
    circuit and screens file, run on the copy of the app's data in database db; the app's own data and files are not touched */
-async function userAppMount(id,trial){const t0=performance.now();clearSlot("user");UA.id=id;UA.view=null;UA.vm=null;UA.art={};UA.busy={};UA.screens=null;UA.atlas=null;UA.dataWhy=null;UA.fields={};UA.typed={};UA.typedFor={};UA.pick=null;UA.said=null;UA.parts=[];UA.firing=false;UA.trial=trial?trial:null;UA.k=null;UA.rev++;
+async function userAppMount(id,trial){if(!trial&&UA.layout&&UA.id===id)return layoutAppMount(UA.layout.id,true);const t0=performance.now();clearSlot("user");UA.id=id;UA.view=null;UA.vm=null;UA.art={};UA.busy={};UA.screens=null;UA.atlas=null;UA.dataWhy=null;UA.fields={};UA.typed={};UA.typedFor={};UA.pick=null;UA.said=null;UA.parts=[];UA.firing=false;UA.trial=trial?trial:null;UA.k=null;UA.rev++;
  M.appMount={loadEvent:true,renderReady:false,error:null,loadEventMs:0,readyMs:null,proof:null,package:"App "+id,mode:"direct",appId:"user:"+id};
  setMountStatus("Mounting your app…");hideAppsOverlay();$("appShell").style.visibility="";showOnlySlot("user");
  slotEl("user").innerHTML='<div class="userAppPage"><div class="userAppBox"><canvas></canvas></div></div>';UI.mountedAppId="user:"+id;
@@ -15645,7 +15817,7 @@ function userAppPartsOf(a,u){const C=window.Exp7Composer;u.parts=[];
  const on=C.appOn(a.id,K,UA.screens.file,u.view,UA.atlas);u.parts=on.parts;u.grow=on.grow; /* 1.8.205: the layers that grow to their parts */
  /* 1.8.195: the layers its data shows or leaves out (pages) */
  if(u.v)u.v=C.shownView(a.id,u.view,u.v,on.shown)}
-async function userAppDraw(){if(UA.drawing){UA.again=true;return true}UA.drawing=true;let ok=false;
+async function userAppDraw(){if(UA.layout){layoutUnder();if(LA.run)layoutCheck(LA.run);return true}if(UA.drawing){UA.again=true;return true}UA.drawing=true;let ok=false;
  do{UA.again=false;ok=await userAppPass()}while(UA.again);UA.drawing=false;return ok}
 async function userAppPass(){const C=window.Exp7Composer,F=window.Exp7Fail,host=slotEl("user"),cv=host&&host.querySelector("canvas");
  if(!cv||!UA.id||UI.mountedAppId!=="user:"+UA.id)return false;
@@ -15895,6 +16067,88 @@ async function userAppArt(view,v,gs){const C=window.Exp7Composer,F=window.Exp7Fa
 addEventListener("resize",()=>{if(UA.id&&UI.mountedAppId==="user:"+UA.id)userAppDraw()});
 window.__exp7UserApp=()=>UA;
 
+/* ---- layout apps (1.8.219, Matthew 2026-12-28): the layouts made in the composer's MCP App, as apps ----
+   layouts/ID.json in the person's data repo (Exp7LayoutApps), read as the apps folder is: each sync lists the folder and reads
+   the files whose sha changed, each its own fail point; a read that fails changes nothing. A layout runs in the user slot. What its
+   boxes share is its data: kept on this computer as every user app's is (userAppKeep, database exp7-app-layout_ID-v1), then sent
+   sealed to exp7-app-v1/apps/layout_ID/atlas.sealed.json (ubQueue), at most every PUSH_MS while it changes. What was kept but
+   not sent (GitHub out of reach, the page closed) is sent when the app opens again. */
+const LA={key:null,files:{},list:null,reading:false,run:null},LAYOUT_KEEP_MS=400,LAYOUT_PUSH_MS=5000;
+function layoutsReset(){LA.key=null;LA.files={};LA.list=null;layoutsMsg("")}
+function layoutsMsg(t,bad){const e=$("layoutsStat");if(e){e.textContent=t;e.className=bad?"bad":"na"}}
+/* its data's id: never a user app's own (a person's app of that id leaves the layout out) */
+function layoutData(id){return"layout_"+id}
+function layoutApps(){const r=AA.result;return LA.list?LA.list.filter(x=>x.app&&!(r&&Object.prototype.hasOwnProperty.call(r.apps,layoutData(x.id)))).map(x=>Object.assign({sha:x.sha},x.app)):[]}
+async function readAtlasLayouts(L){const A=window.Exp7LayoutApps,F=window.Exp7Fail;if(LA.reading||!L||!A)return;LA.reading=true;
+ try{const base="/repos/"+L.owner+"/"+L.repo+"/contents/"+A.FOLDER,ref="?ref="+encodeURIComponent(L.branch),ls=await gh(base+ref,{tok:L.tok});if(S.cfg!==L)return;
+  if(!ls.ok&&ls.status!==404){layoutsMsg("Your layouts could not be read ("+ls.cat+").",true);rec("atlas_layouts","fail",{status:ls.status});return}
+  const all=(ls.ok&&Array.isArray(ls.data)?ls.data:[]).filter(e=>e&&e.type==="file"&&/^[A-Za-z][A-Za-z0-9_]{0,39}\.json$/.test(e.name)),key=JSON.stringify(all.map(e=>[e.name,e.sha]));if(key===LA.key)return;
+  let unread=false;const list=[];
+  for(const e of all){const id=e.name.slice(0,-5),had=LA.files[e.name];if(had&&had.sha===e.sha){list.push(had);continue}
+   const r=await gh(base+"/"+e.name+ref,{tok:L.tok,raw:true});if(S.cfg!==L)return;if(!r.ok){unread=true;list.push(had||{id,sha:null,app:null});continue}
+   let v=null;try{v=JSON.parse(r.data)}catch{v=null}const app=A.read(id,v),x={id,sha:e.sha,app:app===F.FAIL?null:app};LA.files[e.name]=x;list.push(x)}
+  LA.key=unread?null:key;LA.list=list;const mine=layoutApps(),bad=list.filter(x=>!mine.some(a=>a.id===x.id)).map(x=>x.id);
+  layoutsMsg((mine.length?"From the composer: "+mine.map(a=>a.name).join(", ")+".":"")+(bad.length?" Left out: "+bad.join(", ")+" (see the failure records).":""),bad.length>0);
+  rec("atlas_layouts","pass",{apps:mine.length,leftOut:bad.length})}
+ finally{LA.reading=false}}
+/* layoutAdd(file): the composer's file into the data repo, in place of the one of its id there. It is read here first, whole */
+async function layoutAdd(file){const A=window.Exp7LayoutApps,F=window.Exp7Fail,L=S.cfg,no=t=>{layoutsMsg("Not added: "+t+".",true);rec("layout_add","fail",{why:t})};
+ if(!L||!L.tok)return no("sign in with your GitHub key first, since your apps are in your data repo");
+ if(file.size>A.MAX_FILE)return no("the file is over 8 MB");
+ let v=null;const t=await file.text();try{v=JSON.parse(t)}catch{return no("the file is not JSON")}
+ const id=v&&typeof v.id==="string"&&A.IDS.test(v.id)?v.id:null;if(!id)return no("it is not an app from the composer");
+ const app=A.read(id,v);if(app===F.FAIL||app.left.length)return no(app===F.FAIL?"it is not an app from the composer (see the failure records)":"box "+app.left.join(", ")+" of it does not read (see the failure records)");
+ layoutsMsg("Adding "+app.name+"…");const at="/repos/"+L.owner+"/"+L.repo+"/contents/"+A.FOLDER+"/"+id+".json",g=await gh(at+"?ref="+encodeURIComponent(L.branch),{tok:L.tok});
+ if(!g.ok&&g.status!==404)return no("your data repo could not be read ("+g.cat+")");
+ const body={message:"exp7 layout "+id,content:b64(t),branch:L.branch};if(g.ok)body.sha=g.sha;
+ const w=await gh(at,{method:"PUT",tok:L.tok,body});if(!w.ok)return no("your data repo did not take it ("+w.cat+")");
+ rec("layout_add","pass",{app:id,replaced:g.ok});if(S.cfg!==L)return;await readAtlasLayouts(L);
+ layoutsMsg(app.name+(g.ok?" is updated":" is added")+" in "+L.owner+"/"+L.repo+". Open it from Apps.")}
+/* layoutAppMount(id, again): again: its data was replaced (a backup restored), so it starts over */
+async function layoutAppMount(id,again){const t0=performance.now(),A=window.Exp7LayoutApps,a=layoutApps().find(x=>x.id===id),app="layout:"+id;
+ const seen=()=>{hideAppsOverlay();$("appShell").style.visibility="";showOnlySlot("user");UI.mountedAppId=app};
+ if(!again&&LA.run&&LA.run.id===id&&(!a||LA.run.sha===a.sha)){seen();layoutFit();return layoutReservedChrome()}
+ M.appMount={loadEvent:true,renderReady:false,error:null,loadEventMs:0,readyMs:null,proof:null,package:"App "+id,mode:"direct",appId:app};
+ if(!a){M.appMount.error="it is not in your data repo's layouts folder";rec("app_mount","fail",{appId:app,error:M.appMount.error});return setMountStatus("Your app: "+M.appMount.error)}
+ /* a restored backup is its data now: what this run had not kept or sent is not written over it */
+ if(again&&LA.run){clearTimeout(LA.run.keepAt);clearTimeout(LA.run.pushAt);LA.run.keepAt=LA.run.pushAt=null}
+ clearSlot("user");const did=layoutData(id);UA.id=did;UA.trial=null;UA.view=null;UA.atlas=null;UA.k=null;UA.rev++;UA.said=null;UA.layout={id};
+ slotEl("user").innerHTML='<div class="layoutPage"><div class="layoutBoard"></div><div class="layoutUnder"><div class="layoutPages" role="group" aria-label="Pages"></div><p class="layoutSaid" role="status"></p><div class="layoutBackup na"></div></div></div>';seen();
+ const d=await userAppAtlas(did);if(UA.id!==did||!UA.layout)return;UA.none=d.none===true;
+ const run={id,did,sha:a.sha,app:a,host:null,shut:!!d.why,keepAt:null,pushAt:null,q:Promise.resolve()};LA.run=run;
+ if(d.why){layoutSaid("Its data is left as it is, and nothing is saved: "+d.why+".");window.Exp7Fail.context("userapp:"+did+":data",()=>window.Exp7Fail.with("DATA_MISSING",{app:did,detail:d.why}),f=>window.Exp7Fail.record(f))}
+ run.host=A.host(slotEl("user").querySelector(".layoutBoard"),a,d.why?{}:d.atlas,{changed:()=>layoutChangedData(run),said:layoutSaid,turned:()=>{layoutSaid("");layoutUnder()}});
+ layoutFit();layoutUnder();
+ layoutCheck(run);
+ M.appMount.renderReady=true;M.appMount.readyMs=Math.round(performance.now()-t0);rec("app_mount","pass",{appId:app,readyMs:M.appMount.readyMs});setMountStatus(`App render-ready in ${M.appMount.readyMs} ms`);layoutReservedChrome()}
+function layoutSaid(t){const e=slotEl("user").querySelector(".layoutSaid");if(e)e.textContent=t}
+/* a phone shows the artboard its full width and scrolls; a window shows it whole */
+function layoutFit(){const r=LA.run,h=slotEl("user");if(!r||!r.host||!h)return;const b=window.Exp7Composer.boardRect(r.app.board),W=h.clientWidth;if(W>0)r.host.fit(W<=500?W:Math.max(240,Math.min(W-32,(h.clientHeight-170)*b[2]/b[3])))}
+/* under the artboard: a number for each page that has a box, and what the app's backup says, with what can be done about it */
+function layoutUnder(){const r=LA.run,h=slotEl("user"),n=h&&h.querySelector(".layoutPages"),k=h&&h.querySelector(".layoutBackup");if(!r||!r.host||!n||!k)return;
+ const but=(t,f)=>{const b=document.createElement("button");b.type="button";b.textContent=t;b.onclick=f;return b},ps=window.Exp7LayoutApps.shownPages(r.app);
+ n.replaceChildren(...(ps.length>1?ps.map(p=>{const i=r.app.pages.indexOf(p)+1,b=but(String(i),()=>r.host.page(p));b.setAttribute("aria-label","Page "+i);if(p===r.host.page())b.setAttribute("aria-current","page");return b}):[]));
+ const v=S.cfg?ubView(r.did):{line:"Kept on this computer. Sign in to save it to your data repo too.",bad:false,kind:null,acts:[]},key=JSON.stringify(v);if(k.dataset.shows===key)return;k.dataset.shows=key;
+ const p=document.createElement("p");p.textContent=v.line||"";p.className=v.bad?"bad":"na";k.replaceChildren(p);
+ v.acts.forEach(a=>k.append(but({restore:"Restore the backup",replace:"Replace the backup",copy:"Copy key code"}[a],()=>ubAct(a))," "));
+ if(v.kind==="key"){const i=document.createElement("input");i.type="text";i.setAttribute("aria-label","Key code");i.placeholder="Key code";i.value=UB.typed;i.oninput=()=>{UB.typed=i.value};k.append(i,but("Use key code",()=>ubAct("code")))}}
+function layoutChangedData(r){if(r.shut)return;if(!r.keepAt)r.keepAt=setTimeout(()=>layoutKeep(r),LAYOUT_KEEP_MS)}
+/* layoutKeep(r): the data as it is now, kept on this computer; then sent, not more often than PUSH_MS */
+function layoutKeep(r,now){clearTimeout(r.keepAt);r.keepAt=null;const data=r.host.data();
+ r.q=r.q.then(async()=>{if(!(await userAppKeep(r.did,data))){rec("layout_keep","fail",{app:r.id});if(LA.run===r)layoutSaid("What changed was not kept on this computer.");return}
+  await ubKv("put","kept:"+r.did,Date.now());if(LA.run===r)UA.none=false;if(now){clearTimeout(r.pushAt);r.pushAt=null;ubQueue(r.did,data)}else if(!r.pushAt)r.pushAt=setTimeout(()=>{r.pushAt=null;ubQueue(r.did,r.host.data())},LAYOUT_PUSH_MS)}).catch(e=>rec("layout_keep","fail",{app:r.id,why:String(e&&e.message||e)}));return r.q}
+/* layoutCheck(r): once a sign-in, what the data repo's backup of it says; then what is waiting goes */
+function layoutCheck(r){const L=S.cfg;if(r.shut||!L||!L.tok||r.checked===L)return;r.checked=L;
+ ubCheck(r.did,UA.none).then(()=>layoutUnsent(r)).catch(e=>ubSay(r.did,"Its backup could not be checked: "+String(e&&e.message||e)+".",true,null))}
+async function layoutUnsent(r){const L=S.cfg;if(LA.run!==r||!L||!L.tok||UA.none)return;const n=UB.note[r.did];if(n&&n.kind)return;
+ const at=await ubKv("get","kept:"+r.did),st=await ubState(L,r.did);if(LA.run===r&&typeof at==="number"&&!(st&&(st.stopped||st.at>=at)))ubQueue(r.did,r.host.data())}
+/* layoutLeave(): the slot is cleared: what is not kept or sent yet goes first, then its frames */
+function layoutLeave(){const r=LA.run;UA.layout=null;if(!r)return;LA.run=null;if(r.keepAt)layoutKeep(r,true);else if(r.pushAt){clearTimeout(r.pushAt);r.pushAt=null;ubQueue(r.did,r.host.data())}r.host.free()}
+document.addEventListener("visibilitychange",()=>{const r=LA.run;if(!document.hidden||!r)return;if(r.keepAt)layoutKeep(r,true);else if(r.pushAt){clearTimeout(r.pushAt);r.pushAt=null;ubQueue(r.did,r.host.data())}});
+addEventListener("pagehide",()=>{const r=LA.run;if(r&&r.keepAt)layoutKeep(r,true)});
+addEventListener("resize",layoutFit);
+window.__exp7Layouts=()=>LA;
+
 function availableApps(){
  // Apps shipped in this shell: Budget (the default) and Exp7 (the embedded lean demo and test harness).
  const all=[
@@ -15907,6 +16161,8 @@ function availableApps(){
  userApps().forEach(a=>all.push({id:"user:"+a.id,label:a.name,hint:"Your app · "+a.views.length+(a.views.length===1?" view":" views")}));
  /* 1.8.167: the person's copies and instances of Budget */
  baseApps().forEach(a=>all.push({id:"user:"+a.id,label:a.name,hint:"Your app · "+(a.base.as==="copy"?"a copy of Budget, on Budget's entries":"an instance of Budget, with its own entries")}));
+ /* 1.8.219: the person's layouts from the composer, as the data repo's layouts folder holds them */
+ layoutApps().forEach(a=>all.push({id:"layout:"+a.id,label:a.name,hint:"Your app · made in the composer"}));
  return (LAUNCH?all.filter(a=>a.id===LAUNCH.app):all).filter(a=>!pausedApp(a.id))}
 function lastAppKey(){return S.login?"user|"+lc(S.login)+"|lastAppId":"global|lastAppId"}
 async function rememberAppForUser(appId){if(LAUNCH||!appId||!availableApps().some(a=>a.id===appId))return;
@@ -16063,7 +16319,7 @@ function wireReservedBarLayout(){
 }
 
 // ===== packages / direct mount =====
-const SHELL_VERSION="1.8.218",SHELL_MAJOR=1;
+const SHELL_VERSION="1.8.219",SHELL_MAJOR=1;
 /* 1.8.201 (Matthew, 2026-12-20: "Paused blocks out"): the paused apps' packages (the old Exp7 demo, apppkg, and Budget's page,
    budgetpkg) and Budget's own scripts and data (atlas, eval, budget-rules, runtime-factory, exp7-views, views-host, budget-flows,
    art-budget-journal, screens-budget, journal-views) are not in this file. They are in exp7-platform/exp7-paused-apps.json, which
@@ -16195,6 +16451,7 @@ function clearSlot(appId){const host=slotEl(appId); if(!host)return;
  host.querySelectorAll("style[data-exp7],script[data-exp7]").forEach(n=>n.remove());
  document.querySelectorAll('[data-app-assets="'+appId+'"]').forEach(n=>n.remove());
  host.innerHTML=""; host.removeAttribute("data-app-mode");
+ if(appId==="user")layoutLeave();
  if(appId==="exp7"){try{delete window.exp7}catch(e){window.exp7=undefined}try{delete window.exp7Diagnostics}catch(e){window.exp7Diagnostics=undefined}try{delete window.exp7show}catch(e){window.exp7show=undefined}try{delete window.__exp7Pub}catch(e){window.__exp7Pub=undefined}}
  if(appId==="budget"){try{delete window.budget}catch(e){window.budget=undefined}try{delete window.__budgetPub}catch(e){window.__budgetPub=undefined}}
  UI.slots[appId]={mounted:false,ready:false};
@@ -16262,6 +16519,7 @@ async function appHtml(appId){if(appId==="budget"){const g=await pausedLoad();re
  return null}
 async function mountAppFresh(appId){if(LAUNCH&&appId!==LAUNCH.app){rec("app_boundary","rejected",{appId,route:"mount"});return}if(pausedApp(appId)){rec("app_boundary","rejected",{appId,route:"mount",paused:true});return}if(UI.mounting)return;UI.mounting=true;
  try{if(appId==="composer"){await composerMount();return}
+  if(/^layout:/.test(appId)){await layoutAppMount(appId.slice(7),false);return}
   if(/^user:/.test(appId)&&!baseOf(appId)){await userAppMount(appId.slice(5));return}
   let t=null,st=null;const slot=slotFor(appId);
   if(slot==="budget"){const P=await pausedLoad();if(P.why){M.appMount={loadEvent:false,renderReady:false,error:P.why,loadEventMs:null,readyMs:null,proof:null,package:appId,mode:"direct",appId};rec("app_mount","fail",{appId,error:P.why});return setMountStatus("That app did not open: "+P.why+".")}
@@ -16722,7 +16980,7 @@ window.__platformChromeAct=function(a){
  if(a==="plat:avatar"){$("btnAvatar").click();return}
  if(a&&a.indexOf("plat:app:")===0){const id=a.slice(9);hideAppsOverlay();openApp(id,{fromPicker:true});return}
 };
-$("btnAdd").onclick=lock(addUser);$("btnShare").onclick=lock(shareInvite);$("vaultSyncNow").onclick=lock(async()=>{if(!S.cfg){bsMsg("Saved on this device. Sign in with a GitHub key to sync it.");return}await bsSync()});$("vaultCopy").onclick=lock(bsCopyCode);$("vaultClear").onclick=()=>{if(!busy)bsClearAsk()};{const bb=$("budgetSyncBar");if(bb)bb.onclick=()=>{const a=$("btnAvatar");if(a)a.click()}}bsBoot();
+$("layoutFile").onchange=()=>{const f=$("layoutFile").files[0];$("layoutFile").value="";if(f)lock(()=>layoutAdd(f))()};$("btnAdd").onclick=lock(addUser);$("btnShare").onclick=lock(shareInvite);$("vaultSyncNow").onclick=lock(async()=>{if(!S.cfg){bsMsg("Saved on this device. Sign in with a GitHub key to sync it.");return}await bsSync()});$("vaultCopy").onclick=lock(bsCopyCode);$("vaultClear").onclick=()=>{if(!busy)bsClearAsk()};{const bb=$("budgetSyncBar");if(bb)bb.onclick=()=>{const a=$("btnAvatar");if(a)a.click()}}bsBoot();
 $("imp").onclick=lock(importPkg);$("act").onclick=lock(activateTrial);$("keep").onclick=lock(keep);$("rev").onclick=lock(async()=>{await revert("user");await pkgStatus()});
 
 (async()=>{try{

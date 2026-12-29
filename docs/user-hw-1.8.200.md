@@ -1,4 +1,4 @@
-# Checks for Matthew: Safari, iPhone and Shortcuts, 1.8.192 to 1.8.218 [USER-HW] [OPEN]
+# Checks for Matthew: Safari, iPhone and Shortcuts, 1.8.192 to 1.8.219 [USER-HW] [OPEN]
 
 One runbook for everything since 1.8.192 that only your devices can settle. Each part says where to run it: **Mac Safari**,
 **iPhone Safari**, and the **Siri Shortcuts web view** (WKWebView, a null origin: no IndexedDB, no localStorage). Use made-up data
@@ -146,6 +146,10 @@ In Mac Safari and iPhone Safari, open an app you made before: it should open, pr
 
 ## 22. The planners in the setup prompt (1.8.218)
 In Mac Safari, press Copy prompt and give it to your agent, then brief an app that has to plan times: its circuit should call FindSchedule.
+
+## 23. A layout from the composer as an app (1.8.219)
+In Mac Safari and iPhone Safari: add the file the composer wrote (account menu, Add an app from the composer), open it from Apps, press a
+button that jumps to another page, change something it saves, wait 6 seconds and read the line under it, then reload and open it again.
 
 ## What to send back
 

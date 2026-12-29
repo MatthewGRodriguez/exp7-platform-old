@@ -43,9 +43,10 @@
   #main { flex: 1; min-height: 0; display: flex; }
   #main.stacked { flex-direction: column; overflow-y: auto; }
   #left { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--desk); }
-  #stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+  /* clip, not hidden: what gets the focus in a shrunk page can't scroll the box or the stage out of place */
+  #stage { position: relative; flex: 1; min-height: 0; overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; }
   #board { position: absolute; background: var(--ground); box-shadow: 0 0 0 1px var(--edge); }
-  .box { position: absolute; border: 1px solid var(--boxedge); background: var(--box); padding: 6px 8px; font-size: 12px; line-height: 16px; overflow: hidden; cursor: grab; }
+  .box { position: absolute; border: 1px solid var(--boxedge); background: var(--box); padding: 6px 8px; font-size: 12px; line-height: 16px; overflow: clip; cursor: grab; }
   .box.picked { border: 2px solid var(--blue); padding: 5px 7px; background: var(--pick); color: var(--pickink); font-weight: 600; }
   .dragging .box { cursor: grabbing; }
   .box > b { font-weight: inherit; }

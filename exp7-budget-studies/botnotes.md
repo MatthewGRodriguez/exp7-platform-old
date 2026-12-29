@@ -613,6 +613,14 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-28 22:30 CT, Claude (exp7-platform 1.8.219 and exp7-composer-mcp 0.7.0: layouts run as apps)
+
+- PR #25 is merged and 0.6.0 is on Matthew's Mac. He said "ok" to the platform part, with new data repos made public.
+- **Now:** `finish_layout` writes a layout as one file; Add an app from the composer (account menu) puts it in `layouts/ID.json` of the person's data repo; it opens from Apps. What its boxes share is saved on the computer, then sealed to `exp7-app-v1/apps/layout_ID/atlas.sealed.json`. `docs/circuit-language.md` "Layout apps".
+- **Safety:** a built page can load nothing and can't leave its frame. The second needs the platform's own `frame-src 'none'`; do not take it out.
+- **Checked in Chrome on a cloud machine with a stand-in GitHub and made-up data:** adding, page jumps, saving, a reload, GitHub out of reach, a second computer with the key code, and a box that tries to send data out. Not on real GitHub or on his devices yet.
+- **Open:** an app is added by picking its file; the composer could hand it over by itself later. **Next:** step 4, Change this.
+
 ### 2026-12-28 22:05 CT, Claude (exp7-composer-mcp 0.6.0: the shared data is saved while a layout is built)
 
 - PR #24 is merged and 0.5.1 runs on Matthew's Mac: "ok it works" (the game keeps its place when pages are turned).
