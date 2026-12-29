@@ -141,6 +141,19 @@
       var next = op.on ? has.concat([op.name]) : has.filter(function (n) { return n !== op.name; });
       return put(G, L, op.id, function (x) { return next.length ? Object.assign({}, x, { images: next }) : without(x, 'images'); });
     },
+    /* ask { id, at, text }: one more change asked for, the at-th (0 first). unask { id, at, text }: that one taken back */
+    ask: function (G, L, op) {
+      var b = boxOf(L, op.id); if (!b) return 'that box is gone';
+      var has = b.changes || []; if (has[op.at] === op.text) return L;
+      if (!op.text.trim() || op.text.length > CHANGE) return 'a change is 1 to ' + CHANGE + ' characters';
+      if (has.length >= CHANGES) return b.name + ' has ' + CHANGES + ' changes already: put them in its brief, and take them off here';
+      return put(G, L, op.id, function (x) { return Object.assign({}, x, { changes: has.concat([op.text]) }); });
+    },
+    unask: function (G, L, op) {
+      var b = boxOf(L, op.id); if (!b) return 'that box is gone';
+      var has = b.changes || []; if (has[op.at] !== op.text) return 'the changes of ' + b.name + ' were changed elsewhere';
+      var next = has.filter(function (c, i) { return i !== op.at; }); return put(G, L, op.id, function (x) { return next.length ? Object.assign({}, x, { changes: next }) : without(x, 'changes'); });
+    },
     /* addpage { id }: one more page, after the others, with nothing on it. The first time, the boxes there are go on page1 */
     addpage: function (G, L, op) {
       if (pages(L).indexOf(op.id) >= 0) return L;
@@ -157,7 +170,7 @@
     /* restore { was, to }: undo, only on the layout it is an undo of */
     restore: function (G, L, op) { return same(L, op.to) ? L : same(L, op.was) ? op.to : 'the layout was changed elsewhere, so there is nothing to undo'; }
   };
-  var IMAGES = 6;
+  var IMAGES = 6, CHANGES = 12, CHANGE = 500;
   function run(G, L, op) { return OPS[op.do](G, L, op); }
 
   function free(prefix, taken) { for (var n = 1; ; n++) if (taken.indexOf(prefix + n) < 0) return n; }
@@ -181,17 +194,19 @@
     return Object.assign({}, b.box, { x: G.snap(b.box.x + by(r[0], r[2], a[0], a[2]), 0.01), y: G.snap(b.box.y + by(r[1], r[3], a[1], a[3]), 0.01) });
   }
   function noBrief(L) { return L.boxes.filter(function (b) { return !b.brief.trim(); }); }
-  /* state(b, asks, results): none (no brief), new (nothing built), old (built from another brief) or built */
-  function state(b, asks, results) { var r = Object.prototype.hasOwnProperty.call(results, b.id) ? results[b.id] : null; return !b.brief.trim() ? 'none' : !r ? 'new' : r.ask !== asks[b.id] ? 'old' : 'built'; }
-  function toBuild(L, asks, results) { return L.boxes.filter(function (b) { var s = state(b, asks, results); return s === 'new' || s === 'old'; }); }
-  /* sendText(L, asks, results): the message Send posts: the boxes to build, the ones built from the brief they have now, and the
-   * ones with no brief, which are skipped */
-  function sendText(L, asks, results) {
+  /* state(b, asks, results, changes): none (no brief), new (nothing built), change (built, but for changes asked for since), old (built
+   * from another brief) or built */
+  function state(b, asks, results, changes) { var r = Object.prototype.hasOwnProperty.call(results, b.id) ? results[b.id] : null; return !b.brief.trim() ? 'none' : !r ? 'new' : r.ask !== asks[b.id] ? changes && Object.prototype.hasOwnProperty.call(changes, b.id) ? 'change' : 'old' : 'built'; }
+  function toBuild(L, asks, results, changes) { return L.boxes.filter(function (b) { var s = state(b, asks, results, changes); return s === 'new' || s === 'old' || s === 'change'; }); }
+  /* sendText(L, asks, results, changes, only): the message Send posts: the boxes to build, the ones to change, the ones built from the brief they have now, and the
+   * ones with no brief, which are skipped. only: the id of the one box it is about */
+  function sendText(L, asks, results, changes, only) {
     function ids(bs) { return bs.map(function (b) { return b.id; }).join(', ') + '.'; }
-    var go = toBuild(L, asks, results), none = noBrief(L), done = L.boxes.filter(function (b) { return state(b, asks, results) === 'built'; });
-    return 'The Exp7 composer sent layout ' + L.id + ' (' + L.name + '). To build: ' + ids(go) + (done.length ? ' Built already: ' + ids(done) : '') + (none.length ? ' Skipped, with no brief: ' + ids(none) : '') + ' Read it with read_layout.';
+    var is = function (b) { return state(b, asks, results, changes); }, all = toBuild(L, asks, results, changes).filter(function (b) { return !only || b.id === only; }), alter = all.filter(function (b) { return is(b) === 'change'; }), go = all.filter(function (b) { return is(b) !== 'change'; });
+    var none = only ? [] : noBrief(L), done = only ? [] : L.boxes.filter(function (b) { return is(b) === 'built'; });
+    return 'The Exp7 composer sent layout ' + L.id + ' (' + L.name + ').' + (go.length || !alter.length ? ' To build: ' + ids(go) : '') + (alter.length ? ' To change: ' + ids(alter) : '') + (done.length ? ' Built already: ' + ids(done) : '') + (none.length ? ' Skipped, with no brief: ' + ids(none) : '') + ' Read it with read_layout.';
   }
   /* boardFrame(G, L, w, h): the artboard, and only it, fitted in a stage w by h: a box dragged off it shrinks nothing */
   function boardFrame(G, L, w, h) { return G.frameOf({ name: L.name, layers: [], board: L.board }, [0, 0, w, h], null, 16); }
-  root.Exp7ComposerModel = Object.freeze({ IMAGES: IMAGES, same: same, run: run, pages: pages, pageOf: pageOf, pageBrief: pageBrief, on: on, newPage: newPage, units: units, boxOf: boxOf, groupOf: groupOf, members: members, added: added, newGroup: newGroup, parked: parked, back: back, noBrief: noBrief, state: state, toBuild: toBuild, sendText: sendText, boardFrame: boardFrame });
+  root.Exp7ComposerModel = Object.freeze({ IMAGES: IMAGES, CHANGES: CHANGES, CHANGE: CHANGE, same: same, run: run, pages: pages, pageOf: pageOf, pageBrief: pageBrief, on: on, newPage: newPage, units: units, boxOf: boxOf, groupOf: groupOf, members: members, added: added, newGroup: newGroup, parked: parked, back: back, noBrief: noBrief, state: state, toBuild: toBuild, sendText: sendText, boardFrame: boardFrame });
 })(globalThis);

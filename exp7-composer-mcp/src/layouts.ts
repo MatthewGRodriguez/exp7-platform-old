@@ -23,10 +23,12 @@ export const FORMAT = 'exp7-composer-layout/1';
 export const MAX_FILE = 1048576;
 
 /* bound driven: a box has at most 6 reference images of at most 1 MiB, named by what is in them */
+/* and at most 12 changes asked for, of 1 to 500 characters each, in the order they were asked */
+export const CHANGES = 12, CHANGE = 500;
 export const IMAGES = 6, MAX_IMAGE = 1048576, IMAGE = /^[0-9a-f]{16}\.(png|jpg|webp)$/;
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
-export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string; group?: string; images?: string[]; page?: string }
+export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string; group?: string; images?: string[]; page?: string; changes?: string[] }
 export interface Group { id: string; name: string; brief?: string }
 export interface Layout { format: string; id: string; name: string; board: Board; boxes: LayoutBox[]; groups?: Group[]; pages?: string[]; briefs?: Record<string, string> }
 export interface Failed { box: string; why: string }
@@ -35,8 +37,9 @@ export const RESULT_FORMAT = 'exp7-composer-result/1', MAX_RESULT = 1048576;
 export type Kind = 'html' | 'svg' | 'png' | 'jpg' | 'webp';
 export interface Built { kind: Kind; file: string; ask: string }
 /* what a read gives: the layout with every box that passed, each box that failed with why, which file it was (rev, the sha256
- * of its bytes), what each box asks for now (asks), and what is built, for every box folder that holds a result (results) */
-export interface Read { layout: Layout; failed: Failed[]; rev: string; asks: Record<string, string>; results: Record<string, Built> }
+ * of its bytes), what each box asks for now (asks), what is built, for every box folder that holds a result (results), and, for a box whose result only lacks the last
+ * changes asked for, those changes (changes) */
+export interface Read { layout: Layout; failed: Failed[]; rev: string; asks: Record<string, string>; results: Record<string, Built>; changes: Record<string, string[]> }
 /* bound driven, as screen/link.js has them: a name is at most 80 characters, and all of a layout's shared data at most 1 MiB as
  * JSON; the file, laid out on lines and in UTF-8, at most 16 */
 export const APP_FORMAT = 'exp7-layout-app/1', MAX_APP = 8 * 1048576;
@@ -46,11 +49,18 @@ const KEY = /^[A-Za-z][A-Za-z0-9_.]{0,79}$/;
 type Checked = Pick<Read, 'layout' | 'failed'> & { passed: unknown[] };
 const RESULT = /^result-[0-9a-f]{16}\.(html|svg|png|jpg|webp)$/, ASK = /^[0-9a-f]{12}$/;
 
-/* askOf(b, l) -> a name for what a box asks for: its brief, its reference images, and the briefs of its group and its page when
- * they have one. Its name, place and size are not in it */
+/* askOf(b, l) -> a name for what a box asks for: its brief, its reference images, the briefs of its group and its page when
+ * they have one, and the changes asked for when there are any. Its name, place and size are not in it */
 export function askOf(b: LayoutBox, l: Layout): string {
   const g = l.groups?.find(x => x.id === b.group)?.brief || '', p = (b.page !== undefined && l.briefs && Object.hasOwn(l.briefs, b.page) ? l.briefs[b.page] : '') || '';
-  return createHash('sha256').update(JSON.stringify([b.brief.trim(), b.images || [], ...(g || p ? [g.trim(), p.trim()] : [])])).digest('hex').slice(0, 12);
+  return createHash('sha256').update(JSON.stringify([b.brief.trim(), b.images || [], ...(g || p ? [g.trim(), p.trim()] : []), ...(b.changes?.length ? [{ changes: b.changes }] : [])])).digest('hex').slice(0, 12);
+}
+/* waiting(b, l, ask) -> the changes asked for since the result with this ask was built, when they are all that sets it apart from what the
+ * box asks for now; null when it is built from that already, or when more than changes is new (its brief, an image, a change taken back) */
+function waiting(b: LayoutBox, l: Layout, ask: string): string[] | null {
+  const all = b.changes || [];
+  for (let n = 0; n < all.length; n++) if (askOf({ ...b, changes: all.slice(0, n) }, l) === ask) return all.slice(n);
+  return null;
 }
 /* kindOf(bytes) -> the picture it is, by its first bytes, or null */
 function kindOf(bytes: Buffer): 'png' | 'jpg' | 'webp' | null {
@@ -122,7 +132,8 @@ export class Layouts {
   /* boxWhy(b, groups, pages) -> null when b is { id, name, box, depth, brief }, with a group of these and images or without, on
    * one of these pages (with none when the layout has none), and passes the composer's own box check */
   boxWhy(b: unknown, groups: Set<string>, pages: string[] | undefined): string | null {
-    if (!exactKeys(b, ['id', 'name', 'box', 'depth', 'brief'], ['group', 'images', 'page'])) return 'a box is exactly { id, name, box, depth, brief }, and group, images and page when it has them';
+    if (!exactKeys(b, ['id', 'name', 'box', 'depth', 'brief'], ['group', 'images', 'page', 'changes'])) return 'a box is exactly { id, name, box, depth, brief }, and group, images, page and changes when it has them';
+    if ('changes' in b && !(Array.isArray(b.changes) && b.changes.length > 0 && b.changes.length <= CHANGES && b.changes.every(c => typeof c === 'string' && c.trim().length > 0 && c.length <= CHANGE))) return 'a box\'s changes are 1 to ' + CHANGES + ' texts of 1 to ' + CHANGE + ' characters';
     if (pages ? !(typeof b.page === 'string' && pages.includes(b.page)) : 'page' in b) return 'its page is not one of the layout\'s pages';
     if ('group' in b && !(typeof b.group === 'string' && groups.has(b.group))) return 'its group is not one of the layout\'s groups';
     if ('images' in b && !(Array.isArray(b.images) && b.images.length > 0 && b.images.length <= IMAGES && new Set(b.images).size === b.images.length && b.images.every(n => typeof n === 'string' && IMAGE.test(n)))) return 'a box\'s images are 1 to ' + IMAGES + ' image names';
@@ -172,8 +183,9 @@ export class Layouts {
   read(id: string): Result<Read> {
     const l = this.load(id); if (!l.ok) return l;
     const c = this.check(l.value.x, id); if (!c.ok) return c;
-    const asks: Record<string, string> = {}; c.value.layout.boxes.forEach(b => { asks[b.id] = askOf(b, c.value.layout); });
-    return { ok: true, value: { layout: c.value.layout, failed: c.value.failed, rev: l.value.rev, asks, results: this.results(l.value.folder) } };
+    const asks: Record<string, string> = {}, changes: Record<string, string[]> = {}, results = this.results(l.value.folder);
+    c.value.layout.boxes.forEach(b => { asks[b.id] = askOf(b, c.value.layout); const w = Object.hasOwn(results, b.id) ? waiting(b, c.value.layout, results[b.id].ask) : null; if (w) changes[b.id] = w; });
+    return { ok: true, value: { layout: c.value.layout, failed: c.value.failed, rev: l.value.rev, asks, results, changes } };
   }
 
   /* write(layout, rev) -> the layout as read back; it must pass whole (no failed box) to be written, over the file that rev

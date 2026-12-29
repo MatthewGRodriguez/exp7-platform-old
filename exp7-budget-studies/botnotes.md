@@ -613,6 +613,12 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 12:36 CT, Claude
+
+- exp7-composer-mcp 0.9.0, step 4: Change this. In Preview, tap a built box, say what should be different, and that box alone is sent. A
+  box keeps its changes (`changes`); `read_layout` gives the ones still to make. Make them in what is built (`read_result`), nothing else.
+- The composer is live on Matthew's phone and Mac through his own address (0.8.0). The local copy is out of Claude Desktop's settings.
+
 ### 2026-12-29 12:07 CT, Claude
 
 - exp7-composer-mcp 0.8.0: the composer on Matthew's phone, run from his Mac. Same server over HTTP (`src/online.ts`) behind a passcode

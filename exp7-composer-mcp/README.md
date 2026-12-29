@@ -4,9 +4,9 @@ Matthew's decision (2026-12-28): the composer becomes an MCP app that opens insi
 artboard, names each and writes a short brief, and presses **Send**; the same agent builds what goes in them. The composer's
 job is to hold what he decided: boxes, order, briefs and change requests.
 
-This folder is at **step 3**: every box is edited in the composer, what the agent builds shows in its box,
-a layout can have pages, and what is built can act on other boxes and pages. Step 4 is Change
-this, on one box. The web composer in the platform was retired in 1.8.223 (Matthew, 2026-12-29: "let's
+This folder is at **step 4**: every box is edited in the composer, what the agent builds shows in its box,
+a layout can have pages, what is built can act on other boxes and pages, and one built box can be changed by saying what should
+be different (**Change this**). The web composer in the platform was retired in 1.8.223 (Matthew, 2026-12-29: "let's
 remove the composer app from the platform, since the composer is now a mcp app"), so this is the composer.
 
 This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine. It contains no engine code; the fork's
@@ -82,6 +82,16 @@ A result is drawn at its box's own size, one pixel a unit, and shrunk with the a
 48 px. A page runs in a sandboxed frame: its scripts run, it reaches nothing outside itself. `ask` names the brief and
 reference images it was built from: when the box asks for something else by now, the list says "Brief changed" and Send names
 the box again. A box built from what it still asks for is not sent again.
+
+### Change this
+
+In Preview, press **Change this** and tap a built box (or pick a box and press **Change this…** in the panel), say what should be
+different, and **Send this change**. The message names that box alone, and Preview comes back; the box changes in place when it is made.
+
+The box keeps what was asked, in order, in `"changes": [texts]`: at most 12, of up to 500 characters. They are part of what it asks for,
+after its brief, so nothing asked is lost if it is ever built afresh. `read_layout` gives in `changes`, by box id, only the ones that what
+is built does not have yet; the agent makes those in the built file and leaves the rest of it alone. A changed brief or image, or a
+change taken back after it was made, is a box to build again instead. A composer older than 0.9.0 leaves out a box that has changes.
 
 ### What a built box does to the others
 
@@ -169,6 +179,8 @@ You need Node 22 or newer (`node --version`) and the fork on your Mac with `exp7
 7. **Pages** (the numbers under the list): plus adds an empty page, a number shows that page's boxes and no others, and minus
    takes the page shown away with its boxes; Undo brings them back. Send covers every page.
 8. **Briefs for more than one box:** pick a group, or press the number of the page you are on, and write what its boxes do together.
+
+9. **Change this:** in Preview, press it, tap a built box, say what should be different. Only that box is sent.
 
 Keys, with the artboard picked: arrows move a box, Delete deletes it, Cmd+Z undoes.
 
