@@ -17,6 +17,8 @@ This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine
 | Path | What it is |
 |---|---|
 | `src/server.ts` | Starts the server over stdio: `node dist/server.js --dir <folder>`. |
+| `src/online.ts`, `src/door.ts` | The same server over HTTP for a tunnel, and the sign-in in front of it. |
+| `mac/composer-online.sh` | Keeps the online composer and its tunnel running on a Mac. |
 | `src/composer.ts` | The tools and the screen resource. |
 | `src/layouts.ts` | Layout files: one folder per layout, atomic writes, the composer's own checks. |
 | `screen/composer.html`, `screen/screen.js` | The screen: plain HTML, the artboard on the left and one panel on the right (the mockup Matthew approved, 2026-12-28). |
@@ -25,7 +27,8 @@ This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine
 | `build/build-screen.mjs` | Puts the screen, those functions and the MCP Apps SDK into one file, `dist/composer.html`. |
 
 Built with `@modelcontextprotocol/server` 2.6.0 (the 2026-07-28 MCP spec) and `@modelcontextprotocol/ext-apps` 2.2.0. It uses
-tools and resources only: no Roots, Sampling, Logging or HTTP+SSE. It answers a host that opens the 2026-07-28 way
+tools and resources only: no Roots, Sampling, Logging or HTTP+SSE. Claude Desktop runs it over stdio; the phone reaches it over
+Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 way
 (`server/discover`) and one that opens with a 2025-era `initialize`, since hosts today still send that.
 
 ### Tools
@@ -109,8 +112,8 @@ A call that can't be done changes nothing, and the status line says why.
   read in the file, in its place and as it was.
 - **The newest layout wins.** A chat opened again shows the layout as it is now, not as it was then. A save made from an older
   file is run again on the file as it is now: each change works or is refused alone (the same box moved, or the same brief
-  written, on both sides), and words refused stay in their field. Two servers writing in the same
-  instant are not told apart.
+  written, on both sides), and words refused stay in their field. Two servers (the Mac's and the phone's) take turns at one
+  layout: each waits up to 2 s for the other, then says it did not save.
 - **The composer's own checks.** Boxes, artboards and depths are checked by `boxWhy`, `boardWhy` and `depthWhy` in
   `screen/geometry.js`, and moved by its `moveBox` and `frameOf`.
 - **Bound driven.** At most 64 boxes, names 1 to 60 characters, briefs up to 2000, a layout file up to 1 MiB, 6 reference
@@ -169,16 +172,44 @@ You need Node 22 or newer (`node --version`) and the fork on your Mac with `exp7
 
 Keys, with the artboard picked: arrows move a box, Delete deletes it, Cmd+Z undoes.
 
+## On your phone
+
+The composer still runs on your Mac and the layouts stay there; nothing goes to GitHub. A Cloudflare tunnel brings one address of your
+own domain to it, and Claude signs in with a passcode only you know. The Mac must be on, awake and logged in.
+
+```
+mac/composer-online.sh passcode        # type it yourself, 12 characters or more; it is not shown
+mac/composer-online.sh install https://composer.example.com/mcp <tunnel id> ~/Exp7/composer-layouts
+mac/composer-online.sh status
+```
+
+Then add the address as a custom connector on claude.ai, and type the passcode on the page that opens. It works in every Claude app
+on your account, the phone's too. `sign-out` ends every sign-in, `stop` takes the address down for good, `restart` is for after a
+new build.
+
+**What is open and what is shut.** Without a sign-in the address says only how to sign in. The sign-in is OAuth 2.1 with PKCE, as
+Claude asks of remote MCP servers, and hands its code only to Claude's own address. Five wrong passcodes from one address, or fifty
+from anywhere, shut it for 15 minutes (someone could keep it shut that way; those signed in stay in). An access token lasts an
+hour and is renewed; a sign-in not used for 60 days is over; five at most. Requests that come through the tunnel to the tools are taken
+only from Anthropic's published addresses. The server listens on the Mac itself, never on your network. The door folder,
+`~/Exp7/composer-online/door`, holds a scrypt hash of the passcode and hashes of the tokens, and only your user can read it. Whoever has
+the passcode can read and change every layout, so go on at the page only when you added the connector yourself, just then.
+
+**On the screen.** In the chat a phone shows the layout; tap it and it opens full screen to edit, since the chat's own scrolling takes quick
+drags. The handles are bigger and stand outside the box, and the rest is in a sheet under the artboard, or in a panel beside it
+where that leaves the artboard bigger. On a computer nothing is different.
+
 ## Tests
 
 The tests live in exp7-jrender, as all Exp7 tests do: from the repository's root,
 
 ```
-node exp7-jrender/tests/run.mjs composermcp
+node exp7-jrender/tests/run.mjs composermcp composeronline
 ```
 
 after `npm install` and `npm run build` here. They check that the box and artboard functions give what the platform's own copies
 give, that the server answers both ways of opening and lists its tools and screen, that saves are whole or not at all and
 stay in the data folder, and they run the built screen in jsdom against the real server through the SDK's own host side
 (`AppBridge`): make a layout, drag the box, save it, go fullscreen, and Send. jsdom has no layout engine and no real pointer, so
-the screen's size is given and the pointer events are synthetic. A real host is checked on your Mac.
+the screen's size is given and the pointer events are synthetic. `composeronline` runs the server over HTTP: the whole sign-in, what is
+refused, renewing and signing out, and composers saving at the same moment. A real host is checked on your Mac.

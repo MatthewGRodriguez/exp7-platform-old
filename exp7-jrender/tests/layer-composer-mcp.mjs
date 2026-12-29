@@ -28,6 +28,8 @@
  *   changes nothing and says why; a group and a page have briefs, which are part of what their boxes ask for, and no others.
  * - 0.6.0 (saved): the shared data is on disk a moment after a box sets it and there for the next composer; a save touches the keys it
  *   names and no others, and a data.json that does not read is left as it is.
+ * - 0.8.0 (the phone): in a phone's chat the layout is shown and nothing on it moves, a tap opens it full screen, and there it is edited, clear
+ *   of what the phone covers; a corner grabbed off its middle does not jump; a phone that can't show it full screen edits it in the chat.
  * jsdom has no layout engine: the stage's size is given (640 wide), not measured, and pointer events are synthetic. A real
  * host (Claude Desktop) is checked by Matthew on his Mac. Made-up data only. */
 import { Checks } from './lib/check.mjs';
@@ -133,14 +135,14 @@ export async function layerComposerMcp() {
 
   /* open: a screen (a jsdom window) bridged to a host (AppBridge) as a sandboxed iframe would be */
   /* (given: the tool result to open with, as a chat opened again gives an old one; got.delay: ms the host's answers take) */
-  async function open(id, width, given) {
+  async function open(id, width, given, host) {
     const opened = given || await call('open_composer', { layout: id }), got = { messages: [], modes: [], errors: [], delay: 0 };
     const parent = { postMessage(m) { tr.onmessage && tr.onmessage(m); } };
     const tr = { win: null, async start() {}, async close() {}, async send(m) { if (got.delay && m.result) await new Promise(r => setTimeout(r, got.delay)); const w = tr.win; const ev = new w.MessageEvent('message', { data: JSON.parse(JSON.stringify(m)) }); Object.defineProperty(ev, 'source', { value: parent }); w.dispatchEvent(ev); } };
     const bridge = new AppBridge(client, { name: 'exp7-test-host', version: '1' }, { serverTools: {}, message: { text: {} }, updateModelContext: { text: {} } },
-      { hostContext: { theme: 'light', displayMode: 'inline', availableDisplayModes: ['inline', 'fullscreen'], containerDimensions: { width, maxHeight: 800 }, platform: 'desktop' } });
+      { hostContext: { theme: 'light', displayMode: 'inline', availableDisplayModes: ['inline', 'fullscreen'], containerDimensions: { width, maxHeight: 800 }, platform: 'desktop', ...host } });
     bridge.onmessage = async p => { got.messages.push(p); return {}; };
-    bridge.onrequestdisplaymode = async p => { got.modes.push(p.mode); bridge.setHostContext({ displayMode: p.mode }); return { mode: p.mode }; };
+    bridge.onrequestdisplaymode = async p => { got.modes.push(p.mode); bridge.setHostContext({ ...host, displayMode: p.mode }); return { mode: p.mode }; };
     bridge.oninitialized = () => { bridge.sendToolInput({ arguments: { layout: id } }); bridge.sendToolResult(opened); };
     await bridge.connect(tr);
     const { VirtualConsole } = await imp('jsdom'), vc = new VirtualConsole();
@@ -479,6 +481,23 @@ export async function layerComposerMcp() {
       l = n;
     }
     C.ok('random changes always give a layout the server takes, and undo gives back the one before (' + did + ' changes)', wrong.length === 0 && did > 2000, wrong.join('; ')); }
+
+  /* ---- 0.8.0: the phone ---- */
+  { const phone = { platform: 'mobile', availableDisplayModes: ['inline', 'fullscreen'], safeAreaInsets: { top: 60, right: 0, bottom: 34, left: 0 } };
+    await call('create_layout', { layout: 'phone', name: 'Phone' }); const file = () => JSON.parse(fs.readFileSync(path.join(data, 'phone', 'layout.json'), 'utf8')).boxes[0].box, was = file();
+    const s = await open('phone', 402, undefined, phone), hidden = q => s.$(q).hidden, el = () => s.$('.box'); await s.until(() => s.$('.box'));
+    C.ok('phone: in the chat it shows the layout, with a button to open it', !hidden('#openIt') && s.$('html').classList.contains('glance') && s.$('#gizmo').hidden && /Tap the layout/.test(s.$('#status').textContent));
+    { const a = mid(el()); s.ptr(el(), 'pointerdown', a); s.ptr(el(), 'pointermove', [a[0] + 40, a[1] + 40]); s.ptr(el(), 'pointerup', [a[0] + 40, a[1] + 40]); await rest(80); C.ok('phone: a drag in the chat moves nothing', JSON.stringify(file()) === JSON.stringify(was)); }
+    s.$('#stage').click(); await rest(80);
+    C.ok('phone: a tap opens it full screen, clear of what the phone covers, with the sheet under the artboard', s.got.modes.join() === 'fullscreen' && s.$('#app').className === 'full sheet' && s.$('#app').style.padding === '60px 0px 34px' && !hidden('#sheetTop') && hidden('#openIt') && s.$('#place').parentNode.id === 'panel', s.$('#app').className + ' ' + s.$('#app').style.padding);
+    { const a = mid(el()); s.ptr(el(), 'pointerdown', a); s.ptr(el(), 'pointermove', [a[0] + 40, a[1] + 40]); s.ptr(el(), 'pointerup', [a[0] + 40, a[1] + 40]); await rest(120); C.ok('phone: a drag there moves the box and saves it', file().x > was.x && file().y > was.y, JSON.stringify(file())); }
+    s.$('#sheetIt').click(); C.ok('phone: the sheet opens and closes', s.$('#app').className === 'full sheet up' && s.$('#sheetIt').getAttribute('aria-expanded') === 'true' && (s.$('#sheetIt').click(), s.$('#app').className === 'full sheet'));
+    { const touch = k => { const e = new s.w.Event(k, { bubbles: true, cancelable: true }); s.$('#stage').dispatchEvent(e); return e.defaultPrevented; }, edit = touch('touchmove'); s.$('#preview').click(); const look = touch('touchmove'); s.$('#preview').click(); C.ok('phone: the artboard keeps its touches from the page\'s scrolling, and Preview does not', edit && !look); }
+    s.$('#mode').click(); await rest(80); C.ok('phone: back in the chat it only shows again', s.$('html').classList.contains('glance') && s.$('#place').parentNode.id === 'left'); C.ok('phone: no errors', s.got.errors.length === 0, s.got.errors.join('; '));
+    const only = await open('phone', 402, undefined, { ...phone, availableDisplayModes: ['inline'] }); await only.until(() => only.$('.box')); C.ok('phone: with no full screen it is edited in the chat', only.$('#openIt').hidden && !only.$('html').classList.contains('glance'));
+    const mac = await open('phone', 660); await mac.until(() => mac.$('.box')); C.ok('a computer has none of it', !mac.$('html').classList.contains('touch') && mac.$('#openIt').hidden && mac.$('#sheetTop').hidden && mac.$('#place').parentNode.id === 'left');
+    mac.$('#list .pick').click(); { const i = mac.$('#gizmo i.corner:nth-of-type(3)'), b = file(), f = mid(el()); const from = [f[0], f[1]]; mac.ptr(i, 'pointerdown', from); mac.ptr(i, 'pointermove', [from[0] + 4, from[1]]); mac.ptr(i, 'pointermove', from); mac.ptr(i, 'pointerup', from); await rest(120); C.ok('a corner taken off its middle and brought back leaves the size as it was', Math.abs(file().w - b.w) <= 100 && Math.abs(file().h - b.h) <= 100, JSON.stringify([b, file()])); }
+  }
 
   await client.close();
   fs.rmSync(tmp, { recursive: true, force: true });

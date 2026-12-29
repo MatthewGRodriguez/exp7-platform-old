@@ -182,6 +182,10 @@ export class Layouts {
   write(x: unknown, rev: string): Result<Read> {
     const id = x !== null && typeof x === 'object' ? (x as { id?: unknown }).id : undefined;
     if (typeof id !== 'string') return fail('a layout to save names its id');
+    const f = this.folder(id); if (!f.ok) return f;
+    return alone(f.value, () => this.writeNow(x, id, rev));
+  }
+  private writeNow(x: unknown, id: string, rev: string): Result<Read> {
     const now = this.load(id); if (!now.ok) return now;
     const c = this.check(x, id); if (!c.ok) return c;
     if (now.value.rev !== rev) return { ok: false, why: 'layout ' + id + ' was changed after it was shown here.', changed: true };
@@ -270,11 +274,15 @@ export class Layouts {
    * two composers open at once lose nothing of each other's but a key they both set (the later one is kept). A data.json that
    * does not read is not written over. */
   writeData(id: string, set: Record<string, unknown>, gone: string[]): Result<null> {
-    const f = this.folder(id); if (!f.ok) return f; const d = this.data(f.value); if (!d.ok) return d;
+    const f = this.folder(id); if (!f.ok) return f;
+    return alone(f.value, () => this.writeDataNow(f.value, set, gone));
+  }
+  private writeDataNow(folder: string, set: Record<string, unknown>, gone: string[]): Result<null> {
+    const d = this.data(folder); if (!d.ok) return d;
     if (![...Object.keys(set), ...gone].every(k => KEY.test(k))) return fail('a shared value\'s name is a letter, then letters, digits, _ or ., 80 characters at most');
     const data = { ...d.value, ...set }; gone.forEach(k => { delete data[k]; });
     if (JSON.stringify(data).length > MAX_DATA) return fail('the shared data would be over ' + MAX_DATA + ' characters');
-    const w = atomicWrite(f.value, 'data.json', JSON.stringify({ format: DATA_FORMAT, data }, null, 2) + '\n');
+    const w = atomicWrite(folder, 'data.json', JSON.stringify({ format: DATA_FORMAT, data }, null, 2) + '\n');
     return w ? fail(w) : { ok: true, value: null };
   }
 
@@ -345,15 +353,32 @@ function keepFailed(boxes: LayoutBox[], was: unknown[], read: unknown[]): Layout
   return out as LayoutBox[];
 }
 
+/* alone(folder, f) -> f(), with no other composer in this layout: two run at once when a layout is open on the Mac and on the phone. The one
+ * that makes .lock is in; the other waits, 2 s at most. A lock older than 10 s is of one that stopped halfway, and goes */
+const LOCK_MS = 2000, STALE_MS = 10000;
+function alone<T>(folder: string, f: () => Result<T>): Result<T> {
+  const lock = path.join(folder, '.lock'), until = Date.now() + LOCK_MS;
+  for (;;) {
+    try { fs.closeSync(fs.openSync(lock, 'wx', 0o600)); break; } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return fail('not saved: ' + (e as Error).message);
+      const st = fs.lstatSync(lock, { throwIfNoEntry: false });
+      if (st && Date.now() - st.mtimeMs > STALE_MS) { fs.rmSync(lock, { force: true }); continue; }
+      if (Date.now() > until) return fail('not saved: another composer is saving this layout');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+  try { return f(); } finally { fs.rmSync(lock, { force: true }); }
+}
+
 /* atomicWrite(folder, name, what) -> null, or why it failed. The text or bytes goes to a new file in the same folder, is flushed, then
  * renamed over the target, so a reader sees the old file or the new one, never part of one. The temporary file is removed when
  * anything fails. */
-export function atomicWrite(folder: string, name: string, what: string | Buffer): string | null {
+export function atomicWrite(folder: string, name: string, what: string | Buffer, mode = 0o644): string | null {
   if (name !== path.basename(name) || name.startsWith('.')) return 'a file name is one plain name';
   const tmp = path.join(folder, '.' + name + '.' + process.pid + '.' + randomBytes(6).toString('hex') + '.tmp');
   let fd: number | null = null;
   try {
-    fd = fs.openSync(tmp, 'wx', 0o644);
+    fd = fs.openSync(tmp, 'wx', mode);
     fs.writeFileSync(fd, what); fs.fsyncSync(fd); fs.closeSync(fd); fd = null;
     fs.renameSync(tmp, path.join(folder, name));
     return null;

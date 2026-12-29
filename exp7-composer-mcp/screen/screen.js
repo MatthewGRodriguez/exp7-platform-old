@@ -9,11 +9,11 @@
   var G = globalThis.Exp7ComposerGeometry, Md = globalThis.Exp7ComposerModel, Lk = globalThis.Exp7ComposerLink, M = globalThis.Exp7McpApps;
   var $ = function (id) { return document.getElementById(id); };
   /* bound driven: inline the composer is this tall; fullscreen it is the window. PANEL: the panel's width beside the artboard */
-  var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600, ASK_MS = 3000, ASK_FOR = 30 * 60000, DATA_MS = 400;
+  var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600, ASK_MS = 3000, ASK_FOR = 30 * 60000, DATA_MS = 400, TAP = 'Tap the layout to edit it.', DRAG = 'Drag a box to move it. Changes save as you make them.';
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
-    asks: {}, results: {}, built: {}, preview: false, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {} };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.7.1' }, {}, { autoResize: true });
+    asks: {}, results: {}, built: {}, preview: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {} };
+  var app = new M.App({ name: 'Exp7 composer', version: '0.8.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
@@ -93,18 +93,32 @@
     st.drag = null; st.wait = []; st.undo = []; st.gone = null; st.typing = null; take1(read); st.layout = read.layout; var other = st.open !== read.layout.id || !st.drawn; st.drawn = true; if (other) { st.sel = null; st.watch = null; st.page = ''; } st.open = read.layout.id;
     turn(st.page); if ((other || st.sel) && !selBoxes().length) st.sel = first1();
     $('make').hidden = true; $('main').hidden = false; ['undo', 'preview', 'mode', 'send'].forEach(function (i) { $(i).hidden = false; });
-    draw(); layouts(); say(leftOut() || 'Drag a box to move it. Changes save as you make them.', st.failed.length > 0);
+    draw(); layouts(); say(leftOut() || (glance() ? TAP : DRAG), st.failed.length > 0);
   }
 
   /* ---- drawing ---- */
+  /* glance(): in the chat of a phone that can show it full screen, the layout is shown and a tap opens it. Editing happens there */
+  function glance() { return st.phone && st.mode === 'inline' && st.modes.indexOf('fullscreen') >= 0; }
   function shape() {
-    var full = st.mode === 'fullscreen', W = document.documentElement.clientWidth, H = full ? window.innerHeight : INLINE_H, a = G.boardRect(st.layout.board), ratio = a[2] / a[3];
-    var stacked = W < 440 || (ratio > 0.8 && W < WIDE), midH = H - 52 - 34;
+    var full = st.mode === 'fullscreen', C = document.documentElement.classList, look = glance(), n = full ? st.inset : { top: 0, right: 0, bottom: 0, left: 0 }, v = window.visualViewport;
+    /* the keyboard covers the page without making it smaller: what is left is the visual viewport's. While it is up, the field has the room */
+    var keys = full && st.phone && !!v && window.innerHeight - v.height > 120, typing = keys && /^(INPUT|TEXTAREA)$/.test(document.activeElement ? document.activeElement.tagName : '');
+    var W = document.documentElement.clientWidth - n.left - n.right, H = (full ? (keys ? v.height : window.innerHeight - n.bottom) - n.top : INLINE_H), a = G.boardRect(st.layout.board), ratio = a[2] / a[3], midH = H - 52 - 34;
+    /* full screen on a phone: the sheet under the artboard, unless the artboard is bigger with the panel beside it */
+    var beside = Math.min(W - 220 - 32, (midH - 32) * ratio), under = Math.min(W - 32, (midH - 104 - 32) * ratio), sheet = st.phone && full && (typing || W - 220 < 120 || under > beside), stacked = !sheet && !(st.phone && full) && (W < 440 || (ratio > 0.8 && W < WIDE));
+    C.toggle('touch', st.phone); C.toggle('glance', look);
     document.documentElement.style.overflow = full ? 'hidden' : '';
-    $('app').className = full ? 'full' : ''; $('app').style.height = (stacked && !full ? 'auto' : H + 'px');
-    $('main').className = stacked ? 'stacked' : ''; $('place').hidden = !full; $('groups').hidden = !full;
-    var left = stacked ? W : full ? W - (W < WIDE ? PANEL : 320) : Math.min(W - PANEL, Math.max(180, Math.round((midH - 32) * ratio) + 32));
-    $('left').style.width = left + 'px'; $('stage').style.flex = stacked ? 'none' : ''; $('stage').style.height = stacked ? Math.round(Math.min(480, (left - 32) / ratio + 32)) + 'px' : '';
+    var inPanel = st.phone && full, app0 = $('app'); app0.className = (full ? 'full' : '') + (sheet ? ' sheet' : inPanel ? ' side' : '') + (sheet && (st.up || typing) ? ' up' : '') + (typing ? ' typing' : '');
+    app0.style.height = ((stacked || look) && !full ? 'auto' : H + n.top + (keys ? 0 : n.bottom) + 'px'); app0.style.padding = full ? n.top + 'px ' + n.right + 'px ' + (keys ? 0 : n.bottom) + 'px ' + n.left + 'px' : '';
+    app0.style.transform = keys && v.offsetTop ? 'translateY(' + v.offsetTop + 'px)' : '';
+    $('main').className = stacked ? 'stacked' : ''; $('main').style.flexDirection = sheet ? 'column' : '';
+    /* a phone's artboard has the height to itself: the numbers and the order go under the brief, in the sheet or the panel */
+    if (inPanel !== ($('place').parentNode === $('panel'))) { if (inPanel) $('panel').appendChild($('place')); else $('left').insertBefore($('place'), $('openIt')); }
+    $('place').hidden = !full || (inPanel && !selBoxes().length); $('groups').hidden = !full; $('sheetTop').hidden = !sheet; $('openIt').hidden = !look;
+    if (sheet) { var b = selBox(), g = selGroup(); $('sheetName').textContent = b ? b.name : g ? g.name + ' (group)' : 'Page ' + (Md.pages(st.layout).indexOf(st.page) + 1); $('sheetIt').setAttribute('aria-expanded', String(st.up)); $('sheetIt').setAttribute('aria-label', $('sheetName').textContent + (st.up ? ': close' : ': name, brief and more')); $('sheetIcon').setAttribute('d', st.up ? 'M4 7l5 5 5-5' : 'M4 11l5-5 5 5'); }
+    $('panel').style.maxHeight = sheet && !typing ? Math.round(midH * 0.6) + 'px' : ''; $('panel').style.height = typing ? '100%' : '';
+    var left = stacked || look || sheet ? W : full ? W - (st.phone ? Math.max(220, W - Math.round((midH - 32) * ratio) - 32) : W < WIDE ? PANEL : 320) : Math.min(W - PANEL, Math.max(180, Math.round((midH - 32) * ratio) + 32));
+    $('left').style.width = left + 'px'; $('stage').style.flex = stacked || look ? 'none' : ''; $('stage').style.height = stacked || look ? Math.round(Math.min(look ? 420 : 480, (left - 32) / ratio + 32)) + 'px' : '';
   }
   function draw() {
     if (!st.layout) return;
@@ -113,7 +127,7 @@
     tabs(); $('undo').disabled = !st.undo.length;
     Object.assign($('board').style, { left: f.ox + 'px', top: f.oy + 'px', width: a[2] * f.s + 'px', height: a[3] * f.s + 'px' });
     stage.classList.toggle('preview', st.preview); $('preview').setAttribute('aria-pressed', String(st.preview));
-    var picked = st.preview ? [] : selBoxes().map(function (b) { return b.id; }), old = {};
+    var picked = st.preview || glance() ? [] : selBoxes().map(function (b) { return b.id; }), old = {};
     Array.prototype.forEach.call(stage.querySelectorAll('.box'), function (e) { old[e.dataset.id] = e; });
     /* one element a box, kept between draws; the front box is last. What is built on the other pages is there too, out of sight, and
      * keeps running: turning a page starts nothing over */
@@ -199,7 +213,7 @@
   });
   /* the picked box's handles: 4 corners, and a round one to turn it, inside its bottom edge (under it when the box is short) */
   function gizmo() {
-    var b = st.preview ? undefined : selBox(), g = $('gizmo'); g.hidden = !b; if (!b) return;
+    var b = st.preview || glance() ? undefined : selBox(), g = $('gizmo'); g.hidden = !b; if (!b) return;
     var x = shown(b), h = x.h * st.frame.s, up = h >= 60 ? -26 : 26; at(g, x); g.style.zIndex = 1000;
     if (!g.children.length) ['0', '1', '2', '3', 'stem', 'turn'].forEach(function (k) { var i = document.createElement('i'); i.dataset.part = k; i.className = isNaN(k) ? k : 'corner'; g.appendChild(i); });
     [[0, 0], [100, 0], [100, 100], [0, 100]].forEach(function (p, k) { g.children[k].style.left = p[0] + '%'; g.children[k].style.top = p[1] + '%'; });
@@ -311,7 +325,7 @@
   function point(ev) { var r = $('stage').getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
   function step() { return $('snap').checked ? GRID : 0; }
   $('stage').addEventListener('pointerdown', function (ev) {
-    if (st.drag || !st.layout || ev.button || st.preview) return;
+    if (st.drag || !st.layout || ev.button || st.preview || glance()) return;
     ev.preventDefault(); $('stage').focus({ preventScroll: true }); take(true);
     var p = point(ev), f = st.frame, part = ev.target.dataset && ev.target.dataset.part, b = selBox(), how = 'move', k = 0;
     if (part === 'turn' && b) how = 'turn';
@@ -322,7 +336,9 @@
       if (st.grouping) { pick({ box: hit.id }); return; }
       if (!(selGroup() && hit.group === st.sel.group)) { st.sel = { box: hit.id }; draw(); }
     }
-    st.drag = { id: ev.pointerId, how: how, corner: k, f: f, from: p, going: false, boxes: selBoxes().map(function (x) { return { id: x.id, was: x.box, to: x.box }; }) };
+    /* a corner is held where it was taken, not at its middle: the box does not jump to the finger */
+    var off = [0, 0]; if (how === 'size') { var c = G.corners(b.box)[k], v = G.toView(f, p[0], p[1]); off = [(v[0] - c[0]) * f.s, (v[1] - c[1]) * f.s]; }
+    st.drag = { id: ev.pointerId, how: how, corner: k, f: f, from: p, off: off, going: false, boxes: selBoxes().map(function (x) { return { id: x.id, was: x.box, to: x.box }; }) };
     try { $('stage').setPointerCapture(ev.pointerId); } catch (e) { /* a pointer that is gone already: its up or cancel ends the drag */ }
   });
   $('stage').addEventListener('pointermove', function (ev) {
@@ -330,7 +346,7 @@
     if (!ev.buttons) { drop(); return; } /* let go where the page could not hear it: it stays where it was last seen */
     var p = point(ev); if (!d.going && Math.abs(p[0] - d.from[0]) < 3 && Math.abs(p[1] - d.from[1]) < 3) return;
     d.going = true; $('stage').classList.add('dragging');
-    if (d.how === 'size') d.boxes[0].to = G.scaleBox(d.boxes[0].was, d.f, d.corner, p, !ev.shiftKey, step());
+    if (d.how === 'size') d.boxes[0].to = G.scaleBox(d.boxes[0].was, d.f, d.corner, [p[0] - d.off[0], p[1] - d.off[1]], !ev.shiftKey, step());
     else if (d.how === 'turn') d.boxes[0].to = G.turnBox(d.boxes[0].was, d.f, d.from, p, $('snap').checked);
     else {
       /* a group moves as one: by what its first box moves */
@@ -341,6 +357,12 @@
   });
   function letGo() { st.drag = null; $('stage').classList.remove('dragging'); }
   function drop() { var d = st.drag; letGo(); if (d.going) change({ do: 'move', boxes: d.boxes }); draw(); }
+  /* a press that starts on the artboard is the artboard's: a phone must not make a scroll of it */
+  ['touchstart', 'touchmove'].forEach(function (k) { $('stage').addEventListener(k, function (ev) { if (st.mode === 'fullscreen' && !st.preview && ev.cancelable) ev.preventDefault(); }, { passive: false }); });
+  $('stage').addEventListener('click', function () { if (glance() && !st.preview) mode('fullscreen'); });
+  $('openIt').addEventListener('click', function () { mode('fullscreen'); });
+  $('sheetIt').addEventListener('click', function () { take(true); st.up = !st.up; if (st.up) $('panel').scrollTop = 0; draw(); });
+  $('sheetAdd').addEventListener('click', function () { st.up = true; $('add').click(); });
   $('stage').addEventListener('pointerup', function (ev) { if (st.drag && ev.pointerId === st.drag.id) drop(); });
   $('stage').addEventListener('pointercancel', function (ev) { if (st.drag && ev.pointerId === st.drag.id) { letGo(); draw(); } });
   function nudge(x, y) { var bs = selBoxes(); if (bs.length) change({ do: 'move', boxes: bs.map(function (b) { return { id: b.id, was: b.box, to: Object.assign({}, b.box, { x: G.snap(b.box.x + x, 0.01), y: G.snap(b.box.y + y, 0.01) }) }; }) }); }
@@ -361,7 +383,7 @@
   $('remove').addEventListener('click', remove); $('forward').addEventListener('click', function () { order(-1); }); $('backward').addEventListener('click', function () { order(1); });
   $('undo').addEventListener('click', undo);
   document.addEventListener('keydown', function (ev) { if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z' && st.layout && !/^(INPUT|TEXTAREA)$/.test(ev.target.tagName)) { ev.preventDefault(); undo(); } });
-  $('add').addEventListener('click', function () { take(true); st.grouping = false; var op = Md.added(G, st.layout, st.failed.map(function (f) { return f.box; }).concat(Object.keys(st.results)), st.page); if (change(op)) { st.sel = { box: op.box.id }; draw(); $('boxName').focus(); $('boxName').select(); } });
+  $('add').addEventListener('click', function () { take(true); st.grouping = false; var op = Md.added(G, st.layout, st.failed.map(function (f) { return f.box; }).concat(Object.keys(st.results)), st.page); if (change(op)) { st.sel = { box: op.box.id }; draw(); if (!st.phone) { $('boxName').focus(); $('boxName').select(); } } });
   ['x', 'y', 'w', 'h', 'turn'].forEach(function (k) {
     var e = $('n' + k);
     function set() { var b = selBox(); if (!b) return; var v = e.value.trim(), n = Number(v), to = Object.assign({}, b.box); if (v === String(b.box[k])) return;
@@ -471,17 +493,21 @@
     say('Making ' + st.open + '…');
     tool('create_layout', { layout: st.open, name: st.open }).then(function (r) { if (r.isError) say('Not made: ' + text(r), true); else show(r.structuredContent); }, function (e) { say('Not made: ' + e.message, true); });
   });
-  function setMode(m) { st.mode = m; var full = m === 'fullscreen'; $('mode').title = full ? 'Back to the chat' : 'Fullscreen'; $('mode').setAttribute('aria-label', $('mode').title); $('modeIcon').setAttribute('d', full ? 'M14 8h-4V4M4 10h4v4M10 8l5-5M8 10l-5 5' : 'M11 3h4v4M7 15H3v-4M15 3l-5 5M3 15l5-5'); if (!full) st.grouping = false; draw(); }
-  $('mode').addEventListener('click', function () {
-    var want = st.mode === 'fullscreen' ? 'inline' : 'fullscreen';
-    app.requestDisplayMode({ mode: want }).then(function (r) { setMode(r.mode); if (r.mode !== want) say('The host kept the composer ' + r.mode + '.', true); }, function (e) { say('The host did not change the display mode: ' + e.message, true); });
-  });
+  function setMode(m) { st.mode = m; var full = m === 'fullscreen'; $('mode').title = full ? 'Back to the chat' : 'Fullscreen'; $('mode').setAttribute('aria-label', $('mode').title); $('modeIcon').setAttribute('d', full ? 'M14 8h-4V4M4 10h4v4M10 8l5-5M8 10l-5 5' : 'M11 3h4v4M7 15H3v-4M15 3l-5 5M3 15l5-5'); if (!full) { st.grouping = false; st.up = false; } if ($('status').textContent === TAP) say(DRAG); draw(); }
+  function mode(want) { app.requestDisplayMode({ mode: want }).then(function (r) { setMode(r.mode); if (r.mode !== want) say('The host kept the composer ' + r.mode + '.', true); }, function (e) { say('The host did not change the display mode: ' + e.message, true); }); }
+  $('mode').addEventListener('click', function () { mode(st.mode === 'fullscreen' ? 'inline' : 'fullscreen'); });
+  /* host(c): what the host says of itself: whether this is a phone, how it can show the composer, and what of the full screen it covers */
+  function host(c) {
+    if (!c) return; if (c.theme) M.applyDocumentTheme(c.theme); st.phone = c.platform === 'mobile'; st.modes = c.availableDisplayModes || [];
+    var i = c.safeAreaInsets || {}; ['top', 'right', 'bottom', 'left'].forEach(function (k) { st.inset[k] = Number.isFinite(i[k]) && i[k] > 0 ? i[k] : 0; });
+  }
   app.ontoolinput = function (p) { if (p && p.arguments && typeof p.arguments.layout === 'string' && !st.layout) say('Opening ' + p.arguments.layout + '…'); };
   app.ontoolresult = opened;
-  app.onhostcontextchanged = function (c) { if (c.theme) M.applyDocumentTheme(c.theme); if (c.displayMode) setMode(c.displayMode); else draw(); };
+  app.onhostcontextchanged = function (c) { host(app.getHostContext()); if (c.displayMode) setMode(c.displayMode); else draw(); };
   window.addEventListener('resize', draw);
+  if (window.visualViewport) ['resize', 'scroll'].forEach(function (k) { window.visualViewport.addEventListener(k, function () { if (st.phone && st.mode === 'fullscreen') draw(); }); });
   app.connect().then(function () {
-    var c = app.getHostContext(); if (c && c.theme) M.applyDocumentTheme(c.theme); if (c && c.displayMode) setMode(c.displayMode);
+    var c = app.getHostContext(); host(c); if (c && c.displayMode) setMode(c.displayMode);
     if (!st.layout && !st.open) say('Connected. Waiting for the layout…');
   }, function (e) { say('Could not connect to the host: ' + e.message, true); });
 })();
