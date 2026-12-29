@@ -232,7 +232,11 @@ the repo's root, beside `exp7-platform/` and `exp7-budget-studies/`). Exit code 
   page does it (in a Node vm, `src/`'s binaries base64 under their ids) runs with no error and no failure record, Budget's
   art pack is assigned and `Exp7Lang` starts; `src/` matches `provenance/manifest.json`. Before it, the page ran the four
   data blocks as scripts: 4 SyntaxErrors, no art and no circuit module. Drawing is checked in Chrome on a Mac.
-- `layer-layouts.mjs` (1.8.219): layout apps: a file or a box that fails, the sealed frames, the public data repo; the platform's own screens and how they fill a window (1.8.220).
+- `layer-layouts.mjs` (1.8.219): layout apps: a file or a box that fails, the sealed frames, the public data repo; the platform's own screens and how they fill a window (1.8.220); a person's app apart, its code in a worker (1.8.224).
+- `apart/` (1.8.224, by hand, in a browser): run `same.html` with and without `apart: Exp7Apart.run` in the platform's page: its `result` must be the same. Run
+  `evil.html` apart: `evil` says `threw` or `blocked` for all, `window.PWN` is not there and the page is where it was. In WebKit as in the Shortcuts app, on a Mac:
+  `swiftc -O webkit.swift -o webkit`, then `./webkit lean.html "$(cat first.js)" 6 'JSON.stringify([CAME, window.PWN || null])'`, where `first.js` is
+  `drive.js` and then `RUN1('same', '...the page...')`.
 - `layer-launcher.mjs` (2026-12-29): the launcher's screens: what is packed in it, the key field, the sealed boxes.
 - `layer-paused.mjs` (1.8.201): the paused apps' code out of the lean, into `exp7-paused-apps.json` beside it. Every other layer
   reads the lean with that file's blocks put back where they were (`tests/lib/lean.mjs` `withPaused`, or `EXP7_PAUSED` for

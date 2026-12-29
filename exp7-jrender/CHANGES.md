@@ -1292,3 +1292,10 @@
 
 - `tests/layer-composer-mcp.mjs`: a stand-in for GitHub's `gh`; what a push writes and what it never does, the same app twice, two at once, what
   GitHub refuses, the button, the name, and that a server with no app repo has no push.
+
+## 2026-12-29 — exp7-platform 1.8.224: apps run in the Shortcuts app (tests)
+
+- `tests/layer-layouts.mjs`: an app apart is handed an empty frame and treated as any other; what its frame may hold; that every app is apart; the Apps list
+  says when it is loading.
+- `tests/apart/`: `same.html` (24 findings that must be the same in a real page and apart), `evil.html` (every way out tried), `drive.js`, and `webkit.swift`,
+  WebKit under the Shortcuts app's rule with nothing shown.

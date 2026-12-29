@@ -143,24 +143,25 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
    * A box is sealed: a frame of its own that can reach nothing here. The Shortcuts app's web view runs no script in any frame that
    * loads something, sealed ones too (1.8.221). on.own true is for the screens this file ships itself, the platform's and the
    * launcher's: they are this program's own code, so each is written into an empty frame, which runs there. Never for a person's
-   * app. on.quiet(): no sealed box has run after 3 seconds, so nothing here runs them. */
+   * app: on.apart is how one runs on the platform (Exp7Apart.run: its code in a worker, its page drawn in the frame). With neither, it is sealed.
+   * on.quiet(): no box has run after 3 seconds, so nothing here runs them. */
   function host(el, app, data, on) {
     var doc = el.ownerDocument, win = doc.defaultView, a = C.boardRect(app.board), page = app.pages[0], frames = [], els = [], ran = false;
     function pageOf(b) { return b.page === undefined ? '' : b.page; }
     el.textContent = '';
     app.boxes.slice().reverse().forEach(function (b, i) {
       var d = doc.createElement('div'), m; d.className = 'layoutBox'; d.dataset.id = b.id;
-      if (b.kind === 'html') { m = doc.createElement('iframe'); if (on.own !== true) { m.setAttribute('sandbox', 'allow-scripts'); m.srcdoc = Lk.wrap(b.content, b.id, data); } m.title = b.name; frames.push({ b: b, el: m }); }
+      if (b.kind === 'html') { m = doc.createElement('iframe'); if (on.own !== true && !on.apart) { m.setAttribute('sandbox', 'allow-scripts'); m.srcdoc = Lk.wrap(b.content, b.id, data); } m.title = b.name; frames.push({ b: b, el: m }); }
       else { m = doc.createElement('img'); m.alt = b.name; m.src = b.kind === 'svg' ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(b.content) : 'data:image/' + (b.kind === 'jpg' ? 'jpeg' : b.kind) + ';base64,' + b.content; }
       d.style.zIndex = i + 1; d.appendChild(m); el.appendChild(d); els.push({ b: b, el: d });
     });
     var quiet = on.quiet && frames.length ? win.setTimeout(function () { if (!ran) on.quiet(); }, 3000) : null;
     function show() { els.forEach(function (x) { x.el.style.visibility = pageOf(x.b) === page ? 'visible' : 'hidden'; }); }
     function turn(p) { if (app.pages.indexOf(p) < 0 || p === page) return; page = p; show(); on.turned(p); }
-    function post(f, m) { f.el.contentWindow.postMessage(m, '*'); }
-    function hear(ev) {
-      var m = ev.data; if (!m || typeof m !== 'object' || typeof m.exp7 !== 'string') return;
-      var from = frames.filter(function (f) { return f.el.contentWindow === ev.source; })[0]; if (!from) return;
+    function post(f, m) { if (f.run) f.run.post(m); else if (!on.apart) f.el.contentWindow.postMessage(m, '*'); }
+    function hear(ev) { var from = frames.filter(function (f) { return f.el.contentWindow === ev.source; })[0]; if (from && !on.apart) said(from, ev.data); }
+    function said(from, m) {
+      if (!m || typeof m !== 'object' || typeof m.exp7 !== 'string') return;
       function no(why) { on.said(from.b.name + ': ' + why + '.'); }
       if (m.exp7 === 'hello') ran = true, post(from, { exp7: 'data', data: data });
       else if (m.exp7 === 'set') {
@@ -176,6 +177,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
     }
     win.addEventListener('message', hear); show();
     if (on.own === true) frames.forEach(function (f) { var o = f.el.contentDocument; o.open(); o.write(Lk.wrap(f.b.content, f.b.id, data)); o.close(); });
+    else if (on.apart) frames.forEach(function (f) { f.run = on.apart(f.el, f.b.content, f.b.id, data, { said: function (m) { said(f, m); }, failed: function (why) { on.said(f.b.name + ': ' + why + '.'); } }); });
     return {
       page: function (p) { if (p !== undefined) turn(p); return page; },
       data: function () { return data; },
@@ -199,7 +201,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
         });
         return at;
       },
-      free: function () { win.clearTimeout(quiet); win.removeEventListener('message', hear); el.textContent = ''; }
+      free: function () { win.clearTimeout(quiet); win.removeEventListener('message', hear); frames.forEach(function (f) { if (f.run) f.run.free(); }); el.textContent = ''; }
     };
   }
   /* shownPages(app) -> the pages that have a box, in order */
