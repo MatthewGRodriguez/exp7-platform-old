@@ -14233,17 +14233,22 @@ if __name__ == '__main__':
   }
   /* host(el, app, data, on) -> the app running in el, from its first page. on.changed(data): a box changed the shared data;
    * on.said(line): a call that could not be done, and why; on.turned(page). Every box runs from the start and keeps running while
-   * another page is shown. { page(id), page(), data(), take(data), fit(width), free() } */
+   * another page is shown. { page(id), page(), data(), take(data), fit(width), free() }
+   * A box is sealed: a frame of its own that can reach nothing here. The Shortcuts app's web view runs no script in any frame that
+   * loads something, sealed ones too (1.8.221). on.own true is for the screens this file ships itself, the platform's and the
+   * launcher's: they are this program's own code, so each is written into an empty frame, which runs there. Never for a person's
+   * app. on.quiet(): no sealed box has run after 3 seconds, so nothing here runs them. */
   function host(el, app, data, on) {
-    var doc = el.ownerDocument, win = doc.defaultView, a = C.boardRect(app.board), page = app.pages[0], frames = [], els = [];
+    var doc = el.ownerDocument, win = doc.defaultView, a = C.boardRect(app.board), page = app.pages[0], frames = [], els = [], ran = false;
     function pageOf(b) { return b.page === undefined ? '' : b.page; }
     el.textContent = '';
     app.boxes.slice().reverse().forEach(function (b, i) {
       var d = doc.createElement('div'), m; d.className = 'layoutBox'; d.dataset.id = b.id;
-      if (b.kind === 'html') { m = doc.createElement('iframe'); m.setAttribute('sandbox', 'allow-scripts'); m.srcdoc = Lk.wrap(b.content, b.id, data); m.title = b.name; frames.push({ b: b, el: m }); }
+      if (b.kind === 'html') { m = doc.createElement('iframe'); if (on.own !== true) { m.setAttribute('sandbox', 'allow-scripts'); m.srcdoc = Lk.wrap(b.content, b.id, data); } m.title = b.name; frames.push({ b: b, el: m }); }
       else { m = doc.createElement('img'); m.alt = b.name; m.src = b.kind === 'svg' ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(b.content) : 'data:image/' + (b.kind === 'jpg' ? 'jpeg' : b.kind) + ';base64,' + b.content; }
       d.style.zIndex = i + 1; d.appendChild(m); el.appendChild(d); els.push({ b: b, el: d });
     });
+    var quiet = on.quiet && frames.length ? win.setTimeout(function () { if (!ran) on.quiet(); }, 3000) : null;
     function show() { els.forEach(function (x) { x.el.style.visibility = pageOf(x.b) === page ? 'visible' : 'hidden'; }); }
     function turn(p) { if (app.pages.indexOf(p) < 0 || p === page) return; page = p; show(); on.turned(p); }
     function post(f, m) { f.el.contentWindow.postMessage(m, '*'); }
@@ -14251,7 +14256,7 @@ if __name__ == '__main__':
       var m = ev.data; if (!m || typeof m !== 'object' || typeof m.exp7 !== 'string') return;
       var from = frames.filter(function (f) { return f.el.contentWindow === ev.source; })[0]; if (!from) return;
       function no(why) { on.said(from.b.name + ': ' + why + '.'); }
-      if (m.exp7 === 'hello') post(from, { exp7: 'data', data: data });
+      if (m.exp7 === 'hello') ran = true, post(from, { exp7: 'data', data: data });
       else if (m.exp7 === 'set') {
         var next = Lk.set(data, m), bad = typeof next === 'string', moved = !bad && JSON.stringify(next) !== JSON.stringify(data);
         if (bad) no(next + ', so it was not set'); else data = next;
@@ -14264,6 +14269,7 @@ if __name__ == '__main__':
       } else if (m.exp7 === 'page') { if (app.pages.indexOf(m.page) < 0) no('there is no page ' + String(m.page)); else if (pageOf(from.b) === page) turn(m.page); }
     }
     win.addEventListener('message', hear); show();
+    if (on.own === true) frames.forEach(function (f) { var o = f.el.contentDocument; o.open(); o.write(Lk.wrap(f.b.content, f.b.id, data)); o.close(); });
     return {
       page: function (p) { if (p !== undefined) turn(p); return page; },
       data: function () { return data; },
@@ -14287,7 +14293,7 @@ if __name__ == '__main__':
         });
         return at;
       },
-      free: function () { win.removeEventListener('message', hear); el.textContent = ''; }
+      free: function () { win.clearTimeout(quiet); win.removeEventListener('message', hear); el.textContent = ''; }
     };
   }
   /* shownPages(app) -> the pages that have a box, in order */
@@ -15704,7 +15710,7 @@ async function layoutAppMount(id,again){const t0=performance.now(),A=window.Exp7
  const d=await userAppAtlas(did);if(UA.id!==did||!UA.layout)return;UA.none=d.none===true;
  const run={id,did,sha:a.sha,app:a,host:null,shut:!!d.why,keepAt:null,pushAt:null,q:Promise.resolve()};LA.run=run;
  if(d.why){layoutSaid("Its data is left as it is, and nothing is saved: "+d.why+".");window.Exp7Fail.context("userapp:"+did+":data",()=>window.Exp7Fail.with("DATA_MISSING",{app:did,detail:d.why}),f=>window.Exp7Fail.record(f))}
- run.host=A.host(slotEl("user").querySelector(".layoutBoard"),a,d.why?{}:d.atlas,{changed:()=>layoutChangedData(run),said:layoutSaid,turned:()=>{layoutSaid("");layoutUnder()}});
+ run.host=A.host(slotEl("user").querySelector(".layoutBoard"),a,d.why?{}:d.atlas,{changed:()=>layoutChangedData(run),said:layoutSaid,turned:()=>{layoutSaid("");layoutUnder()},quiet:()=>{layoutSaid("This app can't run in this window, as in the Shortcuts app. Open the platform in Safari or Chrome to use it.");rec("layout_app","fail",{app:id,why:"no script runs in a frame here"})}});
  layoutFit();layoutUnder();
  layoutCheck(run);
  M.appMount.renderReady=true;M.appMount.readyMs=Math.round(performance.now()-t0);rec("app_mount","pass",{appId:app,readyMs:M.appMount.readyMs});setMountStatus(`App render-ready in ${M.appMount.readyMs} ms`);layoutReservedChrome()}
@@ -15765,7 +15771,7 @@ async function resolveLastAppId(){
 /* The platform's own screens (1.8.220, Matthew 2026-12-28: "ideally we should be able to make the platform with the composer"): the
    layout platform from the composer, exp7-platform/screens/platform.exp7-app.json, run as any layout app is, filling the window.
    Its page 1 is the top bar and the Apps list, page 2 the bar and the App box, which the open app is over. A box can do what a box
-   of any layout can; what makes these the platform's is that the shell keeps their shared data and hears two of its keys:
+   of any layout can (1.8.221: written, not sealed, so they run in the Shortcuts app too); what makes these the platform's is that the shell keeps their shared data and hears two of its keys:
      platform.apps [{ id, name, line }], platform.open { id, name }, platform.me { initials, photo }, platform.safe { top, right,
      bottom, left } in artboard units, platform.status (why there is no app, or absent): the shell sets them
      platform.open and then page 2: that app opens.  platform.account true or false: the account menu.  page 1: back
@@ -15789,7 +15795,7 @@ function platFit(){if(!PB.host)return;const el=$("platformBoard"),W=el.clientWid
 function platStart(open){const A=window.Exp7LayoutApps,app=A.read("platform",JSON.parse($("platform-screens").textContent)),el=$("platformBoard");
  if(app===window.Exp7Fail.FAIL||app.left.length||!app.boxes.some(b=>b.id===PLAT.box&&b.page===PLAT.app)||app.pages.indexOf(PLAT.apps)<0){el.innerHTML='<p class="jrerr">The platform\'s own screens could not be read, so there is no top bar and no list of apps here.</p>';rec("platform_screens","fail",{left:app===window.Exp7Fail.FAIL?null:app.left});return}
  PB.app=app;platShow();platPut("platform.open",open);platPut("platform.status","Opening");
- PB.host=A.host(el,app,PB.data,{changed:d=>{const w=d["platform.account"]===true;if(w!==UI.accountOpen){if(w)openAccountMenu();else closeAccountMenu()}},said:t=>rec("platform_screens","info",t),
+ PB.host=A.host(el,app,PB.data,{own:true,changed:d=>{const w=d["platform.account"]===true;if(w!==UI.accountOpen){if(w)openAccountMenu();else closeAccountMenu()}},said:t=>rec("platform_screens","info",t),
   turned:p=>{if(PB.ours)return;if(p===PLAT.apps)platBack();else platPick(PB.host.data()["platform.open"])}});
  platPage(PLAT.app);platFit();addEventListener("resize",platFit);if(window.visualViewport)visualViewport.addEventListener("resize",platFit);rec("platform_screens","pass",{boxes:app.boxes.length})}
 /* Back steps inside the app first (Budget: day, month, Home). Only then, and never from a dedicated launcher, the Apps list. */
@@ -15903,7 +15909,7 @@ function wireChrome(){
 function layoutReservedChrome(){if(VIEWER){document.documentElement.style.setProperty("--bar-h","0px");$("appShell").style.top="0px";return}platFit()}
 
 // ===== packages / direct mount =====
-const SHELL_VERSION="1.8.220",SHELL_MAJOR=1;
+const SHELL_VERSION="1.8.221",SHELL_MAJOR=1;
 /* 1.8.201 (Matthew, 2026-12-20: "Paused blocks out"): the paused apps' packages (the old Exp7 demo, apppkg, and Budget's page,
    budgetpkg) and Budget's own scripts and data (atlas, eval, budget-rules, runtime-factory, exp7-views, views-host, budget-flows,
    art-budget-journal, screens-budget, journal-views) are not in this file. They are in exp7-platform/exp7-paused-apps.json, which

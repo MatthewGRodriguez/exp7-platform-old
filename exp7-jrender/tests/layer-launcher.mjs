@@ -2,11 +2,12 @@
  * - what it is packed with is the layout's file and the lean's layout-apps block, both whole (tools/pack_launcher.py).
  * - the key: its field is the launcher's own, no box has one, nothing shared with the boxes is made from it, and the release is read
  *   without it.
- * - the boxes load nothing, the page refuses frames from anywhere, and how they look is in them alone.
+ * - the boxes load nothing and reach nothing outside themselves, the page refuses frames from anywhere, and how they look is in them alone.
  * Signing in, every error, Create a key and Back, no connection and the kept version were run in Chrome (docs/distribution-launcher.md). */
 import fs from 'node:fs';
 import path from 'node:path';
 import { Checks } from './lib/check.mjs';
+import { reaches } from './lib/reaches.mjs';
 
 export async function layerLauncher(load, file) {
   const C = Checks('launcher'), dir = path.resolve(path.dirname(file), '../launcher'), t = fs.readFileSync(path.join(dir, 'exp7-launcher.html'), 'utf8'), lean = fs.readFileSync(file, 'utf8');
@@ -27,6 +28,7 @@ export async function layerLauncher(load, file) {
   C.ok('the key is let go when the platform opens, and when signing in starts again', /function launch\(text,meta,key\)\{held=null;tok\.value="";if\(host\)\{host\.free\(\);host=null\}/.test(js) && /function signIn\(\)\{held=null/.test(js));
   C.ok('no frame here is a page from anywhere else', t.indexOf('content="frame-src \'none\'"') > 0 && t.indexOf('content="frame-src \'none\'"') < t.indexOf('<script'));
   C.ok('the boxes load nothing', app.boxes.every(b => !/https?:|\bimport\b|localStorage/.test(b.content)));
+  C.ok('and reach nothing outside themselves: they are written in, not sealed, for the Shortcuts app', /\{own:true,changed,/.test(js) && app.boxes.every(b => reaches(b.content) === null), app.boxes.map(b => reaches(b.content)).join());
   const css = (t.slice(t.indexOf('<style>'), t.indexOf('</style>')) + js).toLowerCase();
   C.ok('how they look is in them alone: the launcher has no colour of its own', !/#[0-9a-f]{6}\b/.test(css));
   const used = new Set([...layout.boxes.map(b => b.content).join('\n').matchAll(/(?:get|set|watch)\('(launcher\.[a-z]+)'/g)].map(m => m[1])), told = ['ground', 'field', 'create', 'open', 'again'];
