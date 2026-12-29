@@ -1138,7 +1138,8 @@ void SNavigableContentView::SetPinnedFilters(TConstArrayView<FString> Queries)
 	SetPinnedQueries(Queries);
 	for (const FString& Old : OldQueries)
 	{
-		if (!IsQueryPinned(Old))
+		// The badge of an unpinned query stays while the search of the active dynamic collection holds the query
+		if (!IsQueryPinned(Old) && !IsCollectionSearchQuery(Old))
 		{
 			Search->RemoveSearchBadge(Search->FindSearchBadge(Old));
 		}
@@ -1251,6 +1252,7 @@ void SNavigableContentView::SetActiveCollection(const FCollectionRef& Collection
 	UnbindCollectionEvents();
 	ActiveCollection = Collection;
 	ActiveDynamicQuery.Reset();
+	CollectionSearchQueries.Reset();
 	BindCollectionEvents();
 	// The current entry of the navigation history keeps its locations, so Back and the next view go to them
 	CurrentPath.Reset();
@@ -1283,10 +1285,15 @@ const TOptional<FCollectionRef>& SNavigableContentView::GetActiveCollection() co
 
 FString SNavigableContentView::MakeDynamicCollectionQuery() const
 {
-	// Leaves out the active pills, as the Content Browser saves no filter of its filter bar in a search
-	TArray<FString> Words = { Search->JoinSearchBadgeQueries(GetBadgeQueriesToSave()), Search->GetFilteringSearchText() };
+	// Leaves out the active pills and the pinned filters, as the Content Browser saves no filter of its filter bar in a search, and
+	// ApplyActiveCollection keeps the pinned filters apart from the search of a collection
+	const FString BadgeQueries = Search->JoinSearchBadgeQueries(GetBadgeQueriesToSave(/*bLeavesOutPinnedQueries=*/ true));
+	TArray<FString> Words = { BadgeQueries, Search->GetFilteringSearchText() };
 	Words.RemoveAll([](const FString& Word) { return Word.TrimStartAndEnd().IsEmpty(); });
-	return FString::Join(Words, TEXT(" "));
+	const FString Query = FString::Join(Words, TEXT(" "));
+	// The old Content Browser reads a saved search with the same filter, which stops the editor on a word of NAME_SIZE characters, and
+	// an empty query turns off the save entries
+	return TedsContentBrowser::Private::FRowTextSearch::IsReadableSearchText(Query) ? Query : FString();
 }
 
 void SNavigableContentView::ApplyActiveCollection()
@@ -1301,6 +1308,7 @@ void SNavigableContentView::ApplyActiveCollection()
 	if (StorageMode == ECollectionStorageMode::Static)
 	{
 		ActiveDynamicQuery.Reset();
+		CollectionSearchQueries.Reset();
 		RestoreUserSearch();
 		return;
 	}
@@ -1324,14 +1332,31 @@ void SNavigableContentView::ApplyActiveCollection()
 			.Queries = Search->GetSearchBadgeQueries(),
 			.InactiveQueries = Search->GetInactiveSearchBadgeQueries() };
 	}
-	// The search goes in as if the user typed it, so each query of the content source becomes a badge. The pinned filters and the pills
-	// of the Filters panel keep their state, as SContentBrowser keeps its filter bar for a dynamic collection
+	// The search goes in as if the user typed it, so each query of the content source becomes a badge. It goes in with no other badge
+	// first, so a search saved from the collection keeps a query of the collection which a pinned filter also holds
 	TArray<FString> PinnedBadgeQueries = Search->GetSearchBadgeQueries();
 	TArray<FString> InactivePinnedBadgeQueries = Search->GetInactiveSearchBadgeQueries();
-	PinnedBadgeQueries.RemoveAll([this](const FString& Query) { return !IsQueryPinned(Query); });
-	InactivePinnedBadgeQueries.RemoveAll([this](const FString& Query) { return !IsQueryPinned(Query); });
-	Search->SetSearchBadges(PinnedBadgeQueries, InactivePinnedBadgeQueries);
+	Search->SetSearchBadges({}, {});
 	Search->CommitSearchText(FText::FromString(QueryText));
+	const TArray<FString> CollectionBadgeQueries = Search->GetSearchBadgeQueries();
+	CollectionSearchQueries.Reset();
+	for (const FString& Query : CollectionBadgeQueries)
+	{
+		CollectionSearchQueries.Add(Search->GetQueryText(Query).Get(Query));
+	}
+	// The pinned filters and the pills of the Filters panel keep their state, as SContentBrowser keeps its filter bar for a dynamic
+	// collection. A badge of the collection replaces the pinned badge of its query
+	auto IsLeftOut = [this](const FString& Query) { return !IsQueryPinned(Query) || IsCollectionSearchQuery(Query); };
+	PinnedBadgeQueries.RemoveAll(IsLeftOut);
+	InactivePinnedBadgeQueries.RemoveAll(IsLeftOut);
+	PinnedBadgeQueries.Append(CollectionBadgeQueries);
+	Search->SetSearchBadges(PinnedBadgeQueries, InactivePinnedBadgeQueries);
+}
+
+bool SNavigableContentView::IsCollectionSearchQuery(FStringView Query) const
+{
+	const FString QueryText = Search->GetQueryText(Query).Get(FString(Query));
+	return CollectionSearchQueries.ContainsByPredicate([&QueryText](const FString& CollectionQuery) { return CollectionQuery.Equals(QueryText, ESearchCase::IgnoreCase); });
 }
 
 void SNavigableContentView::RestoreUserSearch()
@@ -1384,6 +1409,7 @@ void SNavigableContentView::ClearActiveCollection()
 	UnbindCollectionEvents();
 	ActiveCollection.Reset();
 	ActiveDynamicQuery.Reset();
+	CollectionSearchQueries.Reset();
 	RestoreUserSearch();
 	OnActiveCollectionChanged.Broadcast();
 }
@@ -2304,12 +2330,14 @@ void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Edit
 	// line of the collection which names no row yet gets its row with a change of all the rows, or with an update event of the collection
 	if (IsStaticCollectionActive())
 	{
-		const TSet<UE::Editor::DataStorage::RowHandle> ListedCollectionRowSet(ListedCollectionRows);
-		auto IsListedInCollection = [&ListedCollectionRowSet](UE::Editor::DataStorage::RowHandle Row) { return ListedCollectionRowSet.Contains(Row); };
 		// An extra item can lose its location with no change of its own row, such as when the content source names only a removed location.
 		// A moved extra location moves the rows below it too, which MovedExtraItems does not hold, so any moved extra item makes the list
 		// again. A removed location has no columns left, so it reads as an item
-		const bool bIsCollectionChanged = bCanChangePaths || Algo::AnyOf(ChangedItems, IsListedInCollection) || !MovedExtraItems.IsEmpty();
+		// A location which stops being navigable keeps its children, which bCanChangePaths does not test, and it hides the rows below it.
+		// ListedCollectionPathRows holds such a location, as a move of a listed row or of a location above it changes that row, which makes
+		// the list and ListedCollectionPathRows again
+		const bool bIsCollectionChanged = bCanChangePaths || !MovedExtraItems.IsEmpty()
+			|| Algo::AnyOf(ChangedItems, [this](UE::Editor::DataStorage::RowHandle Row) { return ListedCollectionPathRows.Contains(Row); });
 		if (bIsCollectionChanged)
 		{
 			UpdateShownRowsKeepingSelection(/*bHoldsLastRows=*/ true);
@@ -2352,10 +2380,14 @@ namespace TedsContentBrowser::Private
 	 */
 	static bool NarrowsSearchText(const FString& OldText, const FString& NewText)
 	{
+		// The test compares each old word with each new word on the game thread. Past this many pairs, the view searches all the rows
+		// again on the worker threads, so a search of thousands of words does not stall the editor
+		constexpr int32 MaxComparedWordPairs = 64 * 1024;
 		TArray<FString> OldWords;
 		TArray<FString> NewWords;
 		return FRowTextSearch::SplitPlainWords(OldText, OldWords) && FRowTextSearch::SplitPlainWords(NewText, NewWords)
 			&& !OldText.Equals(NewText, ESearchCase::IgnoreCase)
+			&& static_cast<int64>(OldWords.Num()) * NewWords.Num() <= MaxComparedWordPairs
 			&& Algo::AllOf(OldWords, [&NewWords](const FString& OldWord)
 			{
 				return Algo::AnyOf(NewWords, [&OldWord](const FString& NewWord) { return NewWord.Contains(OldWord, ESearchCase::IgnoreCase); });
@@ -3060,16 +3092,32 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	}
 	SearchedFolderWordMasks.Reset();
 	MaskedTextSearch = nullptr;
+	// A search text past the limits of the filter matches no row, so the view reads no row
+	if (!TedsContentBrowser::Private::FRowTextSearch::IsReadableSearchText(Search->GetFilteringSearchText()))
+	{
+		return MakeShared<QueryStack::FRowArrayNode>();
+	}
 	if (IsPalette() && Hierarchy.IsSet() && PalettePathKeys.IsSet())
 	{
 		return MakeItemListQueryStack(FindItemsByPathKey(*PalettePathKeys), /*bKeepsPickedOrder=*/ true);
 	}
 	// A static collection has no order, so the view sorts it by name, as SAssetView
 	ListedCollectionRows.Reset();
+	ListedCollectionPathRows.Reset();
 	ListedCollections.Reset();
 	if (IsStaticCollectionActive() && Hierarchy.IsSet())
 	{
 		ListedCollectionRows = TedsContentBrowser::Private::Collections::GetRows(*ContentSource, ActiveCollection.GetValue(), GetActiveCollectionRecursionMode());
+		// The walk up from a row stops at the first row which an earlier walk added, as the rows above it are in the set too. The stop
+		// also ends a cycle of a corrupt hierarchy
+		for (const RowHandle Row : ListedCollectionRows)
+		{
+			bool bIsAlreadyInSet = false;
+			for (RowHandle Current = Row; Current != InvalidRowHandle && !bIsAlreadyInSet; Current = GetParentRow(Current))
+			{
+				ListedCollectionPathRows.Add(Current, &bIsAlreadyInSet);
+			}
+		}
 		ListedCollections = TedsContentBrowser::Private::Collections::GetListedCollections(ActiveCollection.GetValue(), GetActiveCollectionRecursionMode());
 		return MakeItemListQueryStack(ListedCollectionRows, /*bKeepsPickedOrder=*/ false);
 	}
@@ -3821,16 +3869,18 @@ void SNavigableContentView::UpdateUnsavedPaletteSearch()
 		.SearchPills = MoveTemp(Pills) });
 }
 
-TArray<FString> SNavigableContentView::GetBadgeQueriesToSave() const
+TArray<FString> SNavigableContentView::GetBadgeQueriesToSave(bool bLeavesOutPinnedQueries) const
 {
 	using namespace UE::Editor::DataStorage;
 
+	auto IsSaved = [this, bLeavesOutPinnedQueries](FStringView Query) { return !bLeavesOutPinnedQueries || !IsQueryPinned(Query) || IsCollectionSearchQuery(Query); };
 	TArray<FString> Queries = Search->GetActiveSearchBadgeQueries();
-	// A path which hides its rows sets no scope. An active collection sets no location either, as SContentBrowser saves only the search
-	// text while a collection shows
-	const bool bHasPath = Algo::AnyOf(Search->GetSearchBadges(), [](const TedsContentBrowser::Private::FSearchBadgeQuery& Badge)
+	Queries.RemoveAll([&IsSaved](const FString& Query) { return !IsSaved(Query); });
+	// A path which hides its rows sets no scope, nor a pinned path left out. An active collection sets no location either, as
+	// SContentBrowser saves only the search text while a collection shows
+	const bool bHasPath = Algo::AnyOf(Search->GetSearchBadges(), [&IsSaved](const TedsContentBrowser::Private::FSearchBadgeQuery& Badge)
 	{
-		return Badge.bIsActive && !Badge.bHidesRows && Badge.Key.Equals(TEXT("path"), ESearchCase::IgnoreCase);
+		return Badge.bIsActive && !Badge.bHidesRows && Badge.Key.Equals(TEXT("path"), ESearchCase::IgnoreCase) && IsSaved(Badge.GetQueryText());
 	});
 	if (bHasPath || !ContentSource || !NavigationHistory.IsValidIndex(HistoryIndex) || ActiveCollection.IsSet())
 	{
@@ -3891,7 +3941,7 @@ void SNavigableContentView::SaveSearchAsPalette()
 {
 	using namespace TedsContentBrowser::Private;
 
-	TArray<FString> Queries = GetBadgeQueriesToSave();
+	TArray<FString> Queries = GetBadgeQueriesToSave(/*bLeavesOutPinnedQueries=*/ false);
 	FString Text = Search->GetFilteringSearchText();
 	TArray<FNavigableContentViewSearchPill> Pills = MakeSavedSearchPills(*Search, /*bOnlyActive*/ true);
 	FString DefaultName = Text;

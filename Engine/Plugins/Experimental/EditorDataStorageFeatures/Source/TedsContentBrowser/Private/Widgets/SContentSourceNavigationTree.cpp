@@ -1838,6 +1838,8 @@ namespace TedsContentBrowser::Private
 	{
 		UnbindCollectionContainerEvents();
 		BindCollectionContainerEvents();
+		// The rename of a collection reads the revision control state of its container, which a new container does not have yet
+		Collections::QueueContainerStatusUpdate();
 		UpdateCollectionRows();
 		UpdateSectionRows();
 	}
@@ -1888,8 +1890,13 @@ namespace TedsContentBrowser::Private
 		FCollectionManagerModule::GetModule().Get().GetCollectionContainers(BoundCollectionContainers);
 		for (const TSharedPtr<ICollectionContainer>& Container : BoundCollectionContainers)
 		{
-			Container->OnIsHiddenChanged().AddSPLambda(this, [this](ICollectionContainer&, bool)
+			Container->OnIsHiddenChanged().AddSPLambda(this, [this](ICollectionContainer&, bool bIsHidden)
 			{
+				// QueueContainerStatusUpdate skips the hidden containers, so a shown container gets its state now
+				if (!bIsHidden)
+				{
+					Collections::QueueContainerStatusUpdate();
+				}
 				UpdateCollectionRows();
 				UpdateSectionRows();
 			});

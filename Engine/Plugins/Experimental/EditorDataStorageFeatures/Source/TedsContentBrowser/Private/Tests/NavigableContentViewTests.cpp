@@ -2033,22 +2033,22 @@ void FNavigableContentViewSpec::Define()
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None,
 				MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage));
 			View->Search->AddSearchPill(TArray<FString>({ TEXT("food:Apple") }));
-			TestEqualStringsSensitive(TEXT("At the root, no path"), View->GetBadgeQueriesToSave(), TArray<FString>());
+			TestEqualStringsSensitive(TEXT("At the root, no path"), View->GetBadgeQueriesToSave(/*bLeavesOutPinnedQueries=*/ false), TArray<FString>());
 
 			View->NavigateTo(Fruits);
-			TestEqualStringsSensitive(TEXT("The current location is a path badge"), View->GetBadgeQueriesToSave(), TArray<FString>({ TEXT("path:/Fruits") }));
+			TestEqualStringsSensitive(TEXT("The current location is a path badge"), View->GetBadgeQueriesToSave(/*bLeavesOutPinnedQueries=*/ false), TArray<FString>({ TEXT("path:/Fruits") }));
 
 			View->NavigateToFolders({ Fixture->Root, Fruits });
-			TestEqualStringsSensitive(TEXT("With the root among the current locations, no path"), View->GetBadgeQueriesToSave(), TArray<FString>());
+			TestEqualStringsSensitive(TEXT("With the root among the current locations, no path"), View->GetBadgeQueriesToSave(/*bLeavesOutPinnedQueries=*/ false), TArray<FString>());
 
 			View->NavigateTo(Fruits);
 			View->Search->AddSearchBadge(TEXT("not(path:/Elsewhere)"));
-			TestEqualStringsSensitive(TEXT("A path which hides its rows keeps the current location"), View->GetBadgeQueriesToSave(),
+			TestEqualStringsSensitive(TEXT("A path which hides its rows keeps the current location"), View->GetBadgeQueriesToSave(/*bLeavesOutPinnedQueries=*/ false),
 				TArray<FString>({ TEXT("not(path:/Elsewhere)"), TEXT("path:/Fruits") }));
 			View->Search->RemoveSearchBadge(0);
 
 			View->Search->AddSearchBadge(TEXT("path:/Elsewhere"));
-			TestEqualStringsSensitive(TEXT("A path badge of the search replaces the current location"), View->GetBadgeQueriesToSave(),
+			TestEqualStringsSensitive(TEXT("A path badge of the search replaces the current location"), View->GetBadgeQueriesToSave(/*bLeavesOutPinnedQueries=*/ false),
 				TArray<FString>({ TEXT("path:/Elsewhere") }));
 		});
 
@@ -3123,6 +3123,105 @@ void FNavigableContentViewSpec::Define()
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
 			View->Search->SetSearchText(FText::FromString(TEXT("apple AND kind:")));
 			TestTrue(TEXT("The search text has no error while the query is typed"), View->Search->GetSearchError().IsEmpty());
+		});
+
+		It("Filters by a word after the first NAME_SIZE characters of the search text", [this]()
+		{
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			Fixture->AddItem(TEXT("Beet"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			// Each word "e" matches both items, so only the last word leaves Beet out
+			FString Words;
+			while (Words.Len() < NAME_SIZE)
+			{
+				Words += TEXT("e ");
+			}
+			View->Search->CommitSearchText(FText::FromString(Words + TEXT("Apple")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The item of the last word"), GetShownRows(*View), TArray<RowHandle>({ Apple }));
+			TestTrue(TEXT("No error"), View->Search->GetSearchError().IsEmpty());
+		});
+
+		It("Refuses a search text longer than the length limit of the search", [this]()
+		{
+			Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			FString Words;
+			while (Words.Len() <= TedsContentBrowser::Private::FRowTextSearch::MaxSearchLength)
+			{
+				Words += TEXT("e ");
+			}
+			View->Search->CommitSearchText(FText::FromString(Words));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("No row"), GetShownRows(*View), TArray<RowHandle>());
+			TestFalse(TEXT("The error of the long search"), View->Search->GetSearchError().IsEmpty());
+		});
+
+		It("Refuses a search text with a word of NAME_SIZE characters", [this]()
+		{
+			Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->CommitSearchText(FText::FromString(TEXT("Apple OR ") + FString::ChrN(NAME_SIZE, TEXT('a')) + TEXT("=Rock")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("No row"), GetShownRows(*View), TArray<RowHandle>());
+			TestFalse(TEXT("The error of the long word"), View->Search->GetSearchError().IsEmpty());
+		});
+
+		It("Refuses a search text with a quoted key of NAME_SIZE characters with spaces", [this]()
+		{
+			Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			// The evaluator makes an FName of the quoted key, spaces included
+			FString QuotedKey = TEXT("\"");
+			while (QuotedKey.Len() <= NAME_SIZE)
+			{
+				QuotedKey += TEXT("a ");
+			}
+			View->Search->CommitSearchText(FText::FromString(TEXT("Apple OR ") + QuotedKey + TEXT("\"=Rock")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("No row"), GetShownRows(*View), TArray<RowHandle>());
+			TestFalse(TEXT("The error of the long key"), View->Search->GetSearchError().IsEmpty());
+		});
+
+		It("Refuses a search text with brackets deeper than 32 brackets", [this]()
+		{
+			Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->CommitSearchText(FText::FromString(FString::ChrN(33, TEXT('(')) + TEXT("Apple") + FString::ChrN(33, TEXT(')'))));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("No row"), GetShownRows(*View), TArray<RowHandle>());
+			TestFalse(TEXT("The error of the deep brackets"), View->Search->GetSearchError().IsEmpty());
+		});
+
+		It("Lists the rows of a search text which an edit brings back within the limits of the search", [this]()
+		{
+			const FString Name = TEXT("ApplePieWithCreamAndSugarOnTop01");
+			const RowHandle Pie = Fixture->AddItem(*Name, Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			// Each word of the long text is in the words of the shorter text, so the shorter text reads as a narrower search
+			FString LongText;
+			while (LongText.Len() + Name.Len() + 1 <= TedsContentBrowser::Private::FRowTextSearch::MaxSearchLength)
+			{
+				LongText += Name + TEXT(" ");
+			}
+			LongText += FString::ChrN(TedsContentBrowser::Private::FRowTextSearch::MaxSearchLength + 1 - LongText.Len(), TEXT(' '));
+			View->Search->CommitSearchText(FText::FromString(LongText));
+			UpdateShownRows(*View);
+			if (!TestEqual(TEXT("No row past the limit"), GetShownRows(*View), TArray<RowHandle>()))
+			{
+				return;
+			}
+
+			View->Search->CommitSearchText(FText::FromString(LongText.LeftChop(1)));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The item of the words"), GetShownRows(*View), TArray<RowHandle>({ Pie }));
+		});
+
+		It("Saves no search past the limits of the search as a dynamic collection", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->CommitSearchText(FText::FromString(TEXT("Apple OR ") + FString::ChrN(NAME_SIZE, TEXT('a')) + TEXT("=Rock")));
+			TestEqualSensitive(TEXT("No search to save"), View->MakeDynamicCollectionQuery(), FString());
 		});
 
 		It("SavesTheBadgesAndShowsThemInTheNextView", [this]()
@@ -5725,6 +5824,30 @@ void FNavigableContentViewSpec::Define()
 			TestEqual(TEXT("No item of the hidden location"), GetShownRows(*View), TArray<RowHandle>({ Pear }));
 		});
 
+		It("Hides an item of an open static collection once a location above it stops being navigable", [this]()
+		{
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->AddFolder(TEXT("Red"), Fruits));
+			const RowHandle Pear = Fixture->AddItem(TEXT("Pear"), Fixture->Root);
+			const TedsContentBrowser::Tests::FTestCollectionContainer Collections;
+			const FCollectionRef Collection = Collections.CreateCollection(TEXT("Fruits"), ECollectionStorageMode::Static);
+			if (!TestTrue(TEXT("The collection is created"), Collection.IsValid()))
+			{
+				return;
+			}
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
+			TestTrue(TEXT("The items are added to the collection"), ContentSource->AddRowsToCollection(Collection, { Apple, Pear }));
+			View->SetActiveCollection(Collection);
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The items of the collection"), GetShownRows(*View), TArray<RowHandle>({ Apple, Pear }));
+
+			Storage->ChangeColumns(Fruits).Remove<FFolderTag>().Commit();
+			ContentSource->OnItemsChanged().Broadcast({ Fruits });
+			UpdateShownRows(*View);
+			TestEqual(TEXT("No item below the location which is no longer navigable"), GetShownRows(*View), TArray<RowHandle>({ Pear }));
+		});
+
 		It("Hides an item of a static collection which the query of the content source does not match", [this]()
 		{
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
@@ -5913,6 +6036,74 @@ void FNavigableContentViewSpec::Define()
 				TestTrue(TEXT("The pinned filter stays on"), View->Search->GetSearchBadges()[PinnedBadgeIndex].bIsActive);
 			}
 			TestTrue(TEXT("The badge of the search of the collection"), View->Search->FindSearchBadge(TEXT("food:Apple")) != INDEX_NONE);
+		});
+
+		It("Leaves a pinned filter out of the search of a new dynamic collection", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->SetPinnedFilters({ TEXT("kind:item") });
+			View->Search->SetSearchText(FText::FromString(TEXT("food:Apple ")));
+			const int32 PinnedBadgeIndex = View->Search->FindSearchBadge(TEXT("kind:item"));
+			if (!TestTrue(TEXT("The pinned filter is on"), View->Search->GetSearchBadges().IsValidIndex(PinnedBadgeIndex) && View->Search->GetSearchBadges()[PinnedBadgeIndex].bIsActive))
+			{
+				return;
+			}
+			TestEqualSensitive(TEXT("The search to save"), View->MakeDynamicCollectionQuery(), FString(TEXT("food:Apple")));
+		});
+
+		It("Keeps a query of a dynamic collection which a pinned filter also holds in the search to save", [this]()
+		{
+			const TedsContentBrowser::Tests::FTestCollectionContainer Collections;
+			const FCollectionRef Collection = Collections.CreateCollection(TEXT("AppleItems"), ECollectionStorageMode::Dynamic);
+			if (!TestTrue(TEXT("The collection is created"), Collection.IsValid())
+				|| !TestTrue(TEXT("The search is saved"), Collection.Container->SetDynamicQueryText(Collection.Name, Collection.Type, TEXT("food:Apple kind:item"))))
+			{
+				return;
+			}
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->SetPinnedFilters({ TEXT("kind:item"), TEXT("food:Beet") });
+
+			View->SetActiveCollection(Collection);
+			TestEqualSensitive(TEXT("The search to save"), View->MakeDynamicCollectionQuery(), FString(TEXT("food:Apple kind:item")));
+		});
+
+		It("Keeps the badge of a query of a dynamic collection when the user unpins the same filter", [this]()
+		{
+			const TedsContentBrowser::Tests::FTestCollectionContainer Collections;
+			const FCollectionRef Collection = Collections.CreateCollection(TEXT("AppleItems"), ECollectionStorageMode::Dynamic);
+			if (!TestTrue(TEXT("The collection is created"), Collection.IsValid())
+				|| !TestTrue(TEXT("The search is saved"), Collection.Container->SetDynamicQueryText(Collection.Name, Collection.Type, TEXT("food:Apple kind:item"))))
+			{
+				return;
+			}
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->SetPinnedFilters({ TEXT("kind:item") });
+			View->SetActiveCollection(Collection);
+			if (!TestTrue(TEXT("The badge of the collection query is on"), View->Search->FindSearchBadge(TEXT("kind:item")) != INDEX_NONE))
+			{
+				return;
+			}
+
+			View->UnpinFilter(TEXT("kind:item"));
+			const int32 BadgeIndex = View->Search->FindSearchBadge(TEXT("kind:item"));
+			TestTrue(TEXT("The badge of the collection query stays on"), View->Search->GetSearchBadges().IsValidIndex(BadgeIndex) && View->Search->GetSearchBadges()[BadgeIndex].bIsActive);
+		});
+
+		It("Saves the current location in the search of a new dynamic collection when a path filter is pinned", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Red = Fixture->AddFolder(TEXT("Red"), Fruits);
+			Fixture->AddItem(TEXT("Apple"), Red);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None,
+				MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage));
+			View->NavigateTo(Red);
+			View->SetPinnedFilters({ TEXT("path:/Fruits") });
+			const int32 PinnedBadgeIndex = View->Search->FindSearchBadge(TEXT("path:/Fruits"));
+			if (!TestTrue(TEXT("The pinned filter is on"), View->Search->GetSearchBadges().IsValidIndex(PinnedBadgeIndex) && View->Search->GetSearchBadges()[PinnedBadgeIndex].bIsActive))
+			{
+				return;
+			}
+			TestEqualSensitive(TEXT("The search to save"), View->MakeDynamicCollectionQuery(), FString(TEXT("path:/Fruits/Red")));
 		});
 	});
 
