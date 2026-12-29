@@ -10,7 +10,7 @@ final class T: XCTestCase {
       func note(_ n: String) { log += n + ": " + ((try? String(contentsOfFile: env["OUT"]! + "/\(one).txt", encoding: .utf8)) ?? "none") + "\n"; try? log.write(toFile: env["OUT"]! + "/\(one).log", atomically: true, encoding: .utf8); try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: env["OUT"]! + "/\(one)-\(n.replacingOccurrences(of: " ", with: "_")).png")) }
       note("start")
       if k[1] == "game" { drag("down", 0.5, 0.4, 0.5, 0.85); drag("slow", 0.6, 0.45, 0.5, 0.8, 250); drag("side then down", 0.2, 0.5, 0.8, 0.8, 500) }
-      else { at(0.5, 0.33).tap(); usleep(500000); note("tap"); drag("wobbly tap", 0.5, 0.33, 0.51, 0.335, 100); drag("list up", 0.5, 0.8, 0.5, 0.55); drag("list down", 0.5, 0.6, 0.5, 0.7); drag("list back", 0.5, 0.6, 0.5, 0.95, 2000); drag("list back more", 0.5, 0.6, 0.5, 0.95, 2000); drag("list at top", 0.5, 0.6, 0.5, 0.9); drag("on button box", 0.1, 0.25, 0.1, 0.7) }
+      else { at(0.5, 0.33).tap(); usleep(500000); note("tap"); drag("wobbly tap", 0.5, 0.33, 0.51, 0.335, 100); drag("list up", 0.5, 0.9, 0.5, 0.8, 300); drag("list down a little", 0.5, 0.75, 0.5, 0.78, 300); drag("list up again", 0.5, 0.9, 0.5, 0.75, 300); drag("list back to its top", 0.5, 0.7, 0.5, 0.97, 2500); drag("list at its top", 0.5, 0.7, 0.5, 0.95); drag("list at its top slow", 0.5, 0.7, 0.5, 0.95, 250); drag("between the boxes", 0.5, 0.592, 0.5, 0.9); drag("on button box", 0.1, 0.25, 0.1, 0.7) }
       drag("Exp7 bar", 0.5, 0.17, 0.5, 0.4); drag("title", 0.4, 0.1, 0.4, 0.7); app.terminate(); usleep(300000)
     }
   }

@@ -11884,12 +11884,13 @@ window.x7 = window.x7 || function (t) {
   /* still(on): the sheet a window is shown in stays where it is (1.8.226, Matthew 2026-12-29: "the shortcut slides down with vertical movement that slide
    * down could close the shortcut"). iOS moves a sheet, and closes it, with any drag down that nothing in the page takes; touch-action does not
    * count, a touchmove whose default is prevented does (measured in the iPhone simulator, iOS 27.3; a press still clicks). So a drag on on (a window or an
-   * element) is prevented when it begins, unless it scrolls something, is in a field, or is a pinch. */
+   * element) is prevented once it is one (SLOP pixels: a press may wobble, and still clicks), unless it scrolls something, is in a field, or is a pinch. */
+  var SLOP = 7;
   function still(on) {
     var x = 0, y = 0, held = null;
     on.addEventListener('touchstart', function (e) { if (e.touches.length === 1) { x = e.touches[0].clientX; y = e.touches[0].clientY; held = null; } }, { capture: true, passive: true });
     on.addEventListener('touchmove', function (e) {
-      if (held === null) { var p = e.touches[0], dx = p.clientX - x, dy = p.clientY - y; if (dx === 0 && dy === 0) return; held = !takes(e.target, dx, dy, e.touches.length); }
+      if (held === null) { var p = e.touches[0], dx = p.clientX - x, dy = p.clientY - y; if (e.touches.length === 1 && dx * dx + dy * dy < SLOP * SLOP) return; held = !takes(e.target, dx, dy, e.touches.length); }
       if (held && e.cancelable) e.preventDefault();
     }, { capture: true, passive: false });
   }
