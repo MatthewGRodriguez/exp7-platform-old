@@ -16123,7 +16123,7 @@ async function layoutAppMount(id,again){const t0=performance.now(),A=window.Exp7
  M.appMount.renderReady=true;M.appMount.readyMs=Math.round(performance.now()-t0);rec("app_mount","pass",{appId:app,readyMs:M.appMount.readyMs});setMountStatus(`App render-ready in ${M.appMount.readyMs} ms`);layoutReservedChrome()}
 function layoutSaid(t){const e=slotEl("user").querySelector(".layoutSaid");if(e)e.textContent=t}
 /* a phone shows the artboard its full width and scrolls; a window shows it whole */
-function layoutFit(){const r=LA.run,h=slotEl("user");if(!r||!r.host||!h)return;const b=window.Exp7Composer.boardRect(r.app.board),W=h.clientWidth;if(W>0)r.host.fit(W<=500?W:Math.max(240,Math.min(W-32,(h.clientHeight-170)*b[2]/b[3])))}
+function layoutFit(){const r=LA.run,h=slotEl("user");if(!r||!r.host||!h)return;const b=window.Exp7Composer.boardRect(r.app.board),W=h.clientWidth;if(W>0)r.host.fit(W<=500?W:Math.max(240,Math.min(W-32,(h.clientHeight-200)*b[2]/b[3])))}
 /* under the artboard: a number for each page that has a box, and what the app's backup says, with what can be done about it */
 function layoutUnder(){const r=LA.run,h=slotEl("user"),n=h&&h.querySelector(".layoutPages"),k=h&&h.querySelector(".layoutBackup");if(!r||!r.host||!n||!k)return;
  const but=(t,f)=>{const b=document.createElement("button");b.type="button";b.textContent=t;b.onclick=f;return b},ps=window.Exp7LayoutApps.shownPages(r.app);
