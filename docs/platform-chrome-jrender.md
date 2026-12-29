@@ -1,5 +1,6 @@
 # Platform chrome on JRender (1.8.7)
 
+**History only since 1.8.220:** the top bar and the Apps list are a layout from the composer, and `PlatformChromeJR` is out. See [circuit-language.md](./circuit-language.md), "The platform's own screens".  
 **Status:** Implementation reference for the shipped lean tip **1.8.7** **[MEAS]** (JRDI + UX states; app-slot reveal).  
 **Since 1.8.82:** the bar and the Apps picker are design system components (`design-chrome`, art pack `exp7-chrome`); `PlatformChromeJR` builds models for `Exp7Chrome.layout` instead of HTML. See [design-system.md](./design-system.md), phase 4 part 2. The HTML path below is how 1.8.7 to 1.8.81 drew them.  
 **Direction doc:** [views-jrender-standard.md](./views-jrender-standard.md).  

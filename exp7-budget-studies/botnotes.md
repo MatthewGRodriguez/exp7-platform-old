@@ -613,6 +613,14 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-28 23:55 CT, Claude (exp7-platform 1.8.220: the platform's own screens are made in the composer)
+
+- PR #26 is merged. Matthew: "ideally we should be able to make the platform with the composer", "The launcher, and viewer too". Layouts `platform`, `launcher` and `viewer` are drawn in his composer.
+- **Now:** the top bar, the Apps list and the App page are the layout `platform` (`exp7-platform/screens/platform.exp7-app.json`; `docs/circuit-language.md` "The platform's own screens"). The key field and the account menu stay the shell's.
+- **No theme:** his words, "don't make it a universal theme". Navy and gold are how those boxes came out. New layouts take their look from their own briefs and pictures.
+- **Checked in Chrome on a cloud machine (no GPU, a stand-in GitHub):** phone, notch and computer sizes, sign-in with a picture, open, Back, the account menu, an app that can't open. Not on real GitHub, Safari or an iPhone yet.
+- **Next:** the launcher, then the viewer.
+
 ### 2026-12-28 22:30 CT, Claude (exp7-platform 1.8.219 and exp7-composer-mcp 0.7.0: layouts run as apps)
 
 - PR #25 is merged and 0.6.0 is on Matthew's Mac. He said "ok" to the platform part, with new data repos made public.
