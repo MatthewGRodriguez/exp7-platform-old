@@ -1,4 +1,4 @@
-# Checks for Matthew: Safari, iPhone and Shortcuts, 1.8.192 to 1.8.220 [USER-HW] [OPEN]
+# Checks for Matthew: Safari, iPhone and Shortcuts, 1.8.192 to 1.8.221 [USER-HW] [OPEN]
 
 One runbook for everything since 1.8.192 that only your devices can settle. Each part says where to run it: **Mac Safari**,
 **iPhone Safari**, and the **Siri Shortcuts web view** (WKWebView, a null origin: no IndexedDB, no localStorage). Use made-up data
@@ -161,6 +161,11 @@ Replace your saved `launcher/exp7-launcher.html` with the new file. In Mac Safar
 press Create a key, come back, and see the line that asks you to paste it. Press the key field: the page should not zoom, and what you
 type stays inside the frame. Sign in: the platform opens. Then turn the connection off and open the launcher again: it should offer the
 version it kept.
+
+## 26. The launcher in the Shortcuts app (1.8.221)
+Put the new `launcher/exp7-launcher.html` in the shortcut's Text step, in place of all that is there, and run it on the Mac and on the
+iPhone. The title is there, the page is navy all over, and the key field takes typing and Paste. Sign in: Back, the Apps list and the account
+picture work. A layout app of your own says that it can't run there; in Safari it runs.
 
 ## What to send back
 
