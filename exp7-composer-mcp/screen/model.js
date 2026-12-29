@@ -160,6 +160,8 @@
       if (!op.to.trim() || op.to.length > G.NAME) return 'a name is 1 to ' + G.NAME + ' characters';
       return Object.assign({}, L, { name: op.to });
     },
+    /* shape { keep }: on the platform the app keeps the artboard's shape; else it fills the window */
+    shape: function (G, L, op) { return (L.shape === 'keep') === op.keep ? L : op.keep ? Object.assign({}, L, { shape: 'keep' }) : without(L, 'shape'); },
     /* addpage { id }: one more page, after the others, with nothing on it. The first time, the boxes there are go on page1 */
     addpage: function (G, L, op) {
       if (pages(L).indexOf(op.id) >= 0) return L;

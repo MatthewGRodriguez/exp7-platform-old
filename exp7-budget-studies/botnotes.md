@@ -613,6 +613,12 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 16:08 CT, Claude (exp7-platform 1.8.225, exp7-composer-mcp 0.11.0: apps fill the window)
+
+- Matthew, seeing Firefly as a narrow strip in the Shortcuts app: "fill the window really should be default". Every layout app does now, those pushed
+  before too. The exception is `shape: "keep"` in the file, from Keep its shape in Push app.
+- So a box must work in any shape, also wide and low (the Shortcuts app's sheet is about 525 x 415). `write_result` says so.
+
 ### 2026-12-29 15:12 CT, Claude (exp7-platform 1.8.224: apps run in the Shortcuts app)
 
 - Matthew pushed his first app from the composer (`layouts/game.json`, Firefly) and opened it from the Shortcuts app, where it was a picture:

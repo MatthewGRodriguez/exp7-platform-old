@@ -1,14 +1,15 @@
 {
   "format": "exp7-platform-release/1",
-  "version": "1.8.224",
+  "version": "1.8.225",
   "file": "exp7-platform/exp7-platform-lean.html",
-  "sha256": "a9d8544568188825d4f0472c5befa8242f064970be3dcc74884929b384142cad",
+  "sha256": "f2457869604db6ff3b31106f85c9f6a5f55ee6bcdd4bc8f0e4bf3720b0ecc3eb",
   "paused": {
     "file": "exp7-platform/exp7-paused-apps.json",
     "sha256": "108a0e444ff63bec3dba8ab4d6a0f459684fa02697c310616a1fa209dc21c0dd"
   },
   "minLauncherMajor": 1,
   "contains": {
+    "1.8.225": "Your own apps fill the window (2026-12-29), language 15, no Rust change. Matthew: \"fill the window really should be default\". An app pushed from the composer has all of the window under the platform's bar, on a phone and a computer, those pushed before too: a box that covers the artboard covers the window, and each edge of any other keeps its distance from the artboard's edge it is nearer to. An app that should keep its artboard's shape says so in its file (the composer's Keep its shape, asked when it is pushed). Page numbers are not shown when the app turns its own pages, and what the backup says is in the account menu, and under the app only when it needs you. The paused file is unchanged.",
     "1.8.224": "Your own apps run in the Shortcuts app (2026-12-29), language 15, no Rust change. Matthew, with the first app pushed from the composer: \"I have to press the back button it says no apps then game after, it needs to work not in a browser\". The Shortcuts app's web view runs no script in a frame that loads something, so a person's app, which runs sealed, was a picture there. An app now runs apart, the same in every window: its code in a worker, which has no page, no way to this one or to the GitHub key, no network and no storage, on a page of its own made there; what it draws is drawn in its frame, which holds no script and nothing that runs, loads, sends or leads away, whatever the worker asks. Sound, computed styles and WebGL on a canvas made later are not there for an app. The Apps list reads the composer's apps first and says it is loading until it knows them, instead of \"No apps yet\"; with none, it says to press Push app in the composer. The paused file is unchanged.",
     "1.8.223": "The platform's composer app is gone (2026-12-29), language 15, no Rust change. Matthew: \"not yet, first let's remove the composer app from the platform, since the composer is now a mcp app.\" The editor, its bridge to an agent, its drafts, its art stages and its built-in record are out of the lean, about 325 kB. What draws and checks the views it made stays, for the public viewer and the person's apps made from views, which open and run as before. With no app to open the platform starts on the Apps list, which says so when nobody is signed in. Views, copies and layouts of the old kind can no longer be made, changed or deleted on the platform. The paused file is unchanged.",
     "1.8.222": "The public viewer's screens are a layout made in the composer (2026-12-29), composer 13, language 15, no Rust change. Matthew, 2026-12-28: \"The launcher, and viewer too\". The viewer file (launcher/exp7-viewer.html) holds the layout viewer and hands it to the platform, which goes on with it: Opening stays till what was shared is drawn whole, what went wrong is one plain sentence with Try again, and what was shared is on a white sheet over the layout's ground. A viewer file saved before brings no screens and is shown as before. The look is that layout's alone. The paused file is unchanged.",

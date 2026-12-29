@@ -13,7 +13,7 @@
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
     asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, pushing: false, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {} };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.10.1' }, {}, { autoResize: true });
+  var app = new M.App({ name: 'Exp7 composer', version: '0.11.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
@@ -316,14 +316,14 @@
   function shut() { st.pushing = false; st.up = false; st.preview = true; if (document.activeElement === $('appName')) $('appName').blur(); draw(); }
   $('pushThis').addEventListener('click', function () {
     take(true); st.pushing = true; st.preview = false; st.picking = false; st.changing = null; st.up = true; st.grouping = false; if (glance()) mode('fullscreen');
-    $('appName').value = st.layout.name; var none = st.layout.boxes.filter(function (b) { return !Lk.own(st.results, b.id); }).length;
+    $('appName').value = st.layout.name; $('appKeep').checked = st.layout.shape === 'keep'; var none = st.layout.boxes.filter(function (b) { return !Lk.own(st.results, b.id); }).length;
     $('pushNote').textContent = 'It goes to your repo ' + st.platform.split('/')[1] + '. If that is public, anyone can see the app; your briefs and saved data stay here.' + (none ? ' ' + none + (none === 1 ? ' box has' : ' boxes have') + ' nothing built, and will be left out.' : '');
     draw(); $('panel').scrollTop = 0; say('Push ' + st.layout.name + ' to the platform?');
   });
   $('pushNo').addEventListener('click', function () { shut(); say('Nothing was pushed.'); });
   $('pushGo').addEventListener('click', function () {
     var to = $('appName').value.trim(); if (!to) { say('Give it a name first.', true); $('appName').focus(); return; }
-    st.pushNext = true; if (!change({ do: 'layoutname', was: st.layout.name, to: to })) { st.pushNext = false; return; }
+    st.pushNext = true; if (!change({ do: 'layoutname', was: st.layout.name, to: to }) || !change({ do: 'shape', keep: $('appKeep').checked })) { st.pushNext = false; return; }
     shut(); if (!st.saving && !st.wait.length) { st.pushNext = false; push(); }
   });
   function push() {
