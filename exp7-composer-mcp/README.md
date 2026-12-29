@@ -83,14 +83,15 @@ A built html page has `exp7` (`screen/link.js`), its one way to anything outside
 
 | Call | What it does |
 | --- | --- |
-| `exp7.page(id)` | Shows that page. In Preview only. |
+| `exp7.page(id)` | Shows that page. In Preview only, and from a box on the page shown. |
 | `exp7.set(key, value)`, `exp7.get(key)` | Data every box of the layout shares: any JSON, at most 1 MiB in all. |
 | `exp7.watch(key, f)` | `f(value)` now, and each time any box changes it. |
-| `exp7.send(to, name, value)` | To a box, or every box of a group, on the page shown. |
+| `exp7.send(to, name, value)` | To a box, or every box of a group, on any page. |
 | `exp7.on(name, f)` | `f(value, from)` when a box sends that here. |
 
-The shared data lasts as long as the composer is open and is not saved. A page of the layout starts its boxes afresh each time
-it is shown, so what must last goes in the shared data. A call that can't be done changes nothing, and the status line says why.
+Every built box runs from when the composer opens, and keeps running, out of sight, while another page is shown. It starts
+afresh when it is built again or the composer opens again. The shared data lasts as long as the composer is open and is not
+saved. A call that can't be done changes nothing, and the status line says why.
 
 ### Rules it keeps
 

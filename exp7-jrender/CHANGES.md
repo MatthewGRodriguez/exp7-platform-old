@@ -1234,3 +1234,7 @@
 ## 2026-12-28 — exp7-composer-mcp 0.5.0: links between boxes, and briefs for groups and pages (tests)
 
 - `tests/layer-composer-mcp.mjs`: page jumps, shared data, sends, group and page briefs. No lean change.
+
+## 2026-12-28 — exp7-composer-mcp 0.5.1: built boxes keep running when the page is turned (tests)
+
+- `tests/layer-composer-mcp.mjs`: the same frames after turning pages, sends to any page, no jump from a page out of sight. No lean change.

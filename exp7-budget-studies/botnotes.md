@@ -613,6 +613,12 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-28 21:50 CT, Claude (exp7-composer-mcp 0.5.1: built boxes keep running when the page is turned)
+
+- PR #23 is merged and 0.5.0 runs on Matthew's Mac. He had a box on page 3 show the best score of the game on page 2, and found that "each time I switch pages the game resets".
+- **Now:** every built box runs from when the composer opens and keeps running, out of sight, on the pages not shown. `exp7.send` reaches any page; `exp7.page` is heard only from the page shown.
+- **Open:** the shared data is still not saved when the composer closes.
+
 ### 2026-12-28 21:45 CT, Claude (exp7-composer-mcp 0.5.0: links, shared data, and briefs for groups and pages)
 
 - PR #22 is merged and 0.4.0 runs on Matthew's Mac. In layout `proof` he had a small game built on page 2, then wrote "A tool bar with a button that jumps to page 2" for page 1. Then: "we will [definitely] have cross box / page / groups briefs where things do things to other things, shared data ..etc, then make a pr".

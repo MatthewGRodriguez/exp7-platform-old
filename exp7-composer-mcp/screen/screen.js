@@ -13,7 +13,7 @@
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
     asks: {}, results: {}, built: {}, preview: false, watch: null, layouts: [], data: {} };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.5.0' }, {}, { autoResize: true });
+  var app = new M.App({ name: 'Exp7 composer', version: '0.5.1' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
@@ -115,11 +115,12 @@
     stage.classList.toggle('preview', st.preview); $('preview').setAttribute('aria-pressed', String(st.preview));
     var picked = st.preview ? [] : selBoxes().map(function (b) { return b.id; }), old = {};
     Array.prototype.forEach.call(stage.querySelectorAll('.box'), function (e) { old[e.dataset.id] = e; });
-    /* one element a box of the page shown, kept between draws; the front box is last */
-    here().slice().reverse().forEach(function (b, i) {
+    /* one element a box, kept between draws; the front box is last. What is built on the other pages is there too, out of sight, and
+     * keeps running: turning a page starts nothing over */
+    L.boxes.filter(function (b) { return Md.pageOf(b) === st.page || Lk.own(st.results, b.id); }).reverse().forEach(function (b, i) {
       var e = old[b.id]; delete old[b.id];
       if (!e) { e = document.createElement('div'); e.dataset.id = b.id; e.appendChild(document.createElement('b')); stage.insertBefore(e, $('gizmo')); }
-      e.className = 'box' + (picked.indexOf(b.id) >= 0 ? ' picked' : ''); e.style.zIndex = i + 1; e.firstChild.textContent = b.name; at(e, shown(b)); result(e, b);
+      e.className = 'box' + (Md.pageOf(b) === st.page ? '' : ' away') + (picked.indexOf(b.id) >= 0 ? ' picked' : ''); e.style.zIndex = i + 1; e.firstChild.textContent = b.name; at(e, shown(b)); result(e, b);
     });
     Object.keys(old).forEach(function (k) { old[k].remove(); });
     gizmo(); list(); pageRow(); edit(); numbers();
@@ -148,7 +149,7 @@
     e.classList.toggle('full', !!d);
     if (d) Object.assign(d.style, { left: -edge + 'px', top: -edge + 'px', margin: edge + 'px', width: x.w + 'px', height: x.h + 'px', transform: 'scale(' + (x.w * st.frame.s - 2 * edge) / x.w + ',' + (x.h * st.frame.s - 2 * edge) / x.h + ')' });
   }
-  /* ---- what a built box does to the others (link.js): each message is from a frame shown now, and is done or named with why ---- */
+  /* ---- what a built box does to the others (link.js): each message is from a built page of this layout, and is done or named with why ---- */
   function data() { return st.data[st.layout.id] || (st.data[st.layout.id] = {}); }
   function frames() { return Array.prototype.map.call($('stage').querySelectorAll('.result > iframe'), function (f) { return { id: f.closest('.box').dataset.id, win: f.contentWindow }; }); }
   window.addEventListener('message', function (ev) {
@@ -164,10 +165,10 @@
       all.forEach(function (f) { if (f === from || typeof next !== 'string') post(f, { exp7: 'set', key: m.key, there: there, value: there ? data()[m.key] : undefined, yours: f === from }); });
     } else if (m.exp7 === 'send') {
       var to = all.filter(function (f) { return f.id === m.to || (typeof m.to === 'string' && Md.boxOf(st.layout, f.id).group === m.to); });
-      if (to.length) to.forEach(function (f) { post(f, { exp7: 'got', name: m.name, value: m.value, from: from.id }); }); else no('nothing built on this page is ' + String(m.to) + ', so nothing was sent');
+      if (to.length) to.forEach(function (f) { post(f, { exp7: 'got', name: m.name, value: m.value, from: from.id }); }); else no('nothing built here is ' + String(m.to) + ', so nothing was sent');
     } else if (m.exp7 === 'page') {
       if (Md.pages(st.layout).indexOf(m.page) < 0) no('there is no page ' + String(m.page) + ' in this layout');
-      else if (st.preview && m.page !== st.page) { take(true); st.gone = null; turn(m.page); draw(); }
+      else if (st.preview && m.page !== st.page && Md.pageOf(Md.boxOf(st.layout, from.id)) === st.page) { take(true); st.gone = null; turn(m.page); draw(); }
     }
   });
   /* the picked box's handles: 4 corners, and a round one to turn it, inside its bottom edge (under it when the box is short) */
