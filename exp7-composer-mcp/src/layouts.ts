@@ -1,8 +1,8 @@
 /* Layouts on disk: one folder per layout, under the data folder the server was started with.
  *   DIR/<layout id>/layout.json   (exp7-composer-layout/1)
- * Boxes get their own folders beside layout.json from step 3 (Send); step 1 holds the layout file only.
+ *   DIR/<layout id>/<box id>/images/<name>   a box's reference images
  * The fields follow the composer's view drafts (exp7-view-draft/6): a box is { id, name, box, depth } as a layer is, plus its
- * brief. Runs and stages are left out. Every check is the composer's own (Exp7ComposerGeometry): boardWhy, boxWhy, depthWhy.
+ * brief, and, when it has them, its group and its images. A layout with groups lists them. Runs and stages are left out. Every check is the composer's own (Exp7ComposerGeometry): boardWhy, boxWhy, depthWhy.
  * Strict fail and carry on: a box that fails is left out of what is read and named with why; the rest is read. A write that
  * fails changes nothing on disk. A write keeps each box the file holds that failed to read, as it is, and is refused when the
  * file is no longer the one its writer read (rev). Writes are atomic (a file beside the target, then a rename) and never leave the layout's
@@ -16,21 +16,28 @@ export const FORMAT = 'exp7-composer-layout/1';
 /* bound driven: one layout file is at most 1 MiB, as the composer's bridge holds a draft (BRIDGE.MAX_FILE) */
 export const MAX_FILE = 1048576;
 
-export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string }
-export interface Layout { format: string; id: string; name: string; board: Board; boxes: LayoutBox[] }
+/* bound driven: a box has at most 6 reference images of at most 1 MiB, named by what is in them */
+export const IMAGES = 6, MAX_IMAGE = 1048576, IMAGE = /^[0-9a-f]{16}\.(png|jpg|webp)$/;
+const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
+
+export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string; group?: string; images?: string[] }
+export interface Group { id: string; name: string }
+export interface Layout { format: string; id: string; name: string; board: Board; boxes: LayoutBox[]; groups?: Group[] }
 export interface Failed { box: string; why: string }
 /* what a read gives: the layout with every box that passed, each box that failed with why, and which file it was (rev, the
  * sha256 of its bytes) */
 export interface Read { layout: Layout; failed: Failed[]; rev: string }
 type Checked = Omit<Read, 'rev'>;
 
-export type Result<T> = { ok: true; value: T } | { ok: false; why: string };
+/* changed: the write was refused because the file is another one than its writer read */
+export type Result<T> = { ok: true; value: T } | { ok: false; why: string; changed?: true };
 const fail = (why: string): { ok: false; why: string } => ({ ok: false, why });
 
-function exactKeys(o: unknown, want: string[]): o is Record<string, unknown> {
+/* exactKeys(o, want, may): o has every key of want, any of may, and no other */
+function exactKeys(o: unknown, want: string[], may: string[] = []): o is Record<string, unknown> {
   if (o === null || typeof o !== 'object' || Array.isArray(o)) return false;
-  const k = Object.keys(o).sort();
-  return k.length === want.length && want.slice().sort().every((w, i) => k[i] === w);
+  const k = Object.keys(o);
+  return want.every(w => k.includes(w)) && k.every(x => want.includes(x) || may.includes(x));
 }
 
 export class Layouts {
@@ -60,9 +67,23 @@ export class Layouts {
     return { ok: true, value: p };
   }
 
-  /* boxWhy(b) -> null when b is exactly { id, name, box, depth, brief } with the composer's own box check */
-  boxWhy(b: unknown): string | null {
-    if (!exactKeys(b, ['id', 'name', 'box', 'depth', 'brief'])) return 'a box is exactly { id, name, box, depth, brief }';
+  /* groupsWhy(g) -> null when the layout's groups are a list of { id, name }, each id once */
+  groupsWhy(g: unknown): string | null {
+    if (!Array.isArray(g) || g.length > this.G.MAX) return 'a layout\'s groups are a list of at most ' + this.G.MAX;
+    const seen = new Set<string>();
+    for (const x of g as unknown[]) {
+      if (!exactKeys(x, ['id', 'name'])) return 'a group is exactly { id, name }';
+      const w = this.idWhy(x.id, 'a group') || this.nameWhy(x.name, 'a group\'s') || (seen.has(x.id as string) ? 'group ' + x.id + ' is in the layout twice' : null);
+      if (w) return w; seen.add(x.id as string);
+    }
+    return null;
+  }
+  /* boxWhy(b, groups) -> null when b is { id, name, box, depth, brief }, with a group of these and images or without, and
+   * passes the composer's own box check */
+  boxWhy(b: unknown, groups: Set<string>): string | null {
+    if (!exactKeys(b, ['id', 'name', 'box', 'depth', 'brief'], ['group', 'images'])) return 'a box is exactly { id, name, box, depth, brief }, and group and images when it has them';
+    if ('group' in b && !(typeof b.group === 'string' && groups.has(b.group))) return 'its group is not one of the layout\'s groups';
+    if ('images' in b && !(Array.isArray(b.images) && b.images.length > 0 && b.images.length <= IMAGES && new Set(b.images).size === b.images.length && b.images.every(n => typeof n === 'string' && IMAGE.test(n)))) return 'a box\'s images are 1 to ' + IMAGES + ' image names';
     return this.idWhy(b.id, 'a box') || this.nameWhy(b.name, 'a box\'s') || this.G.boxWhy(b.box) ||
       (Number.isInteger(b.depth) && (b.depth as number) >= 1 ? null : 'a box\'s depth is a whole number from 1') ||
       (typeof b.brief === 'string' && b.brief.length <= this.G.BRIEF ? null : 'a box\'s brief is text of at most ' + this.G.BRIEF + ' characters');
@@ -70,23 +91,24 @@ export class Layouts {
 
   /* check(x) -> the layout as read: the layout's own fields must pass, or nothing is read; each box passes or fails alone */
   check(x: unknown, id: string): Result<Checked> {
-    if (!exactKeys(x, ['format', 'id', 'name', 'board', 'boxes'])) return fail('a layout is exactly { format, id, name, board, boxes }');
+    if (!exactKeys(x, ['format', 'id', 'name', 'board', 'boxes'], ['groups'])) return fail('a layout is exactly { format, id, name, board, boxes }, and groups when it has them');
     if (x.format !== FORMAT) return fail('a layout\'s format is ' + FORMAT + ' (this file says ' + JSON.stringify(x.format) + ')');
     if (x.id !== id) return fail('the layout in folder ' + id + ' says its id is ' + JSON.stringify(x.id));
-    const w = this.nameWhy(x.name, 'a layout\'s') || this.G.boardWhy(x.board) ||
+    const w = this.nameWhy(x.name, 'a layout\'s') || this.G.boardWhy(x.board) || ('groups' in x ? this.groupsWhy(x.groups) : null) ||
       (Array.isArray(x.boxes) ? null : 'a layout\'s boxes are a list') ||
       ((x.boxes as unknown[]).length <= this.G.MAX ? null : 'a layout holds at most ' + this.G.MAX + ' boxes');
     if (w) return fail(w);
+    const groups = new Set(((x.groups as Group[] | undefined) || []).map(g => g.id));
     const failed: Failed[] = [], boxes: LayoutBox[] = [], seen = new Set<string>();
     (x.boxes as unknown[]).forEach((b, i) => {
       const bid = b !== null && typeof b === 'object' && typeof (b as { id?: unknown }).id === 'string' ? (b as { id: string }).id : '#' + (i + 1);
-      const why = this.boxWhy(b) || (seen.has(bid) ? 'box ' + bid + ' is in the layout twice' : null);
+      const why = this.boxWhy(b, groups) || (seen.has(bid) ? 'box ' + bid + ' is in the layout twice' : null);
       if (why) failed.push({ box: bid, why }); else { boxes.push(b as LayoutBox); seen.add(bid); }
     });
     /* depths across the boxes that passed, by the composer's rule (highest first, 1 to K, no overlap on one depth) */
     const dw = boxes.length ? this.G.depthWhy(boxes) : null;
     if (dw) return fail('the boxes\' depths: ' + dw);
-    return { ok: true, value: { layout: { format: FORMAT, id, name: x.name as string, board: x.board as Board, boxes }, failed } };
+    return { ok: true, value: { layout: { format: FORMAT, id, name: x.name as string, board: x.board as Board, boxes, ...('groups' in x ? { groups: x.groups as Group[] } : {}) }, failed } };
   }
 
   /* load(id) -> the layout's folder, its file as parsed JSON, and its rev */
@@ -114,7 +136,7 @@ export class Layouts {
     if (typeof id !== 'string') return fail('a layout to save names its id');
     const now = this.load(id); if (!now.ok) return now;
     const c = this.check(x, id); if (!c.ok) return c;
-    if (now.value.rev !== rev) return fail('layout ' + id + ' was changed after it was shown here.');
+    if (now.value.rev !== rev) return { ok: false, why: 'layout ' + id + ' was changed after it was shown here.', changed: true };
     if (c.value.failed.length) return fail('not saved: ' + c.value.failed.map(b => 'box ' + b.box + ': ' + b.why).join('; '));
     const held = this.check(now.value.x, id); if (!held.ok) return held;
     const boxes = held.value.failed.length ? keepFailed(c.value.layout.boxes, (now.value.x as Layout).boxes, held.value.layout.boxes) : c.value.layout.boxes;
@@ -140,6 +162,39 @@ export class Layouts {
     if (aw) { fs.rmSync(p, { recursive: true, force: true }); return fail('not made: ' + aw); }
     return this.read(id);
   }
+
+  /* images(id, box, make) -> the folder of a box's reference images, checked to be plain folders inside the layout's */
+  private images(id: string, box: string, make: boolean): Result<string> {
+    const f = this.folder(id); if (!f.ok) return f;
+    const w = this.idWhy(box, 'a box'); if (w) return fail(w);
+    let p = f.value;
+    for (const part of [box, 'images']) {
+      p = path.join(p, part);
+      let st = fs.lstatSync(p, { throwIfNoEntry: false });
+      if (!st && make) { try { fs.mkdirSync(p); } catch (e) { return fail('the image folder could not be made: ' + (e as Error).message); } st = fs.lstatSync(p); }
+      if (!st) return fail('box ' + box + ' has no images');
+      if (st.isSymbolicLink() || !st.isDirectory()) return fail('the image folder of box ' + box + ' is not a plain folder');
+    }
+    return { ok: true, value: p };
+  }
+  /* addImage(id, box, bytes) -> the image's name. What it is comes from its bytes; the box lists it when the layout is saved */
+  addImage(id: string, box: string, bytes: Buffer): Result<string> {
+    const head = bytes.subarray(0, 12), kind = head.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? 'png' : head[0] === 255 && head[1] === 216 && head[2] === 255 ? 'jpg' :
+      head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP' ? 'webp' : null;
+    if (!kind) return fail('an image is a PNG, a JPEG or a WebP');
+    if (bytes.length > MAX_IMAGE) return fail('an image is at most ' + MAX_IMAGE + ' bytes');
+    const f = this.images(id, box, true); if (!f.ok) return f;
+    const name = createHash('sha256').update(bytes).digest('hex').slice(0, 16) + '.' + kind, w = atomicWrite(f.value, name, bytes);
+    return w ? fail('not added: ' + w) : { ok: true, value: name };
+  }
+  readImage(id: string, box: string, name: string): Result<{ data: string; mimeType: string; file: string }> {
+    if (!IMAGE.test(name)) return fail('that is not an image name');
+    const f = this.images(id, box, false); if (!f.ok) return f;
+    const file = path.join(f.value, name), st = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!st || !st.isFile()) return fail('box ' + box + ' has no image ' + name);
+    if (st.size > MAX_IMAGE) return fail('image ' + name + ' is over ' + MAX_IMAGE + ' bytes');
+    return { ok: true, value: { data: fs.readFileSync(file).toString('base64'), mimeType: MIME[name.slice(name.lastIndexOf('.') + 1)], file } };
+  }
 }
 
 /* keepFailed(boxes, was, read) -> boxes with every entry of was that is not in read (it failed) put back, untouched: before the
@@ -156,16 +211,16 @@ function keepFailed(boxes: LayoutBox[], was: unknown[], read: LayoutBox[]): Layo
   return out as LayoutBox[];
 }
 
-/* atomicWrite(folder, name, text) -> null, or why it failed. The text goes to a new file in the same folder, is flushed, then
+/* atomicWrite(folder, name, what) -> null, or why it failed. The text or bytes goes to a new file in the same folder, is flushed, then
  * renamed over the target, so a reader sees the old file or the new one, never part of one. The temporary file is removed when
  * anything fails. */
-export function atomicWrite(folder: string, name: string, text: string): string | null {
+export function atomicWrite(folder: string, name: string, what: string | Buffer): string | null {
   if (name !== path.basename(name) || name.startsWith('.')) return 'a file name is one plain name';
   const tmp = path.join(folder, '.' + name + '.' + process.pid + '.' + randomBytes(6).toString('hex') + '.tmp');
   let fd: number | null = null;
   try {
     fd = fs.openSync(tmp, 'wx', 0o644);
-    fs.writeSync(fd, text); fs.fsyncSync(fd); fs.closeSync(fd); fd = null;
+    fs.writeFileSync(fd, what); fs.fsyncSync(fd); fs.closeSync(fd); fd = null;
     fs.renameSync(tmp, path.join(folder, name));
     return null;
   } catch (e) {

@@ -1216,3 +1216,8 @@
 - Matthew, 2026-12-28: "yes" to fixing what a run in a real Chrome found in step 1. No lean change.
 - `tests/layer-composer-mcp.mjs`: 11 more checks (50 in all); 10 fail on 0.1.0. Its pointer events now stop at an element
   taken off the page, as a browser's do: without that the frozen drag was not seen.
+
+## 2026-12-28 — exp7-composer-mcp 0.2.0: step 2, every box edited (tests)
+
+- `tests/layer-composer-mcp.mjs`: 67 checks. The screens' stage follows the composer's own columns now, and a synthetic pointer
+  says whether its button is down. No lean change.

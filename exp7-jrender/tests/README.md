@@ -271,7 +271,9 @@ the repo's root, beside `exp7-platform/` and `exp7-budget-studies/`). Exit code 
   it makes a layout, a drag is saved where `Exp7Composer.moveBox` puts it, Fullscreen asks the host, Send posts one message
   naming the layout and its box, and `read_layout` then gives the moved box. From 0.1.1: a box grabbed again while a save is out
   (or while the host changes) keeps moving and is saved, a save keeps the boxes that failed to read, a chat opened again shows the
-  file as it is now, a save made from an older file is refused, and a press that moves nothing saves nothing. jsdom has no layout engine: the stage's size is
+  file as it is now, a save made from an older file is refused, and a press that moves nothing saves nothing. From 0.2.0 (step 2):
+  every edit from the screen, changes run again on a file changed elsewhere, reference images, and 3,000 random changes of the
+  model, each checked by the server's own rules and undone. jsdom has no layout engine: the stage's size is
   given and the pointer events are synthetic.
 - `layer-ue-composer.mjs` (2026-12-20, no Exp7 release): the composer's agent bridge as an Unreal MCP toolset,
   `ue/Plugins/Exp7Composer`, for the UE6 fork. The plugin's composer version, draft formats, limits and names must be the

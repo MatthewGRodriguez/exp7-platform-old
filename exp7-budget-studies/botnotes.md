@@ -613,6 +613,15 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-28 19:20 CT, Claude (exp7-composer-mcp 0.2.0: step 2, every box edited in the composer)
+
+- Step 1 is proven: Matthew ran it on his Mac inside this chat (load, drag, save, Fullscreen, Send). It shows 532 px wide inline and 612 x 1042 fullscreen. PR #19 is merged. He approved the step 2 mockup ("the way you have it is good"), and wants the composer made with the composer: its own screen is layout `composer` in his layouts folder.
+- **Step 2:** add, name, brief, move, size, turn, stack, group, delete and undo boxes; snap to grid; Bring back; reference images; the artboard no longer shrinks for a box dragged off it. Send goes when some boxes have no brief, and names them as skipped.
+- **How it saves:** every change is an op (`screen/model.js`). When the file was changed elsewhere, the ops not saved yet run again on it, each on its own. A new edit is a new op, never a direct change of the layout.
+- **Format:** still `exp7-composer-layout/1`, with `group` and `images` on a box and `groups` on the layout only when there are any. Old layouts read as they are.
+- **Tests:** `composermcp` 67 checks; the same steps with a real mouse in Chrome 159 on a cloud machine at his two sizes, dark, and 380 px wide. The lean and `release.json` are unchanged.
+- **Open:** Matthew merges, pulls and builds; then step 3, results in their boxes (`write_result`).
+
 ### 2026-12-28 18:35 CT, Claude (exp7-composer-mcp 0.1.1: a frozen drag and two ways to lose work)
 
 - PR #18 is merged. Its screen, run in a real Chrome 159 on a cloud machine (sandboxed iframe, the SDK's `AppBridge`, a real mouse, the real server), worked but showed three faults; Matthew said "yes" to fixing them. 1.8.218 also opened and drew in Chrome on his Mac that day.

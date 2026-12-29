@@ -1,6 +1,6 @@
 /* The composer's MCP server: its tools and its screen (one ui:// resource).
- * For the agent: open_composer (shows the screen), read_layout.
- * Only for the screen (visibility ["app"]): create_layout, save_layout.
+ * For the agent: open_composer (shows the screen), read_layout, read_image.
+ * Only for the screen (visibility ["app"]): create_layout, save_layout, add_image.
  * write_result and find_schedule come with steps 3 and 5. */
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerAppTool, registerAppResource, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
@@ -9,18 +9,19 @@ import type { Geometry } from './geometry.js';
 import { Layouts, type Read, type Result } from './layouts.js';
 
 export const NAME = 'exp7-composer';
-export const VERSION = '0.1.1';
+export const VERSION = '0.2.0';
 export const SCREEN_URI = 'ui://exp7-composer/composer.html';
 
 export const INSTRUCTIONS = [
   'The Exp7 composer: Matthew draws named boxes on an artboard, writes a short brief on each, and presses Send; you build what goes in them.',
   'Call open_composer with a layout id to show the composer in the chat. Each change he makes is saved to a file as he makes it.',
-  'When a message says the composer sent a layout, call read_layout with that id: it gives every box (id, name, place on the artboard, depth, brief) and names any box that failed to read and why.',
-  'This is step 1 of the conversion (one box, to prove the host): when a layout is sent, say where its box is and what its brief says. Building boxes comes in step 3.'
+  'When a message says the composer sent a layout, call read_layout with that id: it gives every box (id, name, place on the artboard, depth, brief, group and reference images when it has them) and names any box that failed to read and why. Look at a box\'s reference images with read_image.',
+  'Build only the boxes the message says to build; name the ones it says were skipped for having no brief.',
+  'This is step 2 of the conversion (every box edited in the composer). Putting what you build into its box comes in step 3; until then give it in the chat or as files where he asks.'
 ].join(' ');
 
 const text = (t: string) => ({ type: 'text' as const, text: t });
-const failed = (why: string) => ({ isError: true, content: [text(why)] });
+const failed = (why: string, changed?: true) => ({ isError: true, content: [text(why)], ...(changed ? { structuredContent: { changed } } : {}) });
 /* readResult(r) -> a tool result for a read: the layout as structured content, and the same as JSON text for the model */
 function readResult(r: Read, lead: string) {
   return { content: [text(lead + '\n' + JSON.stringify(r))], structuredContent: r as unknown as Record<string, unknown> };
@@ -49,7 +50,7 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
 
   registerAppTool(server, 'read_layout', {
     title: 'Read a composer layout',
-    description: 'Reads one layout: its artboard ({ w, h }, the ratio; 1200 units across, rows square), and each box with its id, name, box { x, y, w, h, turn } in artboard units, depth (higher is in front) and brief. A box that fails to read is left out and named in failed with why; the rest still read. rev names the file it was read from.',
+    description: 'Reads one layout: its artboard ({ w, h }, the ratio; 1200 units across, rows square), and each box with its id, name, box { x, y, w, h, turn } in artboard units, depth (higher is in front) and brief, and its group and images (names for read_image) when it has them; groups lists the groups. A box that fails to read is left out and named in failed with why; the rest still read. rev names the file it was read from.',
     inputSchema: z.object({ layout: layoutId }),
     annotations: { readOnlyHint: true },
     _meta: { ui: { visibility: ['model', 'app'] } }
@@ -76,7 +77,29 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
     _meta: { ui: { visibility: ['app'] } }
   }, async ({ layout, rev }) => {
     const r = layouts.write(layout, rev);
-    return r.ok ? readResult(r.value, 'Saved layout ' + r.value.layout.id + '.') : failed(r.why);
+    return r.ok ? readResult(r.value, 'Saved layout ' + r.value.layout.id + '.') : failed(r.why, r.changed);
+  });
+
+  const boxId = z.string().describe('The box\'s id.');
+  registerAppTool(server, 'read_image', {
+    title: 'Look at a reference image',
+    description: 'Gives one reference image of a box, by a name from the box\'s images in read_layout.',
+    inputSchema: z.object({ layout: layoutId, box: boxId, image: z.string() }),
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ['model', 'app'] } }
+  }, async ({ layout, box, image }) => {
+    const r = layouts.readImage(layout, box, image);
+    return r.ok ? { content: [{ type: 'image' as const, data: r.value.data, mimeType: r.value.mimeType }, text(r.value.file)] } : failed(r.why);
+  });
+
+  registerAppTool(server, 'add_image', {
+    title: 'Add a reference image',
+    description: 'Screen only. Keeps one PNG, JPEG or WebP of at most 1 MiB in a box\'s folder and gives its name; the box lists it once the layout is saved.',
+    inputSchema: z.object({ layout: layoutId, box: boxId, data: z.string().describe('The file, base64.') }),
+    _meta: { ui: { visibility: ['app'] } }
+  }, async ({ layout, box, data }) => {
+    const r = layouts.addImage(layout, box, Buffer.from(data, 'base64'));
+    return r.ok ? { content: [text('Added ' + r.value + '.')], structuredContent: { image: r.value } } : failed(r.why);
   });
 
   return server;
