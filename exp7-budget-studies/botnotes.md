@@ -613,6 +613,14 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 14:34 CT, Claude
+
+- exp7-composer-mcp 0.10.0: Push app (Matthew: "it needs to be a composer feature to be able to actually push an app to the users app
+  repo for the platform"). `src/platform.ts` puts a finished layout in `layouts/ID.json` of the app repo through the computer's own `gh`
+  sign-in; the composer holds no key. Only when he presses it or asks. Never send him the file to add by hand.
+- A built page starts before its box has a size on the platform: measure on resize too, or a canvas stays blank there.
+- Still open: a pushed app can't run where the platform is opened in the Shortcuts app.
+
 ### 2026-12-29 14:23 CT, Claude
 
 - The composer's tunnel runs over TCP (`protocol: http2`), on Matthew's Mac and in `mac/composer-online.sh`. Over QUIC, from about 13:48 CT,

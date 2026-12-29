@@ -101,8 +101,10 @@
   .picking .box.full { cursor: pointer; } .picking .box.full::after { content: ""; position: absolute; inset: 0; z-index: 1; border: 3px dashed var(--blue); box-shadow: inset 0 0 0 1px var(--ground), 0 0 0 1px var(--ground); } .picking .box > .result { pointer-events: none; }
   #changeField { gap: 10px; } #change { height: 112px; } #changes { display: flex; flex-direction: column; } #changes:empty { display: none; }
   #changes div { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--rule); } #changes span { flex: 1; min-width: 0; overflow-wrap: anywhere; } #changes small { font-size: inherit; color: var(--quiet); } #changes button { flex: none; padding: 0 4px; }
+  .side #pushField .two { display: flex; flex-direction: column-reverse; }
   .changing #nameField, .changing #briefField, .changing #imageField, .changing #changeIt, .changing #none { display: none; }
   .side #changeField .two { grid-template-columns: 1fr; display: flex; flex-direction: column-reverse; }
+  #pushField { gap: 10px; } #pushNote { color: var(--quiet); overflow-wrap: anywhere; }
   .phone.changing #place, .phone.changing #list, .phone.changing #groups, .phone.changing #pageRow, .phone.changing #head { display: none !important; }
   /* touch: a finger's sizes. 16px text, so iOS does not zoom into a field */
   .touch { font-size: 16px; line-height: 22px; }
@@ -185,10 +187,16 @@
           <div class="two"><button id="changeNo">Cancel</button><button id="changeGo" class="main">Send this change</button></div>
           <div id="changes"></div>
         </div>
+        <div id="pushField" class="field" hidden>
+          <label for="appName">Name in your Apps list</label>
+          <input id="appName">
+          <div id="pushNote"></div>
+          <div class="two"><button id="pushNo">Cancel</button><button id="pushGo" class="main">Push to platform</button></div>
+        </div>
       </div>
     </div>
   </div>
-  <div id="foot"><div id="status" role="status">Connecting to the host…</div><button id="changeThis" aria-pressed="false" hidden>Change this</button><button id="again" hidden>Try again</button></div>
+  <div id="foot"><div id="status" role="status">Connecting to the host…</div><button id="changeThis" aria-pressed="false" hidden>Change this</button><button id="pushThis" hidden>Push app</button><button id="again" hidden>Try again</button></div>
 </div>
 <script>/*@GEOMETRY@*/</script>
 <script>/*@APPS@*/</script>

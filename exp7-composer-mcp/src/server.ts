@@ -6,6 +6,7 @@
  *       over HTTP on this computer, behind a sign-in, for a tunnel to bring to that address (door.ts, online.ts)
  *   node dist/server.js --door ... --set-passcode      asks for the passcode, unseen, twice; ends every sign-in
  *   node dist/server.js --door ... --sign-out          ends every sign-in
+ *   node dist/server.js --dir ... --platform owner/name --gh /path/to/gh      with either: apps can be pushed to that repo (platform.ts)
  * --dir is the folder the layouts live in; it must already exist. There is no default: without it the server does not start,
  * and says why on stderr. The screen (dist/composer.html) and the composer's functions (dist/composer-geometry.js) come from
  * npm run build. */
@@ -18,6 +19,7 @@ import { Layouts } from './layouts.js';
 import { makeServer } from './composer.js';
 import { Door, setPasscode, signOut } from './door.js';
 import { serveOnline } from './online.js';
+import { Platform } from './platform.js';
 
 const log = (s: string) => process.stderr.write(new Date().toISOString() + ' exp7-composer-mcp: ' + s + '\n');
 function stop(why: string): never { process.stderr.write('exp7-composer-mcp: ' + why + '\n'); process.exit(1); }
@@ -50,12 +52,15 @@ const screenFile = fileURLToPath(new URL('./composer.html', import.meta.url));
 if (!fs.existsSync(screenFile)) stop(screenFile + ' is missing: run npm run build');
 const screen = fs.readFileSync(screenFile, 'utf8');
 
+/* with no --platform there is no push: no tool for it, and no button */
+const platform = has('--platform') ? attempt(() => new Platform(value('--platform') || '', value('--gh') || '')) : null;
+
 if (has('--online')) {
   const at = value('--online'), port = Number(value('--port')), door = value('--door');
   const address = attempt(() => new URL(at || '')); if (address.protocol !== 'https:' || address.pathname === '/' || address.search || address.hash) stop('--online is the public https address with a path, such as https://composer.example.com/mcp');
   if (!Number.isInteger(port) || port < 1024 || port > 65535) stop('--port is a port from 1024 to 65535'); if (!door) stop('name the door folder with --door');
   if (!fs.existsSync(door)) stop('there is no passcode yet: run it with --set-passcode first');
   const inside = path.relative(layouts.root, attempt(() => fs.realpathSync(path.resolve(door)))); if (!inside.startsWith('..') && !path.isAbsolute(inside)) stop('the door folder can\'t be in the layouts\' folder');
-  const s = serveOnline(() => makeServer(G, layouts, screen), attempt(() => new Door(door, address.href, log)), address, port, log);
+  const s = serveOnline(() => makeServer(G, layouts, screen, platform), attempt(() => new Door(door, address.href, log)), address, port, log);
   s.on('error', e => stop(e.message)); s.on('listening', () => log('online at ' + address.href));
-} else serveStdio(() => makeServer(G, layouts, screen), { onerror: e => process.stderr.write('exp7-composer-mcp: ' + e.message + '\n') });
+} else serveStdio(() => makeServer(G, layouts, screen, platform), { onerror: e => process.stderr.write('exp7-composer-mcp: ' + e.message + '\n') });
