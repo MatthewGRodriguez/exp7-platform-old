@@ -11883,9 +11883,9 @@ window.x7 = window.x7 || function (t) {
   /* ---- here, outside ---- */
   /* still(on): the sheet a window is shown in stays where it is (1.8.226, Matthew 2026-12-29: "the shortcut slides down with vertical movement that slide
    * down could close the shortcut"). iOS moves a sheet, and closes it, with any drag down that nothing in the page takes; touch-action does not
-   * count, a touchmove whose default is prevented does (measured in the iPhone simulator, iOS 27.3; a press still clicks). So a drag on on (a window or an
-   * element) is prevented once it is one (SLOP pixels: a press may wobble, and still clicks), unless it scrolls something, is in a field, or is a pinch. */
-  var SLOP = 7;
+   * count, a touchmove whose default is prevented does (measured in the iPhone simulator, iOS 27.3; a press still clicks). So a drag on on (a document or
+   * an element: heard on a window it is not held) is prevented once it is one (SLOP pixels: a press may wobble, and still clicks), unless it scrolls something, is in a field, or is a pinch. */
+  var SLOP = 10;
   function still(on) {
     var x = 0, y = 0, held = null;
     on.addEventListener('touchstart', function (e) { if (e.touches.length === 1) { x = e.touches[0].clientX; y = e.touches[0].clientY; held = null; } }, { capture: true, passive: true });
@@ -11938,7 +11938,7 @@ window.x7 = window.x7 || function (t) {
       if (e.type === 'scroll' && i > 0) m.scroll = t.scrollTop; if (e.type === 'visibilitychange') m.hidden = d.hidden; var r = PRESS.test(e.type) ? all() : some(); if (r.length) m.rects = r; w.postMessage(m);
     }
     /* no way out by a press: a link leads nowhere but to a part of its own page */
-    function shut(e) { var a = e.target && e.target.closest && e.target.closest('a'); if (a) e.preventDefault(); } still(win); win.addEventListener('click', shut); win.addEventListener('submit', function (e) { e.preventDefault(); });
+    function shut(e) { var a = e.target && e.target.closest && e.target.closest('a'); if (a) e.preventDefault(); } still(d); win.addEventListener('click', shut); win.addEventListener('submit', function (e) { e.preventDefault(); });
     var heard = {}, CALLS = /^(focus|blur|select|scrollIntoView|setPointerCapture|releasePointerCapture|showModal|close)$/, PROPS = { value: 'string', checked: 'boolean', scrollTop: 'number' };
     /* what the worker asks for. It is not trusted: an op that is not one of these, or asks for what a page may not have, is not done */
     var OPS = {
