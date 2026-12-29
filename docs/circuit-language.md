@@ -2616,8 +2616,8 @@ It has no circuit: its boxes are built pages, and they share data through `exp7`
   composer (account menu) reads it whole, or not at all, and writes `layouts/ID.json` in the data repo, over the one of that id.
 - **Reading.** Each sync reads the folder as it does `apps/`. A file whose own fields fail is no app; a box that fails is left out
   alone, recorded in context `layouts:ID:BOX`.
-- **Running.** Every box runs from the start, in a frame with `sandbox="allow-scripts"`. A built page can load nothing (its own
-  policy) and go nowhere (this page's `frame-src 'none'`), so what it is given can't leave. A phone shows the artboard its full
+- **Running.** Every box runs from the start, apart from this page ("How a person's app runs"; in a sealed frame until 1.8.223). A built page can load
+  nothing and go nowhere, so what it is given can't leave. A phone shows the artboard its full
   width; a window shows it whole. Under it are numbers for the pages that have a box, and what its backup says.
 - **Saving.** The shared data is the app's data, under the id `layout_ID`: E7C2 in `exp7-app-layout_ID-v1` on this computer, then
   sealed to `exp7-app-v1/apps/layout_ID/atlas.sealed.json`, at most every 5 seconds, by the same code as every user app's backup
@@ -2625,11 +2625,11 @@ It has no circuit: its boxes are built pages, and they share data through `exp7`
 - **A public data repo.** The platform makes a new data repo public (private from 1.8.62 to 1.8.218). An existing one stays as it is.
   In the open there: apps, views, screens, layouts, art, and the GitHub names in a share. Sealed: Budget's data and every app's.
 
-### Layout apps where no sealed frame runs (1.8.224)
+### How a person's app runs (1.8.224)
 
 The Shortcuts app's web view runs no script in a frame that loads something, a sealed one included, and an empty frame, which does run there, can
-read the platform's page and the GitHub key in its memory. At its start the platform asks once whether a sealed frame runs here
-(`Exp7Apart.sealed`). Where none does, a person's app runs apart (`Exp7Apart.run`, block `layout-apart`):
+read the platform's page and the GitHub key in its memory. Nor can the platform ask which it is: a frame that loads leaves every frame made after it
+with no script there. So a person's app runs apart, the same in every window (`Exp7Apart.run`, block `layout-apart`), so what works in one works in all:
 
 - **Its code is in a worker**, one a box. A worker has no page and no way to one. It is made in the box's frame, so it has that frame's
   policy: no network, no address, no code from elsewhere. Storage is taken away before the app's code runs.

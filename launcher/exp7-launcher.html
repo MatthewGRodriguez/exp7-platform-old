@@ -138,7 +138,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
    * A box is sealed: a frame of its own that can reach nothing here. The Shortcuts app's web view runs no script in any frame that
    * loads something, sealed ones too (1.8.221). on.own true is for the screens this file ships itself, the platform's and the
    * launcher's: they are this program's own code, so each is written into an empty frame, which runs there. Never for a person's
-   * app: on.apart is how one runs where no sealed frame does (Exp7Apart.run: its code in a worker, its page drawn in the frame).
+   * app: on.apart is how one runs on the platform (Exp7Apart.run: its code in a worker, its page drawn in the frame). With neither, it is sealed.
    * on.quiet(): no box has run after 3 seconds, so nothing here runs them. */
   function host(el, app, data, on) {
     var doc = el.ownerDocument, win = doc.defaultView, a = C.boardRect(app.board), page = app.pages[0], frames = [], els = [], ran = false;
