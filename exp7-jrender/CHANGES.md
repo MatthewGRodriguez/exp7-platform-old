@@ -1257,3 +1257,8 @@
 
 - New `tools/pack_launcher.py`: puts the layout and the lean's `layout-apps` block into `launcher/exp7-launcher.html`; `--check` compares.
 - New `tests/layer-launcher.mjs` (`launcher`, in the default run): what is packed, the key field, the release read, the sealed boxes.
+
+## 2026-12-29 — exp7-platform 1.8.221: the platform's own screens in the Shortcuts app (tests)
+
+- New `tests/lib/reaches.mjs`: what in a box's code reaches outside the box. `layouts` and `launcher` hold the platform's own boxes to none.
+- `tests/layer-layouts.mjs`: `host` seals a person's boxes and writes only the platform's own; a window that runs no sealed box says so.

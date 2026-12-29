@@ -1,14 +1,15 @@
 {
   "format": "exp7-platform-release/1",
-  "version": "1.8.220",
+  "version": "1.8.221",
   "file": "exp7-platform/exp7-platform-lean.html",
-  "sha256": "8b2e99c7acb98d4361e630651b0a0ea4f17491c5d98b773e253274e4a080fe3a",
+  "sha256": "eb682c7ba8b37ae2513bff23f4a8f77916c6ca4f2a010bbe7914cee4b251618c",
   "paused": {
     "file": "exp7-platform/exp7-paused-apps.json",
     "sha256": "108a0e444ff63bec3dba8ab4d6a0f459684fa02697c310616a1fa209dc21c0dd"
   },
   "minLauncherMajor": 1,
   "contains": {
+    "1.8.221": "The platform's own screens run in the Shortcuts app's web view (2026-12-29), composer 13, language 15, no Rust change. That view runs no script in any frame that loads something, so in 1.8.220 the top bar and the Apps list were drawn there and did nothing. They are this program's own code, so they are now written into the page and held by tests to what a sealed box could do. A person's own layout app stays sealed; in a window that runs none of its boxes, it says to open the platform in Safari or Chrome. Also: the initials or picture no longer stay \"?\" when the launcher's key signs in while the platform is still starting. The paused file is unchanged.",
     "1.8.220": "The platform's own top bar, Apps list and app page are a layout made in the composer (2026-12-28), composer 13, language 15, no Rust change. Matthew, 2026-12-28: \"ideally we should be able to make the platform with the composer\". The file is exp7-platform/screens/platform.exp7-app.json, embedded whole, run sealed as every layout app is and filling the window. The shell keeps what its boxes share: the apps, the one open, who is signed in; the GitHub key stays in the shell's own account menu, which is as it was but opens at the right, with Debug in it. Its look is the layout's alone and no theme: the account menu and every other app look as before. PlatformChromeJR, the bar and picker drawn before, is out. The paused file is unchanged.",
     "1.8.219": "Layouts made in the composer's MCP App run as apps on the platform, and save to the person's own public repo (2026-12-28), composer 13, language 15, no Rust change. Matthew, 2026-12-28: \"it needs to save to the user public repo on the actual platform\". The composer's finish_layout (exp7-composer-mcp 0.7.0) writes one file; Add an app from the composer, in the account menu, puts it in layouts/ID.json of the data repo, and it is in Apps. Every built box runs sealed in a frame that loads nothing and goes nowhere. What the boxes share is kept on this computer and sent encrypted to exp7-app-v1/apps/layout_ID/atlas.sealed.json. A data repo the platform makes is public from this version; one that is there stays as it is. The paused file is unchanged.",
     "1.8.218": "The setup prompt tells your agent about the planners (2026-12-22), composer 13, language 15, no Rust change. Matthew, 2026-12-22, asked whether to do it: \"yes\". Step 12 says when an app's circuit should call FindSchedule or RunPlan (1.8.217) instead of searching in loops of its own, what each field means and how a failure reads, with a whole circuit for each that the tests load and press. The bridge is unchanged; copy the prompt into the agent again. The Unreal skill and its saved opening screen are made again. The paused file is unchanged.",

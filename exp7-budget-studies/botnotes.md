@@ -613,6 +613,13 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 07:10 CT, Claude (exp7-platform 1.8.221: the launcher and the top bar in the Shortcuts app)
+
+- PR #28 is merged. Matthew opens the launcher from a shortcut (Text, base64 and back, Show web view): "the text input doesn't work".
+- **Why:** that web view runs no script in any frame that loads something, sealed `srcdoc` frames too. **So: test every page that uses frames against that rule**, not only in Chrome and Safari's engine.
+- **Now:** the launcher's and the platform's own boxes are written into empty frames, and tests refuse one that reaches outside itself. A person's layout app stays sealed and can't run in the Shortcuts app; it says so.
+- The launcher must be replaced in the shortcut by hand. Its old text (before 2026-12-29) still signs in.
+
 ### 2026-12-29 06:10 CT, Claude (the launcher's screens are made in the composer)
 
 - PR #27 (1.8.220) is merged; the platform's Composer app was checked on Matthew's Mac first. Matthew: "do the launcher".

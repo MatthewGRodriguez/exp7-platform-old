@@ -29,8 +29,10 @@ Release format: `exp7-platform-release/1` with `version`, `file`, `sha256`, `min
 launcher by `exp7-jrender/tools/pack_launcher.py` (run it after either changes; the `launcher` tests compare them). It still embeds no
 platform. How the screens look is that layout's alone, not a theme: the launcher has no colour of its own.
 
-- **The key** is typed into the launcher's own field, laid over the box "GitHub key", which tells it where. The boxes run sealed and
-  are told only whether anything is typed. The release is still read without the key.
+- **The key** is typed into the launcher's own field, laid over the box "GitHub key", which tells it where. No box is given it: they
+  are told only whether anything is typed. Since 1.8.221 the boxes are written in, not sealed, because the Shortcuts app runs no script
+  in a sealed one ([circuit-language.md](./circuit-language.md), "The platform's own screens"); the tests refuse a box that reaches
+  outside itself. The release is still read without the key.
 - **What the boxes are told:** `launcher.app`, `.kept` (the version kept, or null), `.name`, `.step` (0 to 2), `.problem`, `.say`, `.back`, `.typed`,
   `.focus`, `.live`. **What they say:** `.create`, `.open` and `.again` count up when pressed; `.field` and `.ground` are where the field goes
   and the colour behind the boxes. The launcher decides which page shows.

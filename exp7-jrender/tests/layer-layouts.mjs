@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Checks } from './lib/check.mjs';
 import { leanText } from './lib/lean.mjs';
+import { reaches } from './lib/reaches.mjs';
 
 export async function layerLayouts(load, file) {
   const C = Checks('layouts'), w = await load(), A = w.Exp7LayoutApps, F = w.Exp7Fail, text = leanText(file, { noPaused: true });
@@ -42,9 +43,19 @@ export async function layerLayouts(load, file) {
   { const css = text.slice(text.indexOf('<style>'), text.indexOf('</style>')).toLowerCase();
     C.ok('how they look stays in them: no colour of theirs is in the platform\'s own page', !['#0d1420', '#141f33', '#cda95a', '#e8c878', '#24344f'].some(c => css.includes(c))); }
   C.ok('the key field is the shell\'s, in no box', /<input type="password" id="tok"/.test(text) && own.boxes.every(b => !/<input/.test(b.content)));
+  /* 1.8.221: the Shortcuts app runs no script in a frame that loads something. Only this file's own screens are written instead */
+  C.ok('only the platform\'s own screens are written, never a person\'s app', (text.match(/own:true/g) || []).length === 1 && /PB\.host=A\.host\(el,app,PB\.data,\{own:true,/.test(text));
+  C.ok('no box of the platform\'s own reaches outside itself', own.boxes.every(b => reaches(b.content) === null), own.boxes.map(b => reaches(b.content)).join());
+  C.ok('that check finds one that does', ['parent.x', 'window.top', 'top.document', 'fetch(1)', 'frameElement', 'self["par"+"ent"]'].every(s => reaches('<script>' + s + '</script>') !== null));
+  { const mk = t => ({ tag: t, style: {}, dataset: {}, kids: [], at: {}, out: [], setAttribute(k, v) { this.at[k] = v; }, appendChild(k) { this.kids.push(k); }, get firstChild() { return this.kids[0]; }, contentWindow: { postMessage() {} }, get contentDocument() { const o = this.out; return { open() {}, write(s) { o.push(s); }, close() {} }; } });
+    const run = on => { const made = []; let quiet = null; const win = { addEventListener() {}, removeEventListener() {}, setTimeout(f) { quiet = f; }, clearTimeout() {} }, doc = { createElement: t => { const e = mk(t); made.push(e); return e; }, defaultView: win };
+      A.host(Object.assign(mk('div'), { ownerDocument: doc }), read(app()), {}, Object.assign({ changed() {}, said() {}, turned() {} }, on)); return { f: made.filter(e => e.tag === 'iframe'), quiet }; };
+    const s = run({}), o = run({ own: true }); let told = 0; const q = run({ quiet: () => { told++; } }); q.quiet();
+    C.ok('a person\'s box is sealed and loaded; one of our own is written, with the same policy', s.f.every(f => f.at.sandbox === 'allow-scripts' && f.srcdoc && !f.out.length) && o.f.length === 2 && o.f.every(f => !f.at.sandbox && !f.srcdoc && f.out.length === 1 && f.out[0].includes("default-src 'none'")));
+    C.ok('a window that runs no sealed box says so', told === 1); }
   /* fill: a stand-in page with just what host uses */
   { const mk = t => ({ tag: t, style: {}, dataset: {}, kids: [], setAttribute() {}, appendChild(k) { this.kids.push(k); }, get firstChild() { return this.kids[0]; }, contentWindow: { postMessage() {} } });
-    const doc = { createElement: mk, defaultView: { addEventListener() {}, removeEventListener() {} } }, el = Object.assign(mk('div'), { ownerDocument: doc });
+    const doc = { createElement: mk, defaultView: { addEventListener() {}, removeEventListener() {}, setTimeout() {}, clearTimeout() {} } }, el = Object.assign(mk('div'), { ownerDocument: doc });
     const b = (id, x, y, ww, h) => box(id, { page: undefined, box: { x, y, w: ww, h, turn: 0 } }), v = app({ boxes: [b('bar', 0, 0, 1200, 200), b('main', 0, 200, 1200, 2200), b('foot', 0, 2400, 1200, 200), b('left', 100, 300, 200, 100), b('right', 900, 300, 200, 100)] }); delete v.pages;
     const h = A.host(el, read(v), {}, { changed() {}, said() {}, turned() {} }), z = { top: 0, right: 0, bottom: 0, left: 0 }, r = o => [o.left, o.top, o.width, o.height].join();
     const p = h.fill(600, 1300, 0.5, z), q = h.fill(1000, 800, 0.5, z), n = h.fill(600, 1300, 0.5, { top: 60, right: 0, bottom: 30, left: 0 });

@@ -2617,8 +2617,13 @@ It has no circuit: its boxes are built pages, and they share data through `exp7`
 
 The top bar, the Apps list and the App page are the layout `platform`, made in the composer. Its file,
 `exp7-platform/screens/platform.exp7-app.json`, is in the lean whole (`platform-screens`; the `layouts` tests compare them) and runs
-as any layout app does: sealed boxes, `exp7` their one way out. Three things are the platform's:
+as any layout app does, `exp7` its boxes' way out. Four things are the platform's:
 
+- **They are written, not sealed (1.8.221).** The Shortcuts app shows a page in its own web view, whose rule for each load is: no script
+  unless the frame is the main one (read from `WFWebViewController` on macOS 27.3). A sealed box there is a picture. The platform's and the
+  launcher's boxes are this program's own code, so `host` with `own: true` writes each into an empty frame, which loads nothing and runs.
+  Such a box could reach the page around it, so the tests refuse one whose code does (`tests/lib/reaches.mjs`). A person's layout app is
+  never run this way: it stays sealed, and where no sealed box runs it says so after 3 seconds.
 - **It fills the window** (`fill` of `Exp7LayoutApps.host`): each edge of a box keeps its distance from the artboard's edge it is nearer
   to, one unit being the window's width / 1200, or 430 px / 1200 in anything wider than a phone. A box on the artboard's own edge
   runs under a phone's notch and is told by how much.
