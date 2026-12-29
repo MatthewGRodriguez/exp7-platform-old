@@ -1,9 +1,9 @@
 /* Exp7ComposerLink: how what is built in one box does things to other boxes. A built page runs sealed in a frame of its own; wrap
  * puts globalThis.exp7 in it, and each call is a message to the composer, which does it or says why not. Nothing else gets out.
- *   exp7.page(id)               show that page (in Preview only)
+ *   exp7.page(id)               show that page (in Preview only, from a box on the page shown)
  *   exp7.get(key), set(key, v)  the layout's shared data: one value a key, any JSON; set with no value takes the key away
  *   exp7.watch(key, f)          f(value) now, and each time any box changes it
- *   exp7.send(to, name, v)      to a box, or to every box of a group, on the page shown
+ *   exp7.send(to, name, v)      to a box, or to every box of a group, on any page
  *   exp7.on(name, f)            f(v, from) when a box sends that here
  *   exp7.box                    this box's id
  * The shared data is the composer's, for as long as it is open. Strict fail: a call that can't be done changes nothing, and a

@@ -52,6 +52,8 @@
   .box > .result { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: #fff; pointer-events: none; overflow: hidden; }
   .result > iframe, .result > img { display: block; width: 100%; height: 100%; border: 0; } .result > img { object-fit: contain; }
   .box.full > b { display: none; }
+  /* on another page: out of sight at its own size, still running */
+  .box.away { visibility: hidden; }
   /* Preview: the results alone, live; the boxes with none keep a thin outline */
   .preview .box { cursor: default; border: 0; padding: 7px 9px; background: transparent; color: var(--quiet); font-weight: 400; } .preview .box:not(.full) { outline: 1px dashed var(--edge); outline-offset: -1px; }
   .preview .box > .result { pointer-events: auto; }

@@ -9,7 +9,7 @@ import type { Geometry } from './geometry.js';
 import { Layouts, type Read, type Result } from './layouts.js';
 
 export const NAME = 'exp7-composer';
-export const VERSION = '0.5.0';
+export const VERSION = '0.5.1';
 export const SCREEN_URI = 'ui://exp7-composer/composer.html';
 
 export const INSTRUCTIONS = [
@@ -95,7 +95,7 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
 
   registerAppTool(server, 'write_result', {
     title: 'Put what you built in its box',
-    description: 'Saves what you built for one box; the composer shows it in the box. One self-contained file: html (a page of its own, scripts and styles inline, nothing loaded from outside), svg, or png, jpg or webp. It is drawn at the box\'s own size, w x h pixels, where the artboard is 1200 across: on a phone artboard body text is about 48 px. Fill the whole box and let the page fit when the box is resized (100% wide and high, no outer margin). It replaces what was built for this box and touches no other box. An html page has globalThis.exp7 from the start, its one way to anything outside itself: exp7.page(pageId) shows a page (ids are in pages; in Preview only); exp7.set(key, value) and exp7.get(key) are data every box of the layout shares, any JSON, kept while the composer is open; exp7.watch(key, f) calls f(value) now and on each change, from any box; exp7.send(boxId or groupId, name, value) reaches boxes on the page shown, which hear it with exp7.on(name, f(value, from)). A page starts afresh each time it is shown, so what must last goes in the shared data. There is no localStorage.',
+    description: 'Saves what you built for one box; the composer shows it in the box. One self-contained file: html (a page of its own, scripts and styles inline, nothing loaded from outside), svg, or png, jpg or webp. It is drawn at the box\'s own size, w x h pixels, where the artboard is 1200 across: on a phone artboard body text is about 48 px. Fill the whole box and let the page fit when the box is resized (100% wide and high, no outer margin). It replaces what was built for this box and touches no other box. An html page has globalThis.exp7 from the start, its one way to anything outside itself: exp7.page(pageId) shows a page (ids are in pages; in Preview only); exp7.set(key, value) and exp7.get(key) are data every box of the layout shares, any JSON, kept while the composer is open; exp7.watch(key, f) calls f(value) now and on each change, from any box; exp7.send(boxId or groupId, name, value) reaches boxes on any page, which hear it with exp7.on(name, f(value, from)). Every built box runs from when the composer opens and keeps running while another page is shown; it starts afresh when it is built again or the composer opens again. There is no localStorage.',
     inputSchema: z.object({ layout: layoutId, box: boxId, ask: z.string().describe('The box\'s value in asks, from the read_layout you built it from.'), kind: z.enum(['html', 'svg', 'png', 'jpg', 'webp']),
       content: z.string().describe('The file: its text for html and svg, base64 for a picture. At most 1 MiB.') }),
     _meta: { ui: { visibility: ['model'] } }
