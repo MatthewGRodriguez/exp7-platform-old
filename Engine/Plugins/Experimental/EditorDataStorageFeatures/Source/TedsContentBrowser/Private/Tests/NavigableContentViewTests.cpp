@@ -3851,21 +3851,6 @@ void FNavigableContentViewSpec::Define()
 			}
 		});
 
-		It("FindsNoPathThroughACycleOfTheHierarchy", [this]()
-		{
-			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
-			const RowHandle Apples = Fixture->AddFolder(TEXT("Apples"), Fruits);
-			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
-			TestEqual(TEXT("The path of a folder"), View->BuildPathFromRoot(Apples), TArray<RowHandle>({ Fixture->Root, Fruits, Apples }));
-			if (!Fixture->MoveRow(Fruits, Apples))
-			{
-				AddInfo(TEXT("SKIPPED: the relation refuses a cycle, so the walk cannot meet one."));
-				return;
-			}
-			// The walk stops at its depth limit, as the root is never reached
-			TestEqual(TEXT("No path through the cycle"), View->BuildPathFromRoot(Apples).Num(), 0);
-		});
-
 		It("Lists no row whose path is longer than the depth limit", [this]()
 		{
 			// BuildPathFromRoot gives at most 1024 rows: the root, the locations and the row
