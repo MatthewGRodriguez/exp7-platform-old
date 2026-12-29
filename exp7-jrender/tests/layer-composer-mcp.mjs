@@ -14,6 +14,9 @@
  *   that is not there yet and makes it, a drag of the box is saved where the composer's moveBox puts it, Fullscreen asks the
  *   host for fullscreen and the stage grows, Send posts one message into the chat naming the layout and its box, and read_layout
  *   then gives the moved box; a layout with one bad box shows the good one and says which was left out and why.
+ * - 0.1.1: a box grabbed again while a save is out, or while the host changes, keeps moving and is saved; a box in the file that
+ *   failed to read is still there, as it was, after a save; a screen opened from an old result shows the file as it is now, and
+ *   a save made from an older file is refused; a press that moves nothing saves nothing.
  * jsdom has no layout engine: the stage's size is given (640 wide), not measured, and pointer events are synthetic. A real
  * host (Claude Desktop) is checked by Matthew on his Mac. Made-up data only. */
 import { Checks } from './lib/check.mjs';
@@ -111,10 +114,11 @@ export async function layerComposerMcp() {
   const layoutFile = id => path.join(data, id, 'layout.json');
 
   /* open: a screen (a jsdom window) bridged to a host (AppBridge) as a sandboxed iframe would be */
-  async function open(id, width) {
-    const opened = await call('open_composer', { layout: id }), got = { messages: [], modes: [], errors: [] };
+  /* (given: the tool result to open with, as a chat opened again gives an old one; got.delay: ms the host's answers take) */
+  async function open(id, width, given) {
+    const opened = given || await call('open_composer', { layout: id }), got = { messages: [], modes: [], errors: [], delay: 0 };
     const parent = { postMessage(m) { tr.onmessage && tr.onmessage(m); } };
-    const tr = { win: null, async start() {}, async close() {}, async send(m) { const w = tr.win; const ev = new w.MessageEvent('message', { data: JSON.parse(JSON.stringify(m)) }); Object.defineProperty(ev, 'source', { value: parent }); w.dispatchEvent(ev); } };
+    const tr = { win: null, async start() {}, async close() {}, async send(m) { if (got.delay && m.result) await new Promise(r => setTimeout(r, got.delay)); const w = tr.win; const ev = new w.MessageEvent('message', { data: JSON.parse(JSON.stringify(m)) }); Object.defineProperty(ev, 'source', { value: parent }); w.dispatchEvent(ev); } };
     const bridge = new AppBridge(client, { name: 'exp7-test-host', version: '1' }, { serverTools: {}, message: { text: {} }, updateModelContext: { text: {} } },
       { hostContext: { theme: 'light', displayMode: 'inline', availableDisplayModes: ['inline', 'fullscreen'], containerDimensions: { width, maxHeight: 800 }, platform: 'desktop' } });
     bridge.onmessage = async p => { got.messages.push(p); return {}; };
@@ -138,8 +142,9 @@ export async function layerComposerMcp() {
     const w = dom.window, $ = s => w.document.querySelector(s);
     got.said = []; new w.MutationObserver(() => got.said.push($('#status').textContent)).observe($('#status'), { childList: true, characterData: true, subtree: true });
     const until = async (cond, what) => { for (let i = 0; i < 300; i++) { if (cond()) return true; await new Promise(r => setTimeout(r, 10)); } C.ok('screen: ' + what, false, 'status: ' + $('#status').textContent + '; it said: ' + got.said.join(' / ').slice(0, 600) + (got.errors.length ? '; page errors: ' + got.errors.join(' | ').slice(0, 600) : '')); return false; };
-    const ptr = (el, type, xy) => el.dispatchEvent(new w.PointerEvent(type, { bubbles: true, clientX: xy[0], clientY: xy[1], pointerId: 1 }));
-    return { w, $, until, ptr, got, close: () => { dom.window.close(); } };
+    /* as in a browser, an element taken off the page hears no more of its pointer */
+    const ptr = (el, type, xy) => el.isConnected && el.dispatchEvent(new w.PointerEvent(type, { bubbles: true, clientX: xy[0], clientY: xy[1], pointerId: 1 }));
+    return { w, $, until, ptr, got, bridge, close: () => { dom.window.close(); } };
   }
 
   const s1 = await open('proof', 640);
@@ -191,7 +196,7 @@ export async function layerComposerMcp() {
   const made = await call('create_layout', { layout: 'saves', name: 'Saves' });
   C.ok('create_layout makes a layout with a phone portrait artboard and one box', !made.isError && made.structuredContent.layout.boxes.length === 1, JSON.stringify(made).slice(0, 300));
   const before = fs.readFileSync(layoutFile('saves'));
-  const L = JSON.parse(before), saveBad = async (why, f) => { const c = JSON.parse(JSON.stringify(L)); f(c); const r = await call('save_layout', { layout: c }); C.ok('save refused: ' + why, r.isError === true && fs.readFileSync(layoutFile('saves')).equals(before), JSON.stringify(r).slice(0, 200)); };
+  const L = JSON.parse(before), saveBad = async (why, f) => { const c = JSON.parse(JSON.stringify(L)); f(c); const r = await call('save_layout', { layout: c, rev: made.structuredContent.rev }); C.ok('save refused: ' + why, r.isError === true && fs.readFileSync(layoutFile('saves')).equals(before), JSON.stringify(r).slice(0, 200)); };
   await saveBad('a box with no size', c => { c.boxes[0].box.w = 0; });
   await saveBad('a box turned past 180', c => { c.boxes[0].box.turn = 181; });
   await saveBad('an extra field', c => { c.boxes[0].colour = 'red'; });
@@ -200,15 +205,66 @@ export async function layerComposerMcp() {
   await saveBad('an artboard 11 times as tall as wide', c => { c.board = { w: 1, h: 11 }; });
   await saveBad('a brief over 2000 characters', c => { c.boxes[0].brief = 'x'.repeat(2001); });
   await saveBad('another format', c => { c.format = 'exp7-view-draft/6'; });
-  const esc = await call('save_layout', { layout: Object.assign({}, L, { id: '..' }) }), esc2 = await call('read_layout', { layout: 'a/../../etc' });
+  const esc = await call('save_layout', { layout: Object.assign({}, L, { id: '..' }), rev: made.structuredContent.rev }), esc2 = await call('read_layout', { layout: 'a/../../etc' });
   C.ok('ids that would leave the data folder are refused', esc.isError === true && esc2.isError === true);
   fs.symlinkSync(tmp, path.join(data, 'linked'));
   const ln = await call('read_layout', { layout: 'linked' });
   C.ok('a layout folder that is a link is refused', ln.isError === true && /not a plain folder/.test(ln.content[0].text), JSON.stringify(ln));
   const again = await call('create_layout', { layout: 'saves', name: 'Again' });
   C.ok('making a layout that is there already is refused and writes nothing', again.isError === true && fs.readFileSync(layoutFile('saves')).equals(before));
-  const okSave = await call('save_layout', { layout: Object.assign({}, L, { name: 'Renamed' }) });
+  const okSave = await call('save_layout', { layout: Object.assign({}, L, { name: 'Renamed' }), rev: made.structuredContent.rev });
   C.ok('a good save is written and read back', !okSave.isError && JSON.parse(fs.readFileSync(layoutFile('saves'), 'utf8')).name === 'Renamed' && fs.readdirSync(path.join(data, 'saves')).join() === 'layout.json');
+
+  /* ---- 0.1.1: the faults found in a real Chrome on 2026-12-28 ---- */
+  const readFile = id => JSON.parse(fs.readFileSync(layoutFile(id), 'utf8')), rest = ms => new Promise(r => setTimeout(r, ms));
+  const mid = el => [parseFloat(el.style.left) + parseFloat(el.style.width) / 2, parseFloat(el.style.top) + parseFloat(el.style.height) / 2];
+  const ready = async (id, given) => { const s = await open(id, 640, given); await s.until(() => s.$('.box'), id + ' shows its box'); await rest(60); return s; };
+  const pull = (s, by) => { const el = s.$('.box'), a = mid(el), b = [a[0] + by, a[1] + by]; s.ptr(el, 'pointerdown', a); s.ptr(el, 'pointermove', b); s.ptr(el, 'pointerup', b); };
+  /* what a box is after drags of by pixels each, by the composer's own moveBox and frameOf */
+  const moved = (L, bys) => bys.reduce((l, by) => { const f = G.frameOf({ name: l.name, layers: l.boxes, board: l.board }, [0, 0, 640, 480]), b = l.boxes[0]; return Object.assign({}, l, { boxes: [Object.assign({}, b, { box: CO.moveBox(b.box, f, [0, 0], [by, by], 0) })] }); }, L).boxes[0].box;
+  const near = (a, b) => Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1;
+
+  await call('create_layout', { layout: 'slow', name: 'Slow' });
+  const s3 = await ready('slow'), l3 = readFile('slow'); s3.got.delay = 80;
+  pull(s3, 20);
+  { const el = s3.$('.box'), a = mid(el); s3.ptr(el, 'pointerdown', a); s3.ptr(el, 'pointermove', [a[0] + 5, a[1] + 5]); await rest(250); /* the first save is answered with the box held */
+    s3.ptr(el, 'pointermove', [a[0] + 15, a[1] + 15]); s3.ptr(el, 'pointerup', [a[0] + 15, a[1] + 15]); await rest(250); }
+  C.ok('a box grabbed again before the last save is answered moves, and is saved', near(readFile('slow').boxes[0].box, moved(l3, [20, 15])), JSON.stringify(readFile('slow').boxes[0].box) + ' vs ' + JSON.stringify(moved(l3, [20, 15])));
+  pull(s3, -10); await rest(250);
+  C.ok('...and the box still moves after it', near(readFile('slow').boxes[0].box, moved(l3, [20, 15, -10])), JSON.stringify(readFile('slow').boxes[0].box));
+  pull(s3, 4); pull(s3, 4); pull(s3, 4); await rest(500);
+  C.ok('...three quick drags, saves still out, all count', near(readFile('slow').boxes[0].box, moved(l3, [20, 15, -10, 4, 4, 4])), JSON.stringify(readFile('slow').boxes[0].box));
+  s3.got.delay = 0; const l4 = readFile('slow');
+  { const el = s3.$('.box'), a = mid(el); s3.ptr(el, 'pointerdown', a); s3.ptr(el, 'pointermove', [a[0] + 5, a[1] + 5]); s3.bridge.setHostContext({ theme: 'dark', displayMode: 'inline', availableDisplayModes: ['inline', 'fullscreen'] }); await rest(60);
+    s3.ptr(el, 'pointermove', [a[0] + 12, a[1] + 12]); s3.ptr(el, 'pointerup', [a[0] + 12, a[1] + 12]); await rest(100); }
+  C.ok('a host that changes its theme while a box is held does not stop the drag', near(readFile('slow').boxes[0].box, moved(l4, [12])), JSON.stringify(readFile('slow').boxes[0].box));
+  { const at = fs.statSync(layoutFile('slow')).ino; pull(s3, 0); await rest(100); C.ok('a press that moves nothing saves nothing', fs.statSync(layoutFile('slow')).ino === at); }
+  s3.close();
+
+  /* a box that failed to read stays in the file: the broken one, one with no id, and a second box of one id */
+  const broken = { id: 'bad', name: 'Bad', box: { x: 0, y: 0, w: 'wide', h: 10, turn: 0 }, depth: 2, brief: 'a brief worth keeping' }, twin = Object.assign({}, good, { brief: 'the second good' });
+  fs.mkdirSync(path.join(data, 'kept')); fs.writeFileSync(layoutFile('kept'), JSON.stringify(Object.assign({}, mixed, { id: 'kept', boxes: [broken, good, 'not a box', twin] })));
+  const s4 = await ready('kept'); pull(s4, 10); await s4.until(() => /Saved/.test(s4.$('#status').textContent), 'a layout with boxes left out saves');
+  const k = readFile('kept').boxes;
+  C.ok('a save keeps every box that failed to read, in its place and as it was', k.length === 4 && JSON.stringify([k[0], k[2], k[3]]) === JSON.stringify([broken, 'not a box', twin]) && k[1].id === 'good' && k[1].box.x !== good.box.x && k[1].brief === 'made-up', JSON.stringify(k));
+  C.ok('...and the screen still says which were left out', /Left out: box bad/.test(s4.$('#status').textContent), s4.$('#status').textContent);
+  s4.close();
+
+  /* a chat opened again: the old result, then the file as it is now */
+  await call('create_layout', { layout: 'older', name: 'Older' });
+  const first = await call('open_composer', { layout: 'older' }), newer = readFile('older'); newer.boxes[0].brief = 'written later'; newer.boxes[0].box.x = 40;
+  await call('save_layout', { layout: newer, rev: first.structuredContent.rev });
+  const s5 = await ready('older', first); pull(s5, 10); await rest(100);
+  C.ok('a chat opened again shows the layout as it is now, and a drag there keeps what came later', readFile('older').boxes[0].brief === 'written later' && near(readFile('older').boxes[0].box, moved(newer, [10])), JSON.stringify(readFile('older').boxes[0]));
+  /* the file changes under an open screen */
+  const mine = readFile('older'); mine.boxes[0].brief = 'written elsewhere'; fs.writeFileSync(layoutFile('older'), JSON.stringify(mine)); const bytes = fs.readFileSync(layoutFile('older'));
+  pull(s5, 10); await rest(100);
+  C.ok('a drag on a layout changed elsewhere since is refused, says so, and leaves the file byte for byte', fs.readFileSync(layoutFile('older')).equals(bytes) && /Not saved: .*was changed after it was shown here/.test(s5.$('#status').textContent), s5.$('#status').textContent);
+  pull(s5, 10); await rest(100);
+  C.ok('...and the next drag, on the layout as it is now, is saved', readFile('older').boxes[0].brief === 'written elsewhere' && near(readFile('older').boxes[0].box, moved(mine, [10])), JSON.stringify(readFile('older').boxes[0]));
+  s5.close();
+  const none = await call('save_layout', { layout: newer }).catch(e => ({ isError: true, e }));
+  C.ok('a save that names no file it was made from is refused', none.isError === true && readFile('older').boxes[0].brief === 'written elsewhere');
 
   await client.close();
   fs.rmSync(tmp, { recursive: true, force: true });

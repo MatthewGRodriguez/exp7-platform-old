@@ -9,7 +9,7 @@ import type { Geometry } from './geometry.js';
 import { Layouts, type Read, type Result } from './layouts.js';
 
 export const NAME = 'exp7-composer';
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.1';
 export const SCREEN_URI = 'ui://exp7-composer/composer.html';
 
 export const INSTRUCTIONS = [
@@ -49,7 +49,7 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
 
   registerAppTool(server, 'read_layout', {
     title: 'Read a composer layout',
-    description: 'Reads one layout: its artboard ({ w, h }, the ratio; 1200 units across, rows square), and each box with its id, name, box { x, y, w, h, turn } in artboard units, depth (higher is in front) and brief. A box that fails to read is left out and named in failed with why; the rest still read.',
+    description: 'Reads one layout: its artboard ({ w, h }, the ratio; 1200 units across, rows square), and each box with its id, name, box { x, y, w, h, turn } in artboard units, depth (higher is in front) and brief. A box that fails to read is left out and named in failed with why; the rest still read. rev names the file it was read from.',
     inputSchema: z.object({ layout: layoutId }),
     annotations: { readOnlyHint: true },
     _meta: { ui: { visibility: ['model', 'app'] } }
@@ -71,11 +71,11 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
 
   registerAppTool(server, 'save_layout', {
     title: 'Save a layout',
-    description: 'Screen only. Saves a whole layout (exp7-composer-layout/1) after the composer\'s checks; one that fails is not written and says why.',
-    inputSchema: z.object({ layout: z.record(z.string(), z.unknown()) }),
+    description: 'Screen only. Saves a whole layout (exp7-composer-layout/1) after the composer\'s checks, over the file rev names (from the last read or save); one that fails, or a file changed since, is not written and says why.',
+    inputSchema: z.object({ layout: z.record(z.string(), z.unknown()), rev: z.string() }),
     _meta: { ui: { visibility: ['app'] } }
-  }, async ({ layout }) => {
-    const r = layouts.write(layout);
+  }, async ({ layout, rev }) => {
+    const r = layouts.write(layout, rev);
     return r.ok ? readResult(r.value, 'Saved layout ' + r.value.layout.id + '.') : failed(r.why);
   });
 

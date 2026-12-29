@@ -613,6 +613,14 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-28 18:35 CT, Claude (exp7-composer-mcp 0.1.1: a frozen drag and two ways to lose work)
+
+- PR #18 is merged. Its screen, run in a real Chrome 159 on a cloud machine (sandboxed iframe, the SDK's `AppBridge`, a real mouse, the real server), worked but showed three faults; Matthew said "yes" to fixing them. 1.8.218 also opened and drew in Chrome on his Mac that day.
+- **Fixed:** (1) a box grabbed again before the last save was answered, or while the host changed theme, froze until the composer was opened again: nothing is drawn again now while a box is held. (2) A save dropped every box that had failed to read: it keeps them, in place and as they were. (3) A chat opened again showed its old result, and a drag there wrote over later work: the screen reads the file again on opening, and `save_layout` now needs `rev` and is refused when the file is another one by now. Also, a press that moves nothing no longer saves.
+- **For step 2 on:** any new tool that writes a layout takes `rev` too, and any new gesture goes through `st.drag` so a redraw waits for it.
+- **Tests:** `composermcp` 50 checks, 10 of which fail on 0.1.0; the same Chrome run again, clean. The lean, `release.json` and the web composer are unchanged.
+- **Open, for Matthew:** merge the PR, then the five checks in Claude Desktop (`exp7-composer-mcp/README.md`). A box can still be dragged far off the artboard, which shrinks the view, as in the web composer.
+
 ### 2026-12-28 17:35 CT, Claude (the composer as an MCP app, step 1: prove the host)
 
 - Matthew, 2026-12-28: the composer becomes an MCP app that opens inside the agent's own chat; he draws boxes, names them, writes a brief on each and presses Send, and the same agent builds what goes in them. His brief names the folder `exp7-composer-mcp/` at the fork's root, which supersedes the old "no sidecar source/test folders" rule for this folder. Versions read first and again before the PR: `ue6-main` is 1.8.218 (`e5bc1fc`). The lean, `release.json` and the web composer are unchanged (composer 13, language 15), so this takes no lean version; the MCP server is 0.1.0.

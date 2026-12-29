@@ -4,11 +4,12 @@
  * The fields follow the composer's view drafts (exp7-view-draft/6): a box is { id, name, box, depth } as a layer is, plus its
  * brief. Runs and stages are left out. Every check is the composer's own (Exp7ComposerGeometry): boardWhy, boxWhy, depthWhy.
  * Strict fail and carry on: a box that fails is left out of what is read and named with why; the rest is read. A write that
- * fails changes nothing on disk. Writes are atomic (a file beside the target, then a rename) and never leave the layout's
+ * fails changes nothing on disk. A write keeps each box the file holds that failed to read, as it is, and is refused when the
+ * file is no longer the one its writer read (rev). Writes are atomic (a file beside the target, then a rename) and never leave the layout's
  * folder. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Geometry, Box, Board } from './geometry.js';
 
 export const FORMAT = 'exp7-composer-layout/1';
@@ -18,8 +19,10 @@ export const MAX_FILE = 1048576;
 export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string }
 export interface Layout { format: string; id: string; name: string; board: Board; boxes: LayoutBox[] }
 export interface Failed { box: string; why: string }
-/* what a read gives: the layout with every box that passed, and each box that failed with why */
-export interface Read { layout: Layout; failed: Failed[] }
+/* what a read gives: the layout with every box that passed, each box that failed with why, and which file it was (rev, the
+ * sha256 of its bytes) */
+export interface Read { layout: Layout; failed: Failed[]; rev: string }
+type Checked = Omit<Read, 'rev'>;
 
 export type Result<T> = { ok: true; value: T } | { ok: false; why: string };
 const fail = (why: string): { ok: false; why: string } => ({ ok: false, why });
@@ -66,7 +69,7 @@ export class Layouts {
   }
 
   /* check(x) -> the layout as read: the layout's own fields must pass, or nothing is read; each box passes or fails alone */
-  check(x: unknown, id: string): Result<Read> {
+  check(x: unknown, id: string): Result<Checked> {
     if (!exactKeys(x, ['format', 'id', 'name', 'board', 'boxes'])) return fail('a layout is exactly { format, id, name, board, boxes }');
     if (x.format !== FORMAT) return fail('a layout\'s format is ' + FORMAT + ' (this file says ' + JSON.stringify(x.format) + ')');
     if (x.id !== id) return fail('the layout in folder ' + id + ' says its id is ' + JSON.stringify(x.id));
@@ -86,26 +89,40 @@ export class Layouts {
     return { ok: true, value: { layout: { format: FORMAT, id, name: x.name as string, board: x.board as Board, boxes }, failed } };
   }
 
-  read(id: string): Result<Read> {
+  /* load(id) -> the layout's folder, its file as parsed JSON, and its rev */
+  private load(id: string): Result<{ folder: string; x: unknown; rev: string }> {
     const f = this.folder(id); if (!f.ok) return f;
     const file = path.join(f.value, 'layout.json'), st = fs.lstatSync(file, { throwIfNoEntry: false });
     if (!st || !st.isFile()) return fail('layout ' + id + ' has no layout.json');
     if (st.size > MAX_FILE) return fail('layout ' + id + '\'s layout.json is over ' + MAX_FILE + ' bytes');
-    let x: unknown;
-    try { x = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return fail('layout ' + id + '\'s layout.json is not JSON: ' + (e as Error).message); }
-    return this.check(x, id);
+    try {
+      const bytes = fs.readFileSync(file);
+      return { ok: true, value: { folder: f.value, x: JSON.parse(bytes.toString('utf8')), rev: createHash('sha256').update(bytes).digest('hex') } };
+    } catch (e) { return fail('layout ' + id + '\'s layout.json is not JSON: ' + (e as Error).message); }
+  }
+  read(id: string): Result<Read> {
+    const l = this.load(id); if (!l.ok) return l;
+    const c = this.check(l.value.x, id); if (!c.ok) return c;
+    return { ok: true, value: { ...c.value, rev: l.value.rev } };
   }
 
-  /* write(layout) -> the layout as read back; it must pass whole (no failed box) to be written */
-  write(x: unknown): Result<Read> {
+  /* write(layout, rev) -> the layout as read back; it must pass whole (no failed box) to be written, over the file that rev
+   * names and no other: a screen that shows an older file can't write over what came after it. A box in the file that failed to
+   * read is kept as it is, since no screen was shown it. */
+  write(x: unknown, rev: string): Result<Read> {
     const id = x !== null && typeof x === 'object' ? (x as { id?: unknown }).id : undefined;
     if (typeof id !== 'string') return fail('a layout to save names its id');
-    const f = this.folder(id); if (!f.ok) return f;
+    const now = this.load(id); if (!now.ok) return now;
     const c = this.check(x, id); if (!c.ok) return c;
+    if (now.value.rev !== rev) return fail('layout ' + id + ' was changed after it was shown here.');
     if (c.value.failed.length) return fail('not saved: ' + c.value.failed.map(b => 'box ' + b.box + ': ' + b.why).join('; '));
-    const text = JSON.stringify(c.value.layout, null, 2) + '\n';
+    const held = this.check(now.value.x, id); if (!held.ok) return held;
+    const boxes = held.value.failed.length ? keepFailed(c.value.layout.boxes, (now.value.x as Layout).boxes, held.value.layout.boxes) : c.value.layout.boxes;
+    const whole = { ...c.value.layout, boxes }, back = this.check(whole, id);
+    if (!back.ok || JSON.stringify(back.value.layout) !== JSON.stringify(c.value.layout)) return fail('not saved: a box that failed to read gets in the way of this layout');
+    const text = JSON.stringify(whole, null, 2) + '\n';
     if (Buffer.byteLength(text) > MAX_FILE) return fail('not saved: the layout would be over ' + MAX_FILE + ' bytes');
-    const w = atomicWrite(f.value, 'layout.json', text); if (w) return fail('not saved: ' + w);
+    const w = atomicWrite(now.value.folder, 'layout.json', text); if (w) return fail('not saved: ' + w);
     return this.read(id);
   }
 
@@ -123,6 +140,20 @@ export class Layouts {
     if (aw) { fs.rmSync(p, { recursive: true, force: true }); return fail('not made: ' + aw); }
     return this.read(id);
   }
+}
+
+/* keepFailed(boxes, was, read) -> boxes with every entry of was that is not in read (it failed) put back, untouched: before the
+ * box it stood before, and always after a box of its own id, so the one that read before still reads. */
+function keepFailed(boxes: LayoutBox[], was: unknown[], read: LayoutBox[]): LayoutBox[] {
+  const out: unknown[] = boxes.slice(), passed = new Set<unknown>(read);
+  const at = (id: unknown) => out.findIndex(b => boxes.includes(b as LayoutBox) && (b as LayoutBox).id === id);
+  was.forEach((b, i) => {
+    if (passed.has(b)) return;
+    const next = was.slice(i + 1).find(n => passed.has(n) && at((n as LayoutBox).id) >= 0) as LayoutBox | undefined;
+    const own = b !== null && typeof b === 'object' ? at((b as { id?: unknown }).id) : -1;
+    out.splice(Math.max(next ? at(next.id) : out.length, own + 1), 0, b);
+  });
+  return out as LayoutBox[];
 }
 
 /* atomicWrite(folder, name, text) -> null, or why it failed. The text goes to a new file in the same folder, is flushed, then
