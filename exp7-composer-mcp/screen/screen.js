@@ -10,15 +10,24 @@
   var $ = function (id) { return document.getElementById(id); };
   /* bound driven: inline the composer is this tall; fullscreen it is the window. PANEL: the panel's width beside the artboard */
   var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600, ASK_MS = 3000, ASK_FOR = 30 * 60000;
-  var st = { layout: null, failed: [], rev: null, open: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
+  var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
     asks: {}, results: {}, built: {}, preview: false, watch: null, layouts: [] };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.3.0' }, {}, { autoResize: true });
+  var app = new M.App({ name: 'Exp7 composer', version: '0.4.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
   function tool(name, args) { return app.callServerTool({ name: name, arguments: args }); }
   function leftOut() { return st.failed.length ? 'Left out: ' + st.failed.map(function (b) { return 'box ' + b.box + ', ' + b.why; }).join('; ') + ' (kept in the file as it is).' : ''; }
+  function here() { return Md.on(st.layout, st.page); }
+  /* called(b): the box's name, and its page when that is not the one shown */
+  function called(b) { var p = Md.pageOf(b); return b.name + (p === st.page ? '' : ' on page ' + (Md.pages(st.layout).indexOf(p) + 1)); }
+  function first1() { var b = here()[0]; return b ? { box: b.id } : null; }
+  /* turn(p): page p is the one shown, or the first when there is no p (any more); what is picked is on it */
+  function turn(p) {
+    var all = Md.pages(st.layout); if (all.indexOf(p) < 0) p = all[0]; if (p === st.page) return;
+    st.page = p; st.grouping = false; if (selBoxes().some(function (b) { return Md.pageOf(b) !== p; }) || !selBoxes().length) st.sel = first1();
+  }
   function selBox() { return st.sel && st.sel.box !== undefined ? Md.boxOf(st.layout, st.sel.box) : undefined; }
   function selGroup() { return st.sel && st.sel.group !== undefined ? Md.groupOf(st.layout, st.sel.group) : undefined; }
   function selBoxes() { var b = selBox(); return b ? [b] : selGroup() ? Md.members(st.layout, st.sel.group) : []; }
@@ -28,8 +37,8 @@
   function change(op) {
     var r = Md.run(G, st.layout, op); if (typeof r === 'string') { say(r.charAt(0).toUpperCase() + r.slice(1) + '.', true); return false; }
     if (r === st.layout) return true;
-    if (op.do !== 'restore') st.undo.push({ was: st.layout, to: r });
-    st.layout = r; st.wait.push(op); draw(); flush(); return true;
+    if (op.do !== 'restore') st.undo.push({ was: st.layout, to: r, page: st.page });
+    st.gone = op.do === 'removepage' ? { n: Md.pages(st.layout).indexOf(op.id) + 1 } : null; st.layout = r; turn(st.page); st.wait.push(op); draw(); flush(); return true;
   }
   function flush() {
     if (st.saving || !st.wait.length) return;
@@ -48,7 +57,7 @@
     var notes = st.notes; st.notes = [];
     if (notes.length) { st.sendNext = false; say('Not saved: ' + notes.join('; ') + '. This is the layout as it is now.', true); return; }
     if (st.sendNext) { st.sendNext = false; send(); return; }
-    var none = Md.noBrief(st.layout), n = none.length === 1 ? none[0].name + ' still needs a brief.' : none.length ? none.length + ' boxes still need a brief.' : '';
+    var none = Md.noBrief(st.layout), n = none.length === 1 ? called(none[0]) + ' still needs a brief.' : none.length ? none.length + ' boxes still need a brief.' : '';
     say(['Saved.', n, leftOut()].filter(Boolean).join(' '), st.failed.length > 0);
   }
   /* rebase(ops): the file as it is now, with the ops not saved yet run on it, each on its own */
@@ -60,7 +69,7 @@
         var n = Md.run(G, L, op);
         if (typeof n === 'string') { st.notes.push(n); if (op.do === 'text' || op.do === 'groupname') typed = op; } else if (n !== L) { L = n; kept.push(op); }
       });
-      st.saving = false; take1(r.structuredContent); st.layout = L; st.undo = []; st.wait = kept;
+      st.saving = false; take1(r.structuredContent); st.layout = L; st.undo = []; st.gone = null; st.wait = kept; turn(st.page);
       if (st.drag && st.drag.boxes.some(function (d) { var b = Md.boxOf(L, d.id); return !b || !Md.same(b.box, d.was); })) letGo();
       if (typed) keepTyped(typed);
       draw();
@@ -70,6 +79,7 @@
   /* keepTyped: words that could not be saved over someone else's stay in their field; typing on puts them over */
   function keepTyped(op) {
     var b = op.do === 'text' ? Md.boxOf(st.layout, op.id) : Md.groupOf(st.layout, op.id); if (!b) return;
+    turn(Md.pageOf(op.do === 'text' ? b : Md.members(st.layout, op.id)[0]));
     st.sel = op.do === 'text' ? { box: op.id } : { group: op.id };
     var field = op.do === 'text' ? op.field : 'name';
     st.typing = { op: Object.assign({}, op, { was: b[field] }), el: $(field === 'brief' ? 'brief' : 'boxName'), held: true };
@@ -77,8 +87,8 @@
   }
   /* show(read): a file read afresh, with nothing of ours waiting */
   function show(read) {
-    st.drag = null; st.wait = []; st.undo = []; st.typing = null; take1(read); st.layout = read.layout; if (st.open !== read.layout.id) { st.sel = null; st.watch = null; } st.open = read.layout.id;
-    if (!selBoxes().length) st.sel = read.layout.boxes.length ? { box: read.layout.boxes[0].id } : null;
+    st.drag = null; st.wait = []; st.undo = []; st.gone = null; st.typing = null; take1(read); st.layout = read.layout; if (st.open !== read.layout.id) { st.sel = null; st.watch = null; st.page = ''; } st.open = read.layout.id;
+    turn(st.page); if (!selBoxes().length) st.sel = first1();
     $('make').hidden = true; $('main').hidden = false; ['undo', 'preview', 'mode', 'send'].forEach(function (i) { $(i).hidden = false; });
     draw(); layouts(); say(leftOut() || 'Drag a box to move it. Changes save as you make them.', st.failed.length > 0);
   }
@@ -102,14 +112,14 @@
     stage.classList.toggle('preview', st.preview); $('preview').setAttribute('aria-pressed', String(st.preview));
     var picked = st.preview ? [] : selBoxes().map(function (b) { return b.id; }), old = {};
     Array.prototype.forEach.call(stage.querySelectorAll('.box'), function (e) { old[e.dataset.id] = e; });
-    /* one element a box, kept between draws; the front box is last */
-    L.boxes.slice().reverse().forEach(function (b, i) {
+    /* one element a box of the page shown, kept between draws; the front box is last */
+    here().slice().reverse().forEach(function (b, i) {
       var e = old[b.id]; delete old[b.id];
       if (!e) { e = document.createElement('div'); e.dataset.id = b.id; e.appendChild(document.createElement('b')); stage.insertBefore(e, $('gizmo')); }
       e.className = 'box' + (picked.indexOf(b.id) >= 0 ? ' picked' : ''); e.style.zIndex = i + 1; e.firstChild.textContent = b.name; at(e, shown(b)); result(e, b);
     });
     Object.keys(old).forEach(function (k) { old[k].remove(); });
-    gizmo(); list(); edit(); numbers();
+    gizmo(); list(); pageRow(); edit(); numbers();
   }
   /* shown(b): where the box is, or where the drag has it */
   function shown(b) { var d = st.drag && st.drag.boxes.filter(function (x) { return x.id === b.id; })[0]; return d ? d.to : b.box; }
@@ -146,8 +156,10 @@
   function button(cls, label, on) { var b = document.createElement('button'); b.className = cls; b.textContent = label; b.addEventListener('click', on); return b; }
   function list() {
     var L = st.layout, box = $('list'), had = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.key : null, top = box.scrollTop;
-    box.replaceChildren();
-    Md.units(L).forEach(function (u) {
+    box.replaceChildren(); $('title').textContent = L.pages ? 'Boxes on page ' + (L.pages.indexOf(st.page) + 1) : 'Boxes';
+    if (st.gone) { var note = document.createElement('div'), un = button('plain', 'Undo', undo); note.className = 'item note'; note.textContent = 'Page ' + st.gone.n + ' removed.'; un.dataset.key = 'undo'; note.appendChild(un); box.appendChild(note); }
+    if (!here().length) { var empty = document.createElement('div'); empty.className = 'item note'; empty.textContent = 'No boxes on this page yet.'; box.appendChild(empty); }
+    Md.units(here()).forEach(function (u) {
       var g = u.group !== undefined ? Md.groupOf(L, u.group) : undefined;
       if (g) {
         var on = !!selGroup() && st.sel.group === g.id, row = document.createElement('div'); row.className = 'item group' + (on ? ' picked' : '');
@@ -173,6 +185,20 @@
     gr.textContent = st.grouping ? 'Cancel grouping' : selGroup() ? 'Ungroup' : sb && sb.group !== undefined ? 'Take out of group' : 'Group with…';
     gr.disabled = !st.grouping && !selBoxes().length;
   }
+  /* the pages: a number each, the one shown marked; minus takes the one shown away, plus makes one more after the last */
+  function pageRow() {
+    var all = Md.pages(st.layout), box = $('pages'), key = JSON.stringify([st.layout.id, all, st.page]); $('less').disabled = all.length < 2; $('more').disabled = all.length >= G.MAX;
+    if (box.dataset.shows === key) return; box.dataset.shows = key; var had = box.contains(document.activeElement); box.replaceChildren();
+    all.forEach(function (p, i) {
+      var b = button('', String(i + 1), function () { take(true); st.gone = null; turn(p); draw(); }); b.setAttribute('aria-label', 'Page ' + (i + 1)); box.appendChild(b);
+      if (p === st.page) { b.setAttribute('aria-current', 'page'); if (b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); if (had) b.focus(); }
+    });
+  }
+  $('more').addEventListener('click', function () { take(true); st.grouping = false; var id = Md.newPage(st.layout); if (change({ do: 'addpage', id: id })) { turn(id); draw(); } });
+  $('less').addEventListener('click', function () {
+    take(true); st.grouping = false; st.typing = null; var all = Md.pages(st.layout), i = all.indexOf(st.page), next = all[i > 0 ? i - 1 : 1];
+    if (change({ do: 'removepage', id: st.page, ids: here().map(function (b) { return b.id; }) })) { turn(next); draw(); }
+  });
   /* fill(el, v): a field shows the layout, unless it holds words not taken yet */
   function fill(el, v) { if (st.typing && st.typing.el === el) return; if (el.value !== v) el.value = v; }
   function edit() {
@@ -238,7 +264,7 @@
     if (part === 'turn' && b) how = 'turn';
     else if (part !== undefined && b) { how = 'size'; k = Number(part); }
     else {
-      var hit = st.layout.boxes.filter(function (x) { var h = G.hitBox(x.box, f, p[0], p[1]), q = h && h.part === 'corner' ? G.hitBox(x.box, f, p[0] + (h.corner === 0 || h.corner === 3 ? 9 : -9), p[1] + (h.corner < 2 ? 9 : -9)) : h; return !!q && q.part !== 'turn'; })[0];
+      var hit = here().filter(function (x) { var h = G.hitBox(x.box, f, p[0], p[1]), q = h && h.part === 'corner' ? G.hitBox(x.box, f, p[0] + (h.corner === 0 || h.corner === 3 ? 9 : -9), p[1] + (h.corner < 2 ? 9 : -9)) : h; return !!q && q.part !== 'turn'; })[0];
       if (!hit) { if (!st.grouping) { st.sel = null; draw(); } return; }
       if (st.grouping) { pick({ box: hit.id }); return; }
       if (!(selGroup() && hit.group === st.sel.group)) { st.sel = { box: hit.id }; draw(); }
@@ -274,15 +300,15 @@
   /* ---- buttons ---- */
   function remove() {
     var bs = selBoxes(); if (!bs.length) return; take();
-    var at0 = st.layout.boxes.findIndex(function (b) { return b.id === bs[0].id; }), ids = bs.map(function (b) { return b.id; }), rest = st.layout.boxes.filter(function (b) { return ids.indexOf(b.id) < 0; }), n = rest[Math.min(at0, rest.length - 1)];
+    var there = here(), at0 = there.findIndex(function (b) { return b.id === bs[0].id; }), ids = bs.map(function (b) { return b.id; }), rest = there.filter(function (b) { return ids.indexOf(b.id) < 0; }), n = rest[Math.min(at0, rest.length - 1)];
     st.typing = null; st.sel = n ? { box: n.id } : null; change({ do: 'remove', ids: ids });
   }
   function order(by) { take(); if (selGroup()) change({ do: 'order', group: st.sel.group, by: by }); else if (selBox()) change({ do: 'order', id: st.sel.box, by: by }); }
-  function undo() { take(true); var u = st.undo.pop(); if (!u) return; change({ do: 'restore', was: u.to, to: u.was }); if (!selBoxes().length) st.sel = st.layout.boxes.length ? { box: st.layout.boxes[0].id } : null; draw(); }
+  function undo() { take(true); var u = st.undo.pop(); if (!u) return; change({ do: 'restore', was: u.to, to: u.was }); turn(u.page); if (!selBoxes().length) st.sel = first1(); draw(); }
   $('remove').addEventListener('click', remove); $('forward').addEventListener('click', function () { order(-1); }); $('backward').addEventListener('click', function () { order(1); });
   $('undo').addEventListener('click', undo);
   document.addEventListener('keydown', function (ev) { if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z' && st.layout && !/^(INPUT|TEXTAREA)$/.test(ev.target.tagName)) { ev.preventDefault(); undo(); } });
-  $('add').addEventListener('click', function () { take(true); st.grouping = false; var op = Md.added(G, st.layout, st.failed.map(function (f) { return f.box; }).concat(Object.keys(st.results))); if (change(op)) { st.sel = { box: op.box.id }; draw(); $('boxName').focus(); $('boxName').select(); } });
+  $('add').addEventListener('click', function () { take(true); st.grouping = false; var op = Md.added(G, st.layout, st.failed.map(function (f) { return f.box; }).concat(Object.keys(st.results)), st.page); if (change(op)) { st.sel = { box: op.box.id }; draw(); $('boxName').focus(); $('boxName').select(); } });
   ['x', 'y', 'w', 'h', 'turn'].forEach(function (k) {
     var e = $('n' + k);
     function set() { var b = selBox(); if (!b) return; var v = e.value.trim(), n = Number(v), to = Object.assign({}, b.box); if (v === String(b.box[k])) return;
@@ -335,7 +361,7 @@
     var t = Md.sendText(st.layout, st.asks, st.results);
     app.sendMessage({ role: 'user', content: [{ type: 'text', text: t }] }).then(function (r) {
       var none = Md.noBrief(st.layout); if (!(r && r.isError)) watch(go);
-      say(r && r.isError ? 'The host did not take the message.' : 'Sent.' + (none.length ? ' Skipped, with no brief: ' + none.map(function (b) { return b.name; }).join(', ') + '.' : ''), !!(r && r.isError));
+      say(r && r.isError ? 'The host did not take the message.' : 'Sent.' + (none.length ? ' Skipped, with no brief: ' + none.map(called).join(', ') + '.' : ''), !!(r && r.isError));
     }, function (e) { say('The host did not take the message: ' + e.message, true); });
   }
   /* watch(ids): ask what is built until every box sent is, for half an hour at most. look(): once. What changed elsewhere in the

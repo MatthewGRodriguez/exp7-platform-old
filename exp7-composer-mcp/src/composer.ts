@@ -9,13 +9,13 @@ import type { Geometry } from './geometry.js';
 import { Layouts, type Read, type Result } from './layouts.js';
 
 export const NAME = 'exp7-composer';
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 export const SCREEN_URI = 'ui://exp7-composer/composer.html';
 
 export const INSTRUCTIONS = [
   'The Exp7 composer: Matthew draws named boxes on an artboard, writes a short brief on each, and presses Send; you build what goes in them.',
   'Call open_composer with a layout id to show the composer in the chat. Each change he makes is saved to a file as he makes it.',
-  'When a message says the composer sent a layout, call read_layout with that id: it gives every box (id, name, place on the artboard, depth, brief, group and reference images when it has them) and names any box that failed to read and why. Look at a box\'s reference images with read_image.',
+  'When a message says the composer sent a layout, call read_layout with that id: it gives every box (id, name, place on the artboard, depth, brief, group and reference images when it has them) and names any box that failed to read and why. Look at a box\'s reference images with read_image. A layout with pages lists them, and each box names its page: a page shows only its own boxes, so boxes on two pages never meet.',
   'Build only the boxes the message says to build; name the ones it says were skipped for having no brief.',
   'Build each box with write_result, one call a box, in one pass, without asking for approval box by box; he sees each one in its box as it is written. Then say in the chat, in a line or two, what you built and what you left out. The boxes are parts of one design: give them one look, and keep to what each brief and its reference images say.'
 ].join(' ');
@@ -50,7 +50,7 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
 
   registerAppTool(server, 'read_layout', {
     title: 'Read a composer layout',
-    description: 'Reads one layout: its artboard ({ w, h }, the ratio; 1200 units across, rows square), and each box with its id, name, box { x, y, w, h, turn } in artboard units, depth (higher is in front) and brief, and its group and images (names for read_image) when it has them; groups lists the groups. asks names what each box asks for now (give it to write_result); results names what is built, and a result whose ask is another one than the box\'s was built from an older brief. A box that fails to read is left out and named in failed with why; the rest still read. rev names the file it was read from.',
+    description: 'Reads one layout: its artboard ({ w, h }, the ratio; 1200 units across, rows square), and each box with its id, name, box { x, y, w, h, turn } in artboard units, depth (higher is in front) and brief, and its group and images (names for read_image) when it has them; groups lists the groups. pages, when there, lists the pages in order, and each box names the page it is on; without it all are on one page. asks names what each box asks for now (give it to write_result); results names what is built, and a result whose ask is another one than the box\'s was built from an older brief. A box that fails to read is left out and named in failed with why; the rest still read. rev names the file it was read from.',
     inputSchema: z.object({ layout: layoutId }),
     annotations: { readOnlyHint: true },
     _meta: { ui: { visibility: ['model', 'app'] } }

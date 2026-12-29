@@ -613,6 +613,13 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-28 20:15 CT, Claude (exp7-composer-mcp 0.4.0: pages)
+
+- PR #21 is merged and step 3 runs on Matthew's Mac. He used the whole loop: he wrote pages into the brief of box `boxes` in layout `composer` (numbers at the very bottom, plus and minus at the two ends, "each page will hide everything from another page"), pressed Send, saw it built in its box, then said: "yes add pages to the real composer and open a pr".
+- **Pages:** `pages` lists page ids, each box names its `page`; a layout without them is one page and its file does not change. Minus takes the page shown away with its boxes; Undo brings it back. Depths run through the whole layout. Send covers every page.
+- **Fixed on the way:** a damaged box in the middle of a layout made the whole layout refuse to open (the gap it left in the depths). Now it is left out alone, as the README says.
+- **Not there yet:** moving a box to another page. **Next:** step 4, Change this.
+
 ### 2026-12-28 19:50 CT, Claude (exp7-composer-mcp 0.3.0: step 3, results in their boxes, and the toolbar from his reference)
 
 - PR #20 is merged and step 2 runs on Matthew's Mac, reference images included. He put a picture of a game client's tabs on box `toolbar` of layout `composer`: "As part of the test actually make the toolbar look like the reference".

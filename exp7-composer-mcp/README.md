@@ -4,7 +4,8 @@ Matthew's decision (2026-12-28): the composer becomes an MCP app that opens insi
 artboard, names each and writes a short brief, and presses **Send**; the same agent builds what goes in them. The composer's
 job is to hold what he decided: boxes, order, briefs and change requests.
 
-This folder is at **step 3**: every box is edited in the composer, and what the agent builds shows in its box. Step 4 is Change
+This folder is at **step 3**: every box is edited in the composer, what the agent builds shows in its box,
+and a layout can have pages. Step 4 is Change
 this, on one box. The web composer in `exp7-platform/exp7-platform-lean.html` is unchanged and keeps working until Matthew says
 to retire it.
 
@@ -59,6 +60,11 @@ tools and resources only: no Roots, Sampling, Logging or HTTP+SSE. It answers a 
 
 A box has the fields of a layer in the composer's view drafts (`exp7-view-draft/6`: id, name, box, depth) plus its brief; runs
 and stages are left out. The artboard is 1200 units across with square rows, as in the composer. Boxes are listed top first.
+A layout with pages has `"pages": ["page1", "page2"]`, in order, and each box then has `"page": "<page id>"`; a layout without is one
+page, and is saved without them. A page shows only its own boxes, a group is on one page, and depths run through the whole
+layout. A page is no part of what a box asks for, so adding pages makes no result old. A composer older than 0.4.0 refuses a
+layout with pages.
+
 A box in a group also has `"group": "<group id>"`, and the layout then has `"groups": [{ "id", "name" }]`; a box with reference
 images has `"images": [names]`. With none, those fields are not there. Removing an image or a box leaves its image files, so Undo
 can bring them back. The format may still change before step 3.
@@ -130,6 +136,8 @@ You need Node 22 or newer (`node --version`) and the fork on your Mac with `exp7
 5. **Send.** The message names the boxes to build, and the ones skipped for having no brief. The list says Building…, and each
    result shows in its box when it is written, within a few seconds.
 6. **Preview** (the eye): the results alone, and they can be pressed. The tabs open your other layouts.
+7. **Pages** (the numbers under the list): plus adds an empty page, a number shows that page's boxes and no others, and minus
+   takes the page shown away with its boxes; Undo brings them back. Send covers every page.
 
 Keys, with the artboard picked: arrows move a box, Delete deletes it, Cmd+Z undoes.
 
