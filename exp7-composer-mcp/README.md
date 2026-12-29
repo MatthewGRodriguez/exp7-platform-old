@@ -106,8 +106,8 @@ program `gh` does the work with the sign-in the computer already has, so the com
 `layouts/<layout id>.json`, in that one repo, and takes nothing away. What is written is what `finish_layout` makes: no brief, reference
 image or shared data. A public repo can be read by anyone. Whoever can use the composer can push to it, so the passcode guards this too.
 
-On the platform a pushed app runs sealed off from the platform and its GitHub key. The Shortcuts app runs no script in such a frame, so there the
-app is listed but says to open the platform in a browser.
+On the platform a pushed app runs sealed off from the platform and its GitHub key, in the Shortcuts app too (platform 1.8.224), where its code runs apart from
+its page: no sound, `getComputedStyle`, `animate()` or handlers written as attributes there.
 
 ### What a built box does to the others
 

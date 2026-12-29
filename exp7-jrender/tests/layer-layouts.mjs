@@ -3,6 +3,8 @@
  * - what built boxes call (exp7) is the composer's own screen/link.js, word for word.
  * - the page refuses frames from anywhere, and each built page may load nothing; a new data repo is public and what an app shares is
  *   sealed before it goes there (ubSeal opens with its key and no other app's id).
+ * - 1.8.224: where no sealed frame runs (the Shortcuts app) an app runs apart, its code in a worker: what its frame may hold, and that the host treats
+ *   it as any other. Running it, against a real page and with a hostile one, is tests/apart (in a browser; see README.md).
  * The app running, saving, offline, on a second computer and trying to leak is checked in Chrome (docs/user-hw-1.8.200.md). */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -52,7 +54,19 @@ export async function layerLayouts(load, file) {
       A.host(Object.assign(mk('div'), { ownerDocument: doc }), read(app()), {}, Object.assign({ changed() {}, said() {}, turned() {} }, on)); return { f: made.filter(e => e.tag === 'iframe'), quiet }; };
     const s = run({}), o = run({ own: true }); let told = 0; const q = run({ quiet: () => { told++; } }); q.quiet();
     C.ok('a person\'s box is sealed and loaded; one of our own is written, with the same policy', s.f.every(f => f.at.sandbox === 'allow-scripts' && f.srcdoc && !f.out.length) && o.f.length === 2 && o.f.every(f => !f.at.sandbox && !f.srcdoc && f.out.length === 1 && f.out[0].includes("default-src 'none'")));
-    C.ok('a window that runs no sealed box says so', told === 1); }
+    C.ok('a window that runs no sealed box says so', told === 1);
+    /* 1.8.224: where no sealed frame runs, a person's app runs apart: its code in a worker, never in the frame */
+    const got = [], freed = [], saw = [], ap = run({ apart: (f, html, id, data, on) => { got.push([f, html, id, on]); return { post: m => saw.push([id, m]), free: () => freed.push(id) }; }, said: t => got.push(t) });
+    C.ok('apart, a box is neither loaded nor written: its frame is handed over empty, with its page', ap.f.length === 2 && ap.f.every(f => !f.srcdoc && !f.out.length && !f.at.sandbox) && got.length === 2 && /made up/.test(got[0][1]) && got.map(g => g[2]).sort().join() === 'a,b');
+    got[0][3].said({ exp7: 'hello' }); got[0][3].said({ exp7: 'set', key: 'k', there: true, value: 4 }); C.ok('what it says is done as a sealed box\'s is, and every box hears it', saw.filter(s => s[1].exp7 === 'set' && s[1].value === 4).map(s => s[0]).sort().join() === 'a,b' && saw[0][1].exp7 === 'data');
+    got[0][3].failed('it broke'); C.ok('a script of it that fails is said, by its box', /^Box [ab]: it broke\.$/.test(got[got.length - 1])); }
+  { const P = w.Exp7Apart, yes = [['a', 'href', '#x'], ['img', 'src', 'data:image/png;base64,AA'], ['image', 'href', 'data:image/png;base64,AA'], ['p', 'style', 'color:red'], ['p', 'class', 'x'], ['p', 'data-href', 'https://x'], ['input', 'type', 'text'], ['p', 'aria-label', 'x'], ['path', 'd', 'M0 0'], ['animate', 'attributeName', 'r']];
+    const no = [['a', 'href', 'https://x'], ['a', 'href', 'javascript:1'], ['a', 'href', ' JAVASCRIPT:1'], ['a', 'xlink:href', 'javascript:1'], ['use', 'href', 'https://x#a'], ['a', 'target', '_top'], ['a', 'ping', 'https://x'], ['a', 'download', ''], ['p', 'onclick', '1'], ['p', 'ONCLICK', '1'], ['svg', 'onload', '1'], ['img', 'src', 'https://x'], ['img', 'src', 'data:text/html,x'], ['img', 'srcset', 'x'], ['video', 'poster', 'https://x'], ['form', 'action', 'https://x'], ['button', 'formaction', 'https://x'], ['p', 'srcdoc', 'x'], ['animate', 'attributeName', 'href'], ['set', 'attributeName', 'xlink:href'], ['set', 'attributeName', 'onclick'], ['p', 'a b', 'x'], ['p', '', 'x']];
+    C.ok('apart, a page may have what only shows it', yes.every(a => P.attrOk(...a)), yes.filter(a => !P.attrOk(...a)).join(' | ')); C.ok('and nothing that runs, loads from an address, sends or leads away', no.every(a => !P.attrOk(...a)), no.filter(a => P.attrOk(...a)).join(' | '));
+    const bad = ['script', 'SCRIPT', 'iframe', 'frame', 'frameset', 'object', 'embed', 'link', 'meta', 'base', 'foreignObject', 'noscript', 'x y', '']; C.ok('nor an element that does', bad.every(t => !P.TAGS.test(t)) && ['div', 'canvas', 'svg', 'template', 'h1', 'my-part'].every(t => P.TAGS.test(t)), bad.filter(t => P.TAGS.test(t)).join());
+    C.ok('its frame runs no script of its page and loads nothing, and the worker is made in that frame', text.includes('content="default-src \\\'none\\\'; script-src blob:; worker-src blob:;') && text.includes('new win.Worker(') && !/new (root|top|window)\.Worker\(/.test(text.slice(text.indexOf('/* Exp7Apart ('))));
+    C.ok('an app is apart only where no sealed frame runs', text.includes('apart:sealed?null:window.Exp7Apart.run') && (text.match(/Exp7Apart\.run\b/g) || []).length === 2); }
+  C.ok('the Apps list says when it is still reading them, and the composer\'s are read first', /platform\.loading/.test(own.boxes.find(b => b.id === 'apps').content) && /await readAtlasLayouts\(S\.cfg\);await readAtlasApps\(S\.cfg\)/.test(text));
   /* fill: a stand-in page with just what host uses */
   { const mk = t => ({ tag: t, style: {}, dataset: {}, kids: [], setAttribute() {}, appendChild(k) { this.kids.push(k); }, get firstChild() { return this.kids[0]; }, contentWindow: { postMessage() {} } });
     const doc = { createElement: mk, defaultView: { addEventListener() {}, removeEventListener() {}, setTimeout() {}, clearTimeout() {} } }, el = Object.assign(mk('div'), { ownerDocument: doc });

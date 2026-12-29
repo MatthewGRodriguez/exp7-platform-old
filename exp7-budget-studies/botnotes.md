@@ -613,6 +613,16 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 15:12 CT, Claude (exp7-platform 1.8.224: apps run in the Shortcuts app)
+
+- Matthew pushed his first app from the composer (`layouts/game.json`, Firefly) and opened it from the Shortcuts app, where it was a picture:
+  "it needs to work not in a browser".
+- **Now:** where no sealed frame runs, an app's code runs in a worker (`Exp7Apart`, block `layout-apart`; `docs/circuit-language.md`, "Layout apps where no
+  sealed frame runs"). Never give a person's app an ordinary frame instead: it runs there, and reads the GitHub key (measured in WebKit).
+- Every app must work both ways: no sound, `getComputedStyle`, `animate()` or handlers as attributes. The composer's `write_result` says so.
+- `exp7-jrender/tests/apart`: the same page run in a real page and apart (the results must be the same), a hostile page, and a WebKit harness with the Shortcuts
+  rule that shows no window.
+
 ### 2026-12-29 14:34 CT, Claude
 
 - exp7-composer-mcp 0.10.0: Push app (Matthew: "it needs to be a composer feature to be able to actually push an app to the users app

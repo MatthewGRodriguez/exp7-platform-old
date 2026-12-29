@@ -2625,6 +2625,24 @@ It has no circuit: its boxes are built pages, and they share data through `exp7`
 - **A public data repo.** The platform makes a new data repo public (private from 1.8.62 to 1.8.218). An existing one stays as it is.
   In the open there: apps, views, screens, layouts, art, and the GitHub names in a share. Sealed: Budget's data and every app's.
 
+### Layout apps where no sealed frame runs (1.8.224)
+
+The Shortcuts app's web view runs no script in a frame that loads something, a sealed one included, and an empty frame, which does run there, can
+read the platform's page and the GitHub key in its memory. At its start the platform asks once whether a sealed frame runs here
+(`Exp7Apart.sealed`). Where none does, a person's app runs apart (`Exp7Apart.run`, block `layout-apart`):
+
+- **Its code is in a worker**, one a box. A worker has no page and no way to one. It is made in the box's frame, so it has that frame's
+  policy: no network, no address, no code from elsewhere. Storage is taken away before the app's code runs.
+- **It has a page of its own there**: elements, text, `innerHTML`, selectors, classes, styles, events, inputs, templates, canvas (2D, and WebGL on
+  one in the page's own markup), `data:` pictures, `matchMedia`, `ResizeObserver`, `requestAnimationFrame`. Each change is sent out and drawn in the frame.
+- **The frame holds no script.** Its markup, and everything the worker asks for, goes through one rule (`attrOk`, `TAGS`): nothing that runs, loads from
+  an address, sends or leads away. The worker is not trusted; what is not allowed is not done, and is said once.
+- **Not there:** sound, `getComputedStyle`, `animate()`, `toDataURL`, `elementFromPoint`, module scripts, handlers written as attributes, WebGL on a canvas made
+  later. Each fails where it is used, alone. Sizes are those of the last press, resize or change. `preventDefault` on a key or a touch works from
+  its second time on; use CSS (`touch-action`) for the first.
+
+`exp7`, the shared data, saving and the pages are as in any window. `exp7-jrender/tests/apart` checks it in a browser and in WebKit under that rule.
+
 ### The platform's own screens (1.8.220)
 
 The top bar, the Apps list and the App page are the layout `platform`, made in the composer. Its file,
