@@ -11938,7 +11938,8 @@ window.x7 = window.x7 || function (t) {
     return { post: function (m) { if (done) return; if (early) early.push(m); else w.postMessage({ tell: m }); }, free: function () { done = true; w.terminate(); urls.forEach(function (u) { top.URL.revokeObjectURL(u); }); } };
   }
 
-  /* sealed(doc) -> Promise: whether a sealed frame runs its script in this window. Asked once, with a frame that only says so */
+  /* sealed(doc) -> Promise: whether a sealed frame runs its script in this window. Asked once, with a frame that only says so. Where none runs, a
+   * frame written after this runs none either (WebKit, macOS 27.3): anything written into a frame to run there comes first */
   var asked = null;
   function sealed(doc) {
     if (asked) return asked; var win = doc.defaultView;
@@ -13710,10 +13711,12 @@ $("imp").onclick=lock(importPkg);$("act").onclick=lock(activateTrial);$("keep").
 
 (async()=>{try{
  if(VIEWER){await viewerOpen();rec("startup","info",{shellVersion:SHELL_VERSION,mode:"viewer",viewer:VIEWER.owner+"/"+VIEWER.repo,kind:VIEWER.kind,id:VIEWER.id||VIEWER.path});return}
- /* asked now, so an app does not wait for it */window.Exp7Apart.sealed(document);
  await dbOpen();let st=await pkgState();if(st.trial){await revert("trial was not kept");st=await pkgState()}
  /* a key the launcher gave can be signed in by now: who that is stays (1.8.221) */setAvatar(S.avatarUrl,S.login);await pkgStatus();await showProfiles();await renderUI();
  const appId=await resolveLastAppId();{const a=availableApps().find(x=>x.id===appId);platStart(a?{id:a.id,name:a.label}:undefined)}
+ /* asked now, so an app does not wait for it; never before the platform's own screens are written: in the Shortcuts app's web view a frame that
+    loads (the question is one) leaves every frame written after it with no script either */
+ window.Exp7Apart.sealed(document);
  await openApp(appId,{auto:true});platOpened(appId);
  rec("startup","info",{shellVersion:SHELL_VERSION,builtinFingerprintOK:M.builtinDigestOK,lastAppId:appId,syncScope:"exp7 proposal-ops only; budget local-IDB only"})}
  catch(e){rec("startup","fail",String(e&&e.message||e));if(!VIEWER)showAppsOverlay();else viewerFail("This view could not be opened: "+String(e&&e.message||e))}})();

@@ -2,7 +2,7 @@
   "format": "exp7-platform-release/1",
   "version": "1.8.224",
   "file": "exp7-platform/exp7-platform-lean.html",
-  "sha256": "b9417410e692af669802b3b0ef0eb707fd32c4aa929a5cdf40e69a2de0ec92d3",
+  "sha256": "b167f770dcd135afbf57f67c5ad28276b0733f198bd6266833d6b829b92e8905",
   "paused": {
     "file": "exp7-platform/exp7-paused-apps.json",
     "sha256": "108a0e444ff63bec3dba8ab4d6a0f459684fa02697c310616a1fa209dc21c0dd"
