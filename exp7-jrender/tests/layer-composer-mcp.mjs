@@ -1,8 +1,8 @@
 /* Layer composermcp (exp7-composer-mcp step 1, prove the host; Matthew 2026-12-28: "Turn the Exp7 composer into an MCP app"):
  * the composer as a local MCP app. Needs exp7-composer-mcp built first (cd exp7-composer-mcp && npm install && npm run build);
  * this layer fails, saying so, when it is not.
- * - the composer's functions in the app are the lean's own: dist/composer-geometry.js names the lean it came from (sha256), and
- *   every extracted function gives what Exp7Composer gives, on fixed and random boxes, frames and drags;
+ * - the composer's box and artboard functions are its own (screen/geometry.js, 1.8.223): those the platform also draws with give the
+ *   same as Exp7Composer's, on fixed and random boxes and frames; the moves do what a drag, a corner and a turn must;
  * - the screen is one file that loads nothing from outside itself;
  * - the server, over stdio, opens both ways a host can (a 2025-era initialize and a 2026-07-28 server/discover); it lists
  *   open_composer with its ui:// screen, read_layout for the agent, create_layout and save_layout for the screen only; it
@@ -51,17 +51,13 @@ export async function layerComposerMcp() {
   const req = createRequire(path.join(MCP_DIR, 'package.json'));
   const imp = async name => import(pathToFileURL(req.resolve(name)).href);
 
-  /* ---- the composer's own functions ---- */
-  const leanText = fs.readFileSync(leanPath(), 'utf8'), sha = createHash('sha256').update(leanText).digest('hex');
-  const geoText = fs.readFileSync(dist('composer-geometry.js'), 'utf8');
-  C.ok('composer-geometry.js was built from this lean (sha256 in its header)', geoText.includes('lean sha256 ' + sha), 'build again: npm run build');
-  const { extract } = await import(pathToFileURL(path.join(MCP_DIR, 'build/extract-geometry.mjs')).href);
-  const x = extract(leanText);
-  const block = /<script data-exp7-shared="composer">([\s\S]*?)<\/script>/.exec(leanText)[1];
-  C.ok('each extracted piece is the composer block\'s own text, word for word (' + x.pieces.length + ' pieces)', x.pieces.length === x.kept.length && x.pieces.every(p => block.includes(p.source) && x.code.includes(p.source)), x.pieces.filter(p => !block.includes(p.source)).map(p => p.name).join());
+  /* ---- the composer's own functions (screen/geometry.js since 1.8.223; the platform draws with its own copy of some) ---- */
+  const geoText = fs.readFileSync(path.join(MCP_DIR, 'screen/geometry.js'), 'utf8');
+  C.ok('dist/composer-geometry.js is screen/geometry.js, as the build copies it', fs.readFileSync(dist('composer-geometry.js'), 'utf8') === geoText, 'build again: npm run build');
   const g = {}; new Function('globalThis', geoText)(g); const G = g.Exp7ComposerGeometry;
   const W = await loadLean(leanPath()), CO = W.Exp7Composer;
-  C.ok('composer version and constants match Exp7Composer', G.VERSION === CO.VERSION && G.MAX === CO.MAX && G.NAME === CO.NAME && G.BRIEF === CO.BRIEF && JSON.stringify(G.BOARD) === JSON.stringify(CO.BOARD) && G.BOX.max === CO.BOX.max);
+  C.ok('the bounds match the platform\'s (boxes in a view, name length, artboard, box size)', G.MAX === CO.MAX && G.NAME === CO.NAME && ['across', 'part', 'tall'].every(k => G.BOARD[k] === CO.BOARD[k]) && G.BOX.max === CO.BOX.max);
+  C.ok('they never reach the page or another module', !/\b(window|document|Exp7(?!ComposerGeometry)\w*)\b/.test(geoText.replace(/\/\*[\s\S]*?\*\//g, '')));
   let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
   const box = () => ({ x: Math.round(rnd() * 2000 - 400), y: Math.round(rnd() * 3000 - 400), w: 1 + Math.round(rnd() * 900), h: 1 + Math.round(rnd() * 900), turn: Math.round(rnd() * 358 - 178) });
   const boards = [{ w: 9, h: 19.5 }, { w: 16, h: 9 }, { w: 1, h: 1 }, { w: 3, h: 4 }];
@@ -71,24 +67,35 @@ export async function layerComposerMcp() {
     const b = box(), board = boards[i % 4], v = { name: 'v', layers: [{ id: 'a', name: 'a', box: b, depth: 1 }], board };
     const rect = [rnd() * 40, rnd() * 40, 200 + rnd() * 1000, 200 + rnd() * 800], f = G.frameOf(v, rect);
     eq('frameOf', f, CO.frameOf(v, rect));
-    const from = [rnd() * rect[2], rnd() * rect[3]], to = [rnd() * rect[2], rnd() * rect[3]], step = i % 3 === 0 ? 100 : 0;
-    eq('moveBox', G.moveBox(b, f, from, to, step), CO.moveBox(b, f, from, to, step));
-    eq('scaleBox', G.scaleBox(b, f, i % 4, to, i % 2 === 0, step), CO.scaleBox(b, f, i % 4, to, i % 2 === 0, step));
-    eq('turnBox', G.turnBox(b, f, from, to, i % 2 === 0), CO.turnBox(b, f, from, to, i % 2 === 0));
-    eq('hitBox', G.hitBox(b, f, from[0], from[1]), CO.hitBox(b, f, from[0], from[1]));
-    eq('boardRect', G.boardRect(board), CO.boardRect(board)); eq('newBox', G.newBox(v), CO.newBox(v));
+    eq('boardRect', G.boardRect(board), CO.boardRect(board));
     eq('boxWhy', G.boxWhy(i % 5 === 0 ? Object.assign({}, b, { w: -b.w }) : b), CO.boxWhy(i % 5 === 0 ? Object.assign({}, b, { w: -b.w }) : b));
     const c = box(); eq('apart', G.apart(b, c), CO.apart(b, c));
     const two = [{ id: 'a', box: b, depth: 1 + (i % 2) }, { id: 'b', box: c, depth: 1 }];
-    eq('depthWhy', G.depthWhy(two), CO.depthWhy(two)); eq('extent', G.extent(v), CO.extent(v)); eq('snap', G.snap(from[0], 100), CO.snap(from[0], 100));
+    eq('depthWhy', G.depthWhy(two), CO.depthWhy(two)); eq('extent', G.extent(v), CO.extent(v)); eq('reach', G.reach([b, c]), CO.reach([b, c]));
   }
   eq('boardWhy', [{ w: 9, h: 19.5 }, { w: 0, h: 1 }, { w: 1, h: 11 }, { w: 1, h: 1, x: 1 }].map(G.boardWhy), [{ w: 9, h: 19.5 }, { w: 0, h: 1 }, { w: 1, h: 11 }, { w: 1, h: 1, x: 1 }].map(CO.boardWhy));
-  C.ok('the extracted functions give what Exp7Composer gives (' + same + ' cases)', differ.length === 0, differ.slice(0, 3).join('; '));
+  C.ok('where both have a function, they give the same (' + same + ' cases)', differ.length === 0, differ.slice(0, 3).join('; '));
+  /* the moves are the composer's alone: checked by what they must do, on random boxes and drags */
+  { const near = (a, b2) => Math.abs(a - b2) < 0.02; let badMove = '', badScale = '', badTurn = '', badHit = '', badNew = '', badSnap = '';
+    for (let i = 0; i < 400; i++) {
+      const b = box(), f = { s: 0.1 + rnd(), ox: rnd() * 50, oy: rnd() * 50 }, from = [rnd() * 500, rnd() * 500], to = [rnd() * 500, rnd() * 500];
+      const m = G.moveBox(b, f, from, to, 0); if (!(near(m.x - b.x, (to[0] - from[0]) / f.s) && near(m.y - b.y, (to[1] - from[1]) / f.s) && m.w === b.w && m.h === b.h && m.turn === b.turn)) badMove = JSON.stringify([b, m]);
+      const s = G.scaleBox(b, f, i % 4, to, false, 0), k = (i % 4 + 2) % 4, p = G.corners(b)[k], q = G.corners(s)[k]; if (G.boxWhy(s) !== null || !(Math.abs(p[0] - q[0]) < 0.1 && Math.abs(p[1] - q[1]) < 0.1) || s.turn !== b.turn) badScale = JSON.stringify([b, s, p, q]);
+      const r = G.turnBox(b, f, from, to, i % 2 === 0); if (G.boxWhy(r) !== null || r.x !== b.x || r.y !== b.y || r.w !== b.w || r.h !== b.h || (i % 2 === 0 && r.turn % G.SNAP !== 0)) badTurn = JSON.stringify([b, r]);
+      const cx = f.ox + (b.x + b.w / 2) * f.s, cy = f.oy + (b.y + b.h / 2) * f.s; if (G.hitBox(b, f, cx, cy) === null || G.hitBox(b, f, cx + (b.w + b.h) * f.s + 2 * G.TURN_ZONE, cy) !== null) badHit = JSON.stringify([b, f]);
+      const n = G.newBox({ board: boards[i % 4] }), R = G.boardRect(boards[i % 4]); if (G.boxWhy(n) !== null || n.x < 0 || n.y < 0 || n.w > R[2] || n.h > R[3]) badNew = JSON.stringify(n);
+      const v = rnd() * 3000 - 900; if (Math.abs(G.snap(v, 100) - v) > 50 || G.snap(v, 100) % 100 !== 0) badSnap = String(v);
+    }
+    C.ok('a drag moves a box by the drag, over the frame\'s scale, and changes nothing else', !badMove, badMove);
+    C.ok('a corner scales a box with the opposite corner where it was, and gives a box that passes the checks', !badScale, badScale);
+    C.ok('turning keeps a box where it is, and snaps to ' + G.SNAP + ' degrees when asked', !badTurn, badTurn);
+    C.ok('a press on a box\'s middle is on it, and one well past it is not', !badHit, badHit);
+    C.ok('a new box is on the artboard; snap gives the nearest step', !badNew && !badSnap, badNew + badSnap); }
 
   /* ---- the screen file ---- */
   const html = fs.readFileSync(dist('composer.html'), 'utf8');
   C.ok('the screen is one file that loads nothing from outside itself', !/<(script|link|img|iframe)[^>]+\b(src|href)\s*=/i.test(html) && !/\bfetch\(|XMLHttpRequest|localStorage\.setItem|indexedDB\.open/.test(html.replace(/<script>\(function \(\) \{\n"use strict";[\s\S]*?Exp7McpApps = [\s\S]*?\}\)\(\);\n<\/script>/, '')));
-  C.ok('the screen holds the composer\'s functions built from this lean', html.includes('lean sha256 ' + sha));
+  C.ok('the screen holds screen/geometry.js, whole', html.includes(geoText.replace(/<\/script/gi, '<\\/script')));
 
   /* ---- the server ---- */
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'exp7-composer-mcp-')), data = path.join(tmp, 'data'); fs.mkdirSync(data);
@@ -174,7 +181,7 @@ export async function layerComposerMcp() {
     s1.$('#snap').click();
     const from = [f.ox + (b0.x + b0.w / 2) * f.s, f.oy + (b0.y + b0.h / 2) * f.s], to = [from[0] + 37, from[1] + 81];
     s1.ptr(el, 'pointerdown', from); s1.ptr(el, 'pointermove', [from[0] + 10, from[1] + 10]); s1.ptr(el, 'pointermove', to); s1.ptr(el, 'pointerup', to);
-    const want = CO.moveBox(b0, f, from, to, 0);
+    const want = G.moveBox(b0, f, from, to, 0);
     if (await s1.until(() => /^Saved/.test(s1.$('#status').textContent), 'letting go saves the box')) {
       const L1 = JSON.parse(fs.readFileSync(layoutFile('proof'), 'utf8'));
       C.ok('the saved box is where Exp7Composer.moveBox puts it', JSON.stringify(L1.boxes[0].box) === JSON.stringify(want), JSON.stringify(L1.boxes[0].box) + ' vs ' + JSON.stringify(want));
@@ -232,7 +239,7 @@ export async function layerComposerMcp() {
   const ready = async (id, given) => { const s = await open(id, 640, given); await s.until(() => s.$('.box'), id + ' shows its box'); await rest(60); s.$('#snap').click(); return s; };
   const pull = (s, by) => { const el = s.$('.box'), a = mid(el), b = [a[0] + by, a[1] + by]; s.ptr(el, 'pointerdown', a); s.ptr(el, 'pointermove', b); s.ptr(el, 'pointerup', b); };
   /* what a box is after drags of by pixels each, by the composer's own moveBox on a stage as wide as a 640 px screen gives it */
-  const moved = (L, bys) => bys.reduce((l, by) => { const f = Md.boardFrame(G, l, Math.round(485 * 9 / 19.5) + 32, 517), b = l.boxes[0]; return Object.assign({}, l, { boxes: [Object.assign({}, b, { box: CO.moveBox(b.box, f, [0, 0], [by, by], 0) })] }); }, L).boxes[0].box;
+  const moved = (L, bys) => bys.reduce((l, by) => { const f = Md.boardFrame(G, l, Math.round(485 * 9 / 19.5) + 32, 517), b = l.boxes[0]; return Object.assign({}, l, { boxes: [Object.assign({}, b, { box: G.moveBox(b.box, f, [0, 0], [by, by], 0) })] }); }, L).boxes[0].box;
   const near = (a, b) => Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1;
 
   await call('create_layout', { layout: 'slow', name: 'Slow' });

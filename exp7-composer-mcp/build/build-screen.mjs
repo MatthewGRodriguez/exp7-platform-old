@@ -1,5 +1,5 @@
 /* build-screen: dist/composer.html, the composer's screen as one self-contained file (the ui:// resource the server serves).
- * It holds, inline: the composer's own functions (dist/composer-geometry.js, from extract-geometry.mjs), the MCP Apps SDK's
+ * It holds, inline: the composer's own functions (screen/geometry.js, also copied to dist/composer-geometry.js for the server), the MCP Apps SDK's
  * App class (@modelcontextprotocol/ext-apps, its bundle with its dependencies, its exports set on globalThis.Exp7McpApps),
  * screen/model.js, screen/link.js and screen/screen.js. It loads nothing from the network and keeps nothing in the browser.
  *   node build/build-screen.mjs
@@ -26,7 +26,7 @@ const inline = s => s.replace(/<\/script/gi, '<\\/script');
 
 export function build() {
   const template = fs.readFileSync(path.join(ROOT, 'screen/composer.html'), 'utf8');
-  const geometry = fs.readFileSync(path.join(ROOT, 'dist/composer-geometry.js'), 'utf8');
+  const geometry = fs.readFileSync(path.join(ROOT, 'screen/geometry.js'), 'utf8');
   const bundleFile = path.join(path.dirname(require.resolve('@modelcontextprotocol/ext-apps')), 'app-with-deps.js');
   const apps = appsScript(fs.readFileSync(bundleFile, 'utf8'));
   const model = fs.readFileSync(path.join(ROOT, 'screen/model.js'), 'utf8');
@@ -44,5 +44,6 @@ export function build() {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const out = build(), file = path.join(ROOT, 'dist/composer.html');
   fs.writeFileSync(file, out);
+  fs.copyFileSync(path.join(ROOT, 'screen/geometry.js'), path.join(ROOT, 'dist/composer-geometry.js'));
   console.log('wrote dist/composer.html (' + out.length + ' bytes)');
 }

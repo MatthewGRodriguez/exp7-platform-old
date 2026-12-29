@@ -1,4 +1,4 @@
-# Checks for Matthew: Safari, iPhone and Shortcuts, 1.8.192 to 1.8.222 [USER-HW] [OPEN]
+# Checks for Matthew: Safari, iPhone and Shortcuts, 1.8.192 to 1.8.223 [USER-HW] [OPEN]
 
 One runbook for everything since 1.8.192 that only your devices can settle. Each part says where to run it: **Mac Safari**,
 **iPhone Safari**, and the **Siri Shortcuts web view** (WKWebView, a null origin: no IndexedDB, no localStorage). Use made-up data
@@ -8,6 +8,9 @@ Safari, on an iPhone or in Shortcuts.
 Before starting, after merging 1.8.200: replace your saved launcher files (`launcher/exp7-launcher.html`, and the Budget or demo
 ones if you keep them) and your saved viewer file (`launcher/exp7-viewer.html`) with the files on `ue6-main`. Old copies read the
 platform from `main`, which the fork does not have.
+
+**Since 1.8.223 the platform has no composer app** (it is an MCP App now), so parts 3, 8, 14 to 20 and 22 can't be done any more; skip them. Parts 6, 7
+and 9 to 13 need an app made from views before that.
 
 ## 1. The viewer: releases from `ue6-main`, and stored zoom levels (1.8.192, 1.8.199)
 
@@ -171,6 +174,10 @@ picture work. A layout app of your own says that it can't run there; in Safari i
 Replace a saved viewer file with the new `launcher/exp7-viewer.html` (put your own `CONTENT` back in it). In Mac Safari, iPhone Safari and the
 Shortcuts app, open it: Opening with something moving, then what was shared, with no white flash between. Turn the connection off and open it
 again; then press Try again with the connection on.
+
+## 28. The platform without its composer app (1.8.223)
+Run your shortcut and sign in: the platform opens on the Apps list with your own apps and no Composer. Open one, press Back, open another.
+Open a shared view in your viewer file: it looks as before.
 
 ## What to send back
 

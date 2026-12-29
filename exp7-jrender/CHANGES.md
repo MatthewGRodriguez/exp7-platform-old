@@ -1267,3 +1267,12 @@
 
 - `tools/pack_launcher.py` packs `launcher/exp7-viewer.html` too. `tests/layer-viewer.mjs`: its stand-in page has frames; the screens, what is handed
   over, a file saved before, what went wrong in plain words.
+
+## 2026-12-29 — exp7-platform 1.8.223: the platform's composer app is gone (tests, tools)
+
+- `tests/layer-userapps.mjs` (in the default run, in place of `composer`): what stays of `tests/layer-composer.mjs`, whose editor checks went
+  with the editor: view, group and art files, a person's app and all it runs, the Apps list as the start, nothing of the editor left.
+- `tests/layer-composer-mcp.mjs`: the box and artboard functions are the MCP app's own file, `exp7-composer-mcp/screen/geometry.js`
+  (0.7.1; `build/extract-geometry.mjs` is gone). The ones the platform draws with too must agree; the drags are checked by what they must do.
+- `ue/composer-13/exp7-bridge.py`: the bridge script, kept for `uecomposer` and `uebridge`. `tools/ue/make_skill.mjs` and
+  `ue/tools/capture_view.mjs` are gone: they read the composer from the lean. The Unreal plugin is unchanged and has nothing to talk to now.

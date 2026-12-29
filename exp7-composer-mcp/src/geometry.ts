@@ -1,4 +1,4 @@
-/* The composer's own box and artboard functions (Exp7ComposerGeometry), built from the lean by build/extract-geometry.mjs into
+/* The composer's own box and artboard functions (Exp7ComposerGeometry), screen/geometry.js, which the build copies to
  * dist/composer-geometry.js. The server checks every box with them; the screen moves boxes with them. */
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,7 @@ export interface Board { w: number; h: number }
 export interface Frame { s: number; ox: number; oy: number }
 export interface View { name: string; layers: { id: string; box: Box; depth: number }[]; board: Board }
 export interface Geometry {
-  LEAN_SHA256: string; ID: string; VERSION: number; MAX: number; NAME: number; BRIEF: number; IDS: RegExp;
+  ID: string; VERSION: number; MAX: number; NAME: number; BRIEF: number; IDS: RegExp;
   BOARD: { across: number; columns: number; part: number; tall: number; first: Board; presets: { id: string; name: string; w: number; h: number }[] };
   BOX: { max: number };
   boardWhy(b: unknown): string | null;

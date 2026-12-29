@@ -1,12 +1,12 @@
 /* Runs the Exp7 design-system test layers (docs/design-system.md section 9) against an exp7-platform lean file.
- *   node tests/run.mjs [static|bounds|screens|rollback|journeys|glyphs|art|xform|frames|paints|idle|views|chrome|journal|demo|app|states|lang|screensdata|perf|lower|exec|resident|keep|jfgpu|host|codec|viewer|testpage|paused|layouts|launcher|uecomposer|uebridge|ueskill|ueview|parity ...]
- *   (default: static bounds screens rollback journeys glyphs art xform frames paints idle views chrome journal demo app states lang screensdata composer perf lower exec resident keep jfgpu host codec viewer testpage paused layouts launcher uecomposer uebridge ueskill ueview)
+ *   node tests/run.mjs [static|bounds|screens|rollback|journeys|glyphs|art|xform|frames|paints|idle|views|chrome|journal|demo|app|states|lang|screensdata|userapps|perf|lower|exec|resident|keep|jfgpu|host|codec|viewer|testpage|paused|layouts|launcher|uecomposer|uebridge|ueskill|ueview|parity ...]
+ *   (default: static bounds screens rollback journeys glyphs art xform frames paints idle views chrome journal demo app states lang screensdata userapps perf lower exec resident keep jfgpu host codec viewer testpage paused layouts launcher uecomposer uebridge ueskill ueview)
  * EXP7_LEAN picks the lean file (default: ../exp7-platform/exp7-platform-lean.html, in this platform repo).
  * Exit code 1 when any check fails. */
 import { loadLean, leanPath, exposeEntries } from './lib/lean.mjs';
 import { print } from './lib/check.mjs';
 
-const want = process.argv.slice(2).length ? process.argv.slice(2) : ['static', 'bounds', 'screens', 'rollback', 'journeys', 'glyphs', 'art', 'xform', 'frames', 'paints', 'idle', 'views', 'chrome', 'journal', 'demo', 'app', 'states', 'lang', 'screensdata', 'composer', 'perf', 'lower', 'exec', 'resident', 'keep', 'planners', 'jfgpu', 'host', 'codec', 'viewer', 'testpage', 'paused', 'layouts', 'launcher', 'uecomposer', 'uebridge', 'ueskill', 'ueview'];
+const want = process.argv.slice(2).length ? process.argv.slice(2) : ['static', 'bounds', 'screens', 'rollback', 'journeys', 'glyphs', 'art', 'xform', 'frames', 'paints', 'idle', 'views', 'chrome', 'journal', 'demo', 'app', 'states', 'lang', 'screensdata', 'userapps', 'perf', 'lower', 'exec', 'resident', 'keep', 'planners', 'jfgpu', 'host', 'codec', 'viewer', 'testpage', 'paused', 'layouts', 'launcher', 'uecomposer', 'uebridge', 'ueskill', 'ueview'];
 /* load(o): a fresh lean window; o.patch changes the lean text first (in memory only) */
 const file = leanPath(), load = o => loadLean(file, { patch: s => exposeEntries(o && o.patch ? o.patch(s) : s) });
 console.log('Lean under test: ' + file);
@@ -30,7 +30,7 @@ for (const layer of want) {
   else if (layer === 'states') { const { layer5states } = await import('./layer5-states.mjs'); const c = await layer5states(load); print(c); failed += c.failed().length; }
   else if (layer === 'app') { const { layerApp } = await import('./layer5-app.mjs'); const c = await layerApp(load); print(c); failed += c.failed().length; }
   else if (layer === 'lang') { const { layerLang } = await import('./layer-lang.mjs'); const c = await layerLang(load); print(c); failed += c.failed().length; }
-  else if (layer === 'composer') { const { layerComposer } = await import('./layer-composer.mjs'); const c = await layerComposer(load); print(c); failed += c.failed().length; }
+  else if (layer === 'userapps') { const { layerUserApps } = await import('./layer-userapps.mjs'); const c = await layerUserApps(load); print(c); failed += c.failed().length; }
   else if (layer === 'screensdata') { const { layerScreensData } = await import('./layer-screens-data.mjs'); const c = await layerScreensData(load); print(c); failed += c.failed().length; }
   else if (layer === 'perf') { const { layerPerf } = await import('./layer-perf.mjs'); const c = await layerPerf(load); print(c); failed += c.failed().length; }
   else if (layer === 'lower') { const { layerLower } = await import('./layer-lower.mjs'); const c = await layerLower(load); print(c); failed += c.failed().length; }

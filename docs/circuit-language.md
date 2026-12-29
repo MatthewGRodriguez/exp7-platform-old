@@ -537,7 +537,19 @@ Exp7AtlasApps.fromFiles(files)  // [{ name, value, why }], value the file's JSON
 Exp7AtlasApps.FOLDER            // 'apps'; MAX_FILE 2 MiB; MAX_APPS 64
 ```
 
-### The composer (1.8.134, phase A3)
+### The composer (1.8.134, phase A3; removed in 1.8.223)
+
+> **Removed in 1.8.223.** Matthew, 2026-12-29: "not yet, first let's remove the composer app from the platform, since the composer is now a mcp app." The composer is
+> `exp7-composer-mcp` now, and its layouts open on the platform as layout apps ("Layout apps" below). From here to "Only the composer
+> opens", this page is the record of the app the platform had. What is still true of the platform:
+> - **View files** (`views/ID.json`, `exp7-view/6`), **group files** (`groups/ID.json`) and **art packs** (`art/SHA256.json`) in the atlas repo
+>   are read, checked and drawn exactly as these sections say. Nothing on the platform writes, changes or deletes them.
+> - **A person's app made from views** opens and runs as "A person's app runs" and the sections after it say: its circuit, screens, Fields,
+>   Buttons, dates, money and sealed backup. There is no Edit, Try it, Approve or Delete for one here.
+> - **No bridge.** The platform never asks 127.0.0.1:47807 for anything. Drafts in `~/Exp7/drafts` stay on that computer, read by nothing here.
+> - **Nothing owns `views`:** the built-in apps are Budget (paused) alone. An app that used the composer's write functions loads without them.
+> - **Zoom levels** (`levels/`) are no longer made. The viewer still uses the ones that are there.
+> - **The start:** with no app opened before, or the last one gone, the Apps list shows.
 
 The composer is the platform's built-in app for making views, from the apps talk (Matthew, 2026-11-29). It is an app like
 any other: its record (`id` `composer`, language 9) is in the `builtin-apps` block, it owns the atlas part `views`, and

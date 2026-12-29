@@ -12,7 +12,7 @@ test of that, on his Mac. It is a test, not a product, and it changes nothing in
     later, WGSL through Tint for the web platform).
   - Editor: Window > Exp7 view, or the console command `Exp7.OpenView`.
 - `fixtures/composer-setup-390.dl`: the composer's opening screen at 390 px, the draw list JRViews loads, captured from the
-  1.8.218 lean by `tools/capture_view.mjs` (made again 2026-12-22, after the setup prompt changed in 1.8.218). Made-up content only.
+  1.8.218 lean. The platform has no composer app since 1.8.223; the drawing is kept as a test picture. Made-up content only.
 - `native_check/`: loads that draw list into the runtime natively (no wasm) and dumps what a host draws. On Linux x86_64
   the vertices, group table, uniform and draw ranges are byte-identical to the shipped wasm's.
 - `tools/chrome_view.html`: the Chrome half of the comparison. It draws the same draw list with the JRender in `src/`, on
@@ -33,8 +33,6 @@ test of that, on his Mac. It is a test, not a product, and it changes nothing in
    `EXP7_UE_VIEW_UE=/tmp/exp7-view-ue.png EXP7_UE_VIEW_CHROME=/tmp/exp7-view-chrome.png node tests/run.mjs ueview`. It
    matches when the sizes match and pixels differ only on edges (both pictures change colour there). Both draw with 4x
    MSAA, so edges should differ little, and nothing inside a shape may.
-4. When the composer changes, capture the view again (`node ue/tools/capture_view.mjs 390 ue/fixtures/composer-setup-390.dl`);
-   the ueview tests fail until then.
 
 Rules kept: strict fail and carry on (a view whose files, fonts or draw list fail draws nothing, says why once in the log,
 and the editor carries on; the plugin is Mac-only by its allow list, so other platforms don't build it, rather than building

@@ -3,8 +3,8 @@
  * out). apppkg (the old Exp7 demo), budgetpkg (Budget's page) and Budget's own scripts and data (atlas, eval, budget-rules,
  * runtime-factory, exp7-views, views-host, budget-flows, art-budget-journal, screens-budget, journal-views) move from
  * exp7-platform-lean.html into exp7-platform/exp7-paused-apps.json, which the lean names by its SHA-256 (and each package by its
- * own). art-exp7-views stays: it is the composer's own art pack. The lean reads the file only when a paused app opens, or a Budget
- * copy or instance in the composer: from this computer if it was kept, else from GitHub at ue6-main, keeping it only if its SHA-256
+ * own). art-exp7-views stays: it is the views' own art pack. The lean reads the file only when a paused app opens:
+ * from this computer if it was kept, else from GitHub at ue6-main, keeping it only if its SHA-256
  * is the named one, and runs Budget's scripts once, in their order. Strict fail and carry on: a file that cannot be read, is not that
  * one, or whose script does not run, fails what asked for it alone, saying why; nothing is hashed, read or run at start.
  * Checked on the lean's own text and on its shell functions run with stand-ins for fetch and IndexedDB [MOCK]. */
@@ -23,7 +23,7 @@ export async function layerPaused(load) {
   C.ok('the lean says 1.8.201 or later', +ver >= 201, ver);
   const GB = ['atlas', 'eval', 'budget-rules', 'runtime-factory', 'exp7-views', 'views-host', 'budget-flows', 'art-budget-journal', 'screens-budget', 'journal-views'];
   C.ok('the lean holds no apppkg or budgetpkg block, and nothing reads one by id', !own.some(b => b.id === 'apppkg' || b.id === 'budgetpkg') && !/getElementById\("(apppkg|budgetpkg)"\)/.test(lean));
-  C.ok('the lean holds none of Budget\'s scripts or data (group B); the composer\'s art pack art-exp7-views stays', GB.every(n => !own.some(b => (b.key || b.id) === n)) && own.some(b => b.id === 'art-exp7-views'));
+  C.ok('the lean holds none of Budget\'s scripts or data (group B); the views\' art pack art-exp7-views stays', GB.every(n => !own.some(b => (b.key || b.id) === n)) && own.some(b => b.id === 'art-exp7-views'));
   const P = /const PAUSED_FILE=Object\.freeze\((\{[^}]*\})\);/.exec(sh), PF = P ? Function('return ' + P[1])() : null;
   C.ok('the lean names the paused file: MatthewGRodriguez/exp7-platform at ue6-main, exp7-platform/exp7-paused-apps.json, its SHA-256 and each package\'s',
     !!PF && PF.owner === 'MatthewGRodriguez' && PF.repo === 'exp7-platform' && PF.ref === 'ue6-main' && PF.path === 'exp7-platform/exp7-paused-apps.json' && ['sha256', 'apppkg', 'budgetpkg'].every(k => /^[0-9a-f]{64}$/.test(PF[k])), P && P[1]);
@@ -41,12 +41,12 @@ export async function layerPaused(load) {
   C.ok('the test loader puts the file\'s blocks back where they were, tagged, for the layers written for the whole document', ['apppkg', 'budgetpkg'].every(k => { const b = W.__blocks.find(x => x.id === k); return b && b.paused === k && b.code === J.packages[k].b64; })
     && J.blocks.every(x => { const b = W.__blocks.find(y => y.paused === x.name); return b && (b.code === x.code || x.name === 'journal-views' /* the runner's patch exposes entriesForDay there */); }) && W.__blocks.findIndex(b => b.paused === 'atlas') === W.__blocks.findIndex(b => b.key === 'jbp') + 1);
 
-  /* the trace, in Node: the lean alone (no paused file) loads with nothing failing, none of group B exists, and the composer, its
-     art pack, the circuit language and a kept atlas work */
+  /* the trace, in Node: the lean alone (no paused file) loads with nothing failing, none of group B exists, and what draws
+     views, its art pack, the circuit language and a kept atlas work */
   { const A = await loadLean(file, { noPaused: true }), FA = A.Exp7Fail;
     const globals = ['JAtlasModel', 'JAtlasEval', 'BudgetRules', 'JA_RUNTIME_FACTORY', 'JAtlas', 'JW', 'Exp7Views', 'JVS', 'JRO', 'BudgetFlows', 'Exp7Journal'];
     C.ok('[trace] the lean alone: nothing failed while it loaded, and none of group B\'s globals or data blocks exist', FA.records().length === 0 && globals.every(g => A[g] === undefined) && A.document.getElementById('screens-budget') === null && A.document.getElementById('art-budget-journal') === null, JSON.stringify([FA.records().slice(0, 3), globals.filter(g => A[g] !== undefined)]));
-    C.ok('[trace] ...the composer is open with its art pack (art-exp7-views), Budget is not', A.Exp7Apps.opened().includes('composer') && !A.Exp7Apps.opened().includes('budget') && !!A.Exp7Art.pack('composer') && A.Exp7Composer.VERSION === 13, JSON.stringify(A.Exp7Apps.opened()));
+    C.ok('[trace] ...what draws views is open with its art pack (art-exp7-views), Budget is not', A.Exp7Apps.opened().includes('composer') && !A.Exp7Apps.opened().includes('budget') && !!A.Exp7Art.pack('composer'), JSON.stringify(A.Exp7Apps.opened()));
     const L = A.Exp7Lang; await L.ready; FA.clear();
     const c = L.load('pausedtrace', 'atlas := struct{items:[string]int, total:int}\nAdd(K:string, N:int)<transacts><decides>:void =\n  set Atlas.items[K] = N\n  set Atlas.total += N\nE.Subscribe(Add)\n', [], ['items', 'total'], []);
     const K = c === FA.FAIL ? null : L.keep(c, { items: {}, total: 0 }), r = K ? K.fire('E', { K: 'a', N: 3 }) : null;
@@ -73,9 +73,9 @@ export async function layerPaused(load) {
   /* start: nothing is hashed or fetched */
   const start = sh.slice(sh.lastIndexOf('(async()=>{try{'));
   C.ok('at start the shell neither hashes a package nor reads the paused file (no sha256bytes, no pausedRead, no builtinText in the start)', !!start && !/sha256bytes|pausedRead|builtinText|appHtml/.test(start.slice(0, start.indexOf('catch(e){rec("startup"'))));
-  C.ok('only the paused apps (the demo, Budget\'s page and Budget\'s mount) and the composer\'s Budget copies and instances load the paused file', (sh.match(/await pausedLoad\(\)/g) || []).length === 5 && /async function builtinText\(\)\{if\(BUILTIN_TEXT===null\)\{const g=await pausedLoad\(\)/.test(sh) && /async function appHtml\(appId\)\{if\(appId==="budget"\)\{const g=await pausedLoad\(\)/.test(sh)
-    && /if\(slot==="budget"\)\{const P=await pausedLoad\(\);if\(P\.why\)/.test(sh) && /async function underPreview\(on\)\{[^\n]*\n const P=await pausedLoad\(\);if\(P\.why\)return no\(/.test(sh) && /async function composerAppLayout\(id\)\{[^\n]*\n[^\n]*\n const P=await pausedLoad\(\);if\(P\.why\)return composerNote\(/.test(sh));
-  C.ok('the shell names Exp7Journal only after loading the paused file', [...sh.matchAll(/window\.Exp7Journal/g)].every(m => /pausedLoad|pausedRun|underPreview|composerAppLayout|budgetRunFor/.test(sh.slice(Math.max(0, sh.lastIndexOf('\nasync function', m.index), sh.lastIndexOf('\nfunction', m.index)), m.index))));
+  C.ok('only the paused apps (the demo, Budget\'s page and Budget\'s mount) load the paused file', (sh.match(/await pausedLoad\(\)/g) || []).length === 3 && /async function builtinText\(\)\{if\(BUILTIN_TEXT===null\)\{const g=await pausedLoad\(\)/.test(sh) && /async function appHtml\(appId\)\{if\(appId==="budget"\)\{const g=await pausedLoad\(\)/.test(sh)
+    && /if\(slot==="budget"\)\{const P=await pausedLoad\(\);if\(P\.why\)/.test(sh));
+  C.ok('the shell names Exp7Journal only after loading the paused file', [...sh.matchAll(/window\.Exp7Journal/g)].every(m => /pausedLoad|pausedRun|budgetRunFor/.test(sh.slice(Math.max(0, sh.lastIndexOf('\nasync function', m.index), sh.lastIndexOf('\nfunction', m.index)), m.index))));
   C.ok('the fingerprint line says it is not read yet until a paused app opens (no MISMATCH before)', /M\.builtinDigestOK===true\?"ok":M\.builtinDigestOK===false\?"MISMATCH":"not read yet \(read when a paused app opens\)"/.test(sh) && /builtinDigestOK:null\}/.test(sh));
   C.ok('opening Budget\'s page that could not be read fails that app, saying why; the demo\'s missing package fails its mount', /t=await appHtml\("budget"\);st=\{active:\{label:g\.label\}\};if\(t==null\)\{M\.appMount=\{[^}]*error:"Budget's page could not be read \(see the failure records\)"/.test(sh) && /t=await pkgText\(st\.active\);if\(t==null\)\{rec\("app_mount","fail","package data missing"\);return\}/.test(sh));
 
