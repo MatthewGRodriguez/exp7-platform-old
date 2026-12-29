@@ -613,6 +613,14 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 06:10 CT, Claude (the launcher's screens are made in the composer)
+
+- PR #27 (1.8.220) is merged; the platform's Composer app was checked on Matthew's Mac first. Matthew: "do the launcher".
+- **Now:** `launcher/exp7-launcher.html` shows the layout `launcher` (`launcher/screens/launcher.exp7-app.json`), packed by `exp7-jrender/tools/pack_launcher.py`. **Run that tool whenever the lean's `layout-apps` block changes**, or the `launcher` tests fail.
+- **The key** stays in the launcher's own field over the box; no box gets it (tests, and 245 messages read in Chrome). `docs/distribution-launcher.md` "The launcher's screens".
+- The Budget and demo launchers are unchanged (their apps are paused). The platform is unchanged: no new version.
+- **Open:** opening the kept version without a key is only on the page for problems now, as the layout has it. **Next:** the viewer.
+
 ### 2026-12-28 23:55 CT, Claude (exp7-platform 1.8.220: the platform's own screens are made in the composer)
 
 - PR #26 is merged. Matthew: "ideally we should be able to make the platform with the composer", "The launcher, and viewer too". Layouts `platform`, `launcher` and `viewer` are drawn in his composer.

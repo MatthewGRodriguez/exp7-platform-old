@@ -1252,3 +1252,8 @@
 
 - `tests/layer-layouts.mjs`: the platform's own screens (the file and the lean agree, load nothing, hold no key field, put no colour in the
   shell's page) and `fill`. `tests/layer4-chrome.mjs`: `design-chrome`'s components only; `PlatformChromeJR` is out of the lean.
+
+## 2026-12-29 — the launcher's screens are a layout (tools, tests)
+
+- New `tools/pack_launcher.py`: puts the layout and the lean's `layout-apps` block into `launcher/exp7-launcher.html`; `--check` compares.
+- New `tests/layer-launcher.mjs` (`launcher`, in the default run): what is packed, the key field, the release read, the sealed boxes.

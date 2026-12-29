@@ -156,6 +156,12 @@ In Mac Safari and iPhone Safari: open the platform and sign in. Your GitHub pict
 menu; the arrow goes to Apps; pressing an app opens it. On the iPhone the bar runs up behind the clock and nothing is under the notch,
 also when it is turned on its side.
 
+## 25. The launcher's screens from the composer (2026-12-29)
+Replace your saved `launcher/exp7-launcher.html` with the new file. In Mac Safari and iPhone Safari (and Shortcuts if you open it there):
+press Create a key, come back, and see the line that asks you to paste it. Press the key field: the page should not zoom, and what you
+type stays inside the frame. Sign in: the platform opens. Then turn the connection off and open the launcher again: it should offer the
+version it kept.
+
 ## What to send back
 
 For each part, which device and browser, what you saw, and any line that says a fail. Part 4's JSON as it is.

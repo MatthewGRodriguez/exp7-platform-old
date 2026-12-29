@@ -254,6 +254,7 @@ the repo's root, beside `exp7-platform/` and `exp7-budget-studies/`). Exit code 
   art pack is assigned and `Exp7Lang` starts; `src/` matches `provenance/manifest.json`. Before it, the page ran the four
   data blocks as scripts: 4 SyntaxErrors, no art and no circuit module. Drawing is checked in Chrome on a Mac.
 - `layer-layouts.mjs` (1.8.219): layout apps: a file or a box that fails, the sealed frames, the public data repo; the platform's own screens and how they fill a window (1.8.220).
+- `layer-launcher.mjs` (2026-12-29): the launcher's screens: what is packed in it, the key field, the sealed boxes.
 - `layer-paused.mjs` (1.8.201): the paused apps' code out of the lean, into `exp7-paused-apps.json` beside it. Every other layer
   reads the lean with that file's blocks put back where they were (`tests/lib/lean.mjs` `withPaused`, or `EXP7_PAUSED` for
   another path); `loadLean(file, { noPaused: true })` loads the lean alone, as the trace checks do.
