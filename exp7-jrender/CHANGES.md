@@ -1282,3 +1282,8 @@
 - `tests/layer-composer-online.mjs`, a new layer `composeronline`: the composer over HTTP, its sign-in from the first 401 to signing out,
   what it refuses, its bounds with a clock of the test's own, and three composers saving one layout at the same moment.
 - `tests/layer-composer-mcp.mjs`: the phone's screen (shown in the chat, edited full screen), and that a computer has none of it.
+
+## 2026-12-29 — exp7-composer-mcp 0.9.0: Change this (tests)
+
+- `tests/layer-composer-mcp.mjs`: the changes a box keeps, which of them are still to make, what is refused, picking a box in Preview, the
+  message for one box, taking one back, and that a finished app holds none of it.

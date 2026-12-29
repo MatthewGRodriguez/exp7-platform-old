@@ -53,6 +53,8 @@ case "${1:-}" in
   status)
     for j in "$SERVER_JOB" "$TUNNEL_JOB"; do if launchctl print "$ME/$j" 2>/dev/null | grep -q "state = running"; then echo "$j: running"; else echo "$j: not running"; fi; done
     [ -f "$HOME_DIR/address" ] || exit 0
-    A="$(cat "$HOME_DIR/address")"; echo "$A without a sign-in: $(curl -s -o /dev/null -m 10 -w '%{http_code}' "$A" || true) (401 is right: up, and shut)" ;;
+    A="$(cat "$HOME_DIR/address")"; CODE="$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$A" || true)"
+    # this Mac is not one of Anthropic's addresses, so its own request is refused: that is the answer of a composer that is up
+    case "$CODE" in 403|401) echo "$A: up, and shut to all but Claude";; *) echo "$A: NOT answering as it should (it said $CODE): see $HOME_DIR/composer.log and tunnel.log";; esac ;;
   *) sed -n '2,10p' "$0"; exit 1 ;;
 esac

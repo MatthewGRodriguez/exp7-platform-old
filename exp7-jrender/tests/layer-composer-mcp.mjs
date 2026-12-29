@@ -30,6 +30,8 @@
  *   names and no others, and a data.json that does not read is left as it is.
  * - 0.8.0 (the phone): in a phone's chat the layout is shown and nothing on it moves, a tap opens it full screen, and there it is edited, clear
  *   of what the phone covers; a corner grabbed off its middle does not jump; a phone that can't show it full screen edits it in the chat.
+ * - 0.9.0 (Change this): a box keeps the changes asked for; only the ones not made yet are given to the agent, with what is built to make them
+ *   in; in Preview a tap picks the box and does not reach what is built there; Send this change names that box alone.
  * jsdom has no layout engine: the stage's size is given (640 wide), not measured, and pointer events are synthetic. A real
  * host (Claude Desktop) is checked by Matthew on his Mac. Made-up data only. */
 import { Checks } from './lib/check.mjs';
@@ -489,14 +491,43 @@ export async function layerComposerMcp() {
     C.ok('phone: in the chat it shows the layout, with a button to open it', !hidden('#openIt') && s.$('html').classList.contains('glance') && s.$('#gizmo').hidden && /Tap the layout/.test(s.$('#status').textContent));
     { const a = mid(el()); s.ptr(el(), 'pointerdown', a); s.ptr(el(), 'pointermove', [a[0] + 40, a[1] + 40]); s.ptr(el(), 'pointerup', [a[0] + 40, a[1] + 40]); await rest(80); C.ok('phone: a drag in the chat moves nothing', JSON.stringify(file()) === JSON.stringify(was)); }
     s.$('#stage').click(); await rest(80);
-    C.ok('phone: a tap opens it full screen, clear of what the phone covers, with the sheet under the artboard', s.got.modes.join() === 'fullscreen' && s.$('#app').className === 'full sheet' && s.$('#app').style.padding === '60px 0px 34px' && !hidden('#sheetTop') && hidden('#openIt') && s.$('#place').parentNode.id === 'panel', s.$('#app').className + ' ' + s.$('#app').style.padding);
+    C.ok('phone: a tap opens it full screen, clear of what the phone covers, with the sheet under the artboard', s.got.modes.join() === 'fullscreen' && s.$('#app').className === 'full sheet phone' && s.$('#app').style.padding === '60px 0px 34px' && !hidden('#sheetTop') && hidden('#openIt') && s.$('#place').parentNode.id === 'panel', s.$('#app').className + ' ' + s.$('#app').style.padding);
     { const a = mid(el()); s.ptr(el(), 'pointerdown', a); s.ptr(el(), 'pointermove', [a[0] + 40, a[1] + 40]); s.ptr(el(), 'pointerup', [a[0] + 40, a[1] + 40]); await rest(120); C.ok('phone: a drag there moves the box and saves it', file().x > was.x && file().y > was.y, JSON.stringify(file())); }
-    s.$('#sheetIt').click(); C.ok('phone: the sheet opens and closes', s.$('#app').className === 'full sheet up' && s.$('#sheetIt').getAttribute('aria-expanded') === 'true' && (s.$('#sheetIt').click(), s.$('#app').className === 'full sheet'));
+    s.$('#sheetIt').click(); C.ok('phone: the sheet opens and closes', s.$('#app').className === 'full sheet up phone' && s.$('#sheetIt').getAttribute('aria-expanded') === 'true' && (s.$('#sheetIt').click(), s.$('#app').className === 'full sheet phone'));
     { const touch = k => { const e = new s.w.Event(k, { bubbles: true, cancelable: true }); s.$('#stage').dispatchEvent(e); return e.defaultPrevented; }, edit = touch('touchmove'); s.$('#preview').click(); const look = touch('touchmove'); s.$('#preview').click(); C.ok('phone: the artboard keeps its touches from the page\'s scrolling, and Preview does not', edit && !look); }
     s.$('#mode').click(); await rest(80); C.ok('phone: back in the chat it only shows again', s.$('html').classList.contains('glance') && s.$('#place').parentNode.id === 'left'); C.ok('phone: no errors', s.got.errors.length === 0, s.got.errors.join('; '));
     const only = await open('phone', 402, undefined, { ...phone, availableDisplayModes: ['inline'] }); await only.until(() => only.$('.box')); C.ok('phone: with no full screen it is edited in the chat', only.$('#openIt').hidden && !only.$('html').classList.contains('glance'));
     const mac = await open('phone', 660); await mac.until(() => mac.$('.box')); C.ok('a computer has none of it', !mac.$('html').classList.contains('touch') && mac.$('#openIt').hidden && mac.$('#sheetTop').hidden && mac.$('#place').parentNode.id === 'left');
     mac.$('#list .pick').click(); { const i = mac.$('#gizmo i.corner:nth-of-type(3)'), b = file(), f = mid(el()); const from = [f[0], f[1]]; mac.ptr(i, 'pointerdown', from); mac.ptr(i, 'pointermove', [from[0] + 4, from[1]]); mac.ptr(i, 'pointermove', from); mac.ptr(i, 'pointerup', from); await rest(120); C.ok('a corner taken off its middle and brought back leaves the size as it was', Math.abs(file().w - b.w) <= 100 && Math.abs(file().h - b.h) <= 100, JSON.stringify([b, file()])); }
+  }
+
+  /* ---- 0.9.0: Change this ---- */
+  { await call('create_layout', { layout: 'alter', name: 'Alter' }); const at = path.join(data, 'alter', 'layout.json'), J = () => JSON.parse(fs.readFileSync(at, 'utf8')), read = async () => (await call('read_layout', { layout: 'alter' })).structuredContent;
+    const put = async f => { const r = await read(), l = structuredClone(r.layout); f(l); return call('save_layout', { layout: l, rev: r.rev }); }, build = async (box, ask, t) => call('write_result', { layout: 'alter', box, ask, kind: 'html', content: '<p>' + t + '</p>' });
+    await put(l => { l.boxes[0].brief = 'A red page'; }); let r = await read(); const plain = r.asks.box1; await build('box1', plain, 'red');
+    await put(l => { l.boxes[0].changes = ['Make it blue']; }); r = await read();
+    C.ok('a change asked for is given on its own, for what is built', JSON.stringify(r.changes) === '{"box1":["Make it blue"]}' && r.asks.box1 !== plain && r.results.box1.ask === plain, JSON.stringify(r.changes));
+    const blue = r.asks.box1; await put(l => { l.boxes[0].changes.push('Bigger words'); }); await build('box1', blue, 'blue'); r = await read();
+    C.ok('one asked for while the one before was made waits alone', JSON.stringify(r.changes) === '{"box1":["Bigger words"]}', JSON.stringify(r.changes));
+    await build('box1', r.asks.box1, 'big'); r = await read(); C.ok('made, none is left, and the box keeps them all', JSON.stringify(r.changes) === '{}' && r.layout.boxes[0].changes.length === 2);
+    await put(l => { l.boxes[0].brief = 'A round page'; }); r = await read(); C.ok('a new brief is a box to build, not to change', JSON.stringify(r.changes) === '{}' && r.asks.box1 !== r.results.box1.ask);
+    { const w = []; for (const c of [[], [''], ['x'.repeat(501)], Array(13).fill('x'), 'x', [1]]) { const before = fs.readFileSync(at, 'utf8'), x = await put(l => { l.boxes[0].changes = c; }); if (!x.isError || fs.readFileSync(at, 'utf8') !== before) w.push(JSON.stringify(c).slice(0, 20)); } C.ok('changes that are not 1 to 12 texts of 1 to 500 are refused', w.length === 0, w.join('; ')); }
+    await put(l => { l.boxes[0].brief = 'A red page'; delete l.boxes[0].changes; }); r = await read(); await build('box1', r.asks.box1, 'red'); C.ok('a box with no changes asks for what it did before 0.9.0', r.asks.box1 === plain);
+
+    const s = await open('alter', 660); await s.until(() => s.$('.box iframe'), 'what is built shows'); C.ok('Change this is offered in Preview only', s.$('#changeThis').hidden && (s.$('#preview').click(), !s.$('#changeThis').hidden));
+    s.$('.box').click(); C.ok('in Preview a tap picks nothing until Change this is pressed', s.$('#changeField').hidden); s.$('#changeThis').click(); C.ok('pressed, the boxes are what a tap is on', s.$('#stage').classList.contains('picking') && /Tap what/.test(s.$('#status').textContent));
+    s.$('.box').click(); C.ok('a tap on a box asks what should be different in it', !s.$('#changeField').hidden && s.$('#app').className.includes('changing') && /in Box 1/.test(s.$('#changeLabel').textContent) && !s.$('#stage').classList.contains('preview'));
+    s.$('#changeGo').click(); C.ok('nothing said, nothing sent', s.got.messages.length === 0 && /first/.test(s.$('#status').textContent));
+    s.$('#change').value = 'Make it green'; s.$('#change').dispatchEvent(new s.w.Event('input', { bubbles: true })); s.$('#changeNo').click(); s.$('#changeThis').click(); s.$('.box').click(); C.ok('the words are kept when it is left and opened again', s.$('#change').value === 'Make it green');
+    s.$('#changeGo').click(); await s.until(() => s.got.messages.length === 1, 'Send this change sends it');
+    C.ok('the message names that box alone, to change', s.got.messages[0]?.content[0].text === 'The Exp7 composer sent layout alter (Alter). To change: box1. Read it with read_layout.', s.got.messages[0]?.content[0].text);
+    C.ok('it is saved with the box, and Preview is back', J().boxes[0].changes.join() === 'Make it green' && s.$('#stage').classList.contains('preview') && s.$('#changeField').hidden);
+    r = await read(); await build('box1', r.asks.box1, 'green'); await s.until(() => /Built: the box/.test(s.$('#status').textContent), 'the changed box shows by itself');
+    s.$('#preview').click(); s.$('#changeIt').click(); C.ok('from the panel too, with what was asked before', !s.$('#changeField').hidden && /Make it green/.test(s.$('#changes').textContent) && /Made/.test(s.$('#changes').textContent));
+    s.$('#changes button').click(); await rest(120); C.ok('one can be taken back', J().boxes[0].changes === undefined); s.$('#undo').click(); await rest(120); C.ok('and Undo gives it again', J().boxes[0].changes?.join() === 'Make it green');
+    s.$('#changeNo').click(); C.ok('left from the panel, it stays in editing', !s.$('#stage').classList.contains('preview') && s.$('#changeField').hidden); C.ok('Change this: no errors', s.got.errors.length === 0, s.got.errors.join('; '));
+    const run = (l, op) => Md.run(G, l, op), l0 = J(), l1 = run(l0, { do: 'ask', id: 'box1', at: 1, text: 'Round' }); C.ok('a change saved whose answer was lost is not asked twice', run(l1, { do: 'ask', id: 'box1', at: 1, text: 'Round' }) === l1 && l1.boxes[0].changes.length === 2);
+    { const f = { ...J() }; f.boxes[0].changes = ['z']; await put(l => { l.boxes[0].changes = ['Private words']; }); const x = await call('finish_layout', { layout: 'alter' }); C.ok('a finished app holds none of it', !x.isError && !fs.readFileSync(path.join(data, 'alter', 'alter.exp7-app.json'), 'utf8').includes('Private words')); }
   }
 
   await client.close();

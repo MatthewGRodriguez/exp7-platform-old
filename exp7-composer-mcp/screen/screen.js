@@ -12,8 +12,8 @@
   var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600, ASK_MS = 3000, ASK_FOR = 30 * 60000, DATA_MS = 400, TAP = 'Tap the layout to edit it.', DRAG = 'Drag a box to move it. Changes save as you make them.';
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
-    asks: {}, results: {}, built: {}, preview: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {} };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.8.0' }, {}, { autoResize: true });
+    asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {} };
+  var app = new M.App({ name: 'Exp7 composer', version: '0.9.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
@@ -51,13 +51,13 @@
       if (st.wait.length) flush(); else { draw(); saved(); }
     }, function (e) { unsent(ops, e); });
   }
-  function take1(read) { st.rev = read.rev; st.failed = read.failed; st.asks = read.asks; st.results = read.results; }
+  function take1(read) { st.rev = read.rev; st.failed = read.failed; st.asks = read.asks; st.results = read.results; st.changes = read.changes; }
   /* unsent: the host did not pass it on. The ops wait; Try again, or the next change, sends them all */
   function unsent(ops, e) { st.wait = ops.concat(st.wait); st.saving = false; st.sendNext = false; $('again').hidden = false; say('Not saved yet: the host did not pass it on (' + e.message + ').', true); }
   function saved() {
     var notes = st.notes; st.notes = [];
     if (notes.length) { st.sendNext = false; say('Not saved: ' + notes.join('; ') + '. This is the layout as it is now.', true); return; }
-    if (st.sendNext) { st.sendNext = false; send(); return; }
+    if (st.sendNext) { var only = st.sendNext; st.sendNext = false; send(only === true ? undefined : only); return; }
     var none = Md.noBrief(st.layout), n = none.length === 1 ? called(none[0]) + ' still needs a brief.' : none.length ? none.length + ' boxes still need a brief.' : '';
     say(['Saved.', n, leftOut()].filter(Boolean).join(' '), st.failed.length > 0);
   }
@@ -100,6 +100,8 @@
   /* glance(): in the chat of a phone that can show it full screen, the layout is shown and a tap opens it. Editing happens there */
   function glance() { return st.phone && st.mode === 'inline' && st.modes.indexOf('fullscreen') >= 0; }
   function shape() {
+    /* what is in the line at the bottom comes first: the artboard gets the height that is left */
+    $('changeThis').hidden = !st.preview || !here().some(function (b) { return Lk.own(st.results, b.id); }); $('changeThis').textContent = st.picking ? 'Cancel' : 'Change this'; $('changeThis').setAttribute('aria-pressed', String(st.picking));
     var full = st.mode === 'fullscreen', C = document.documentElement.classList, look = glance(), n = full ? st.inset : { top: 0, right: 0, bottom: 0, left: 0 }, v = window.visualViewport;
     /* the keyboard covers the page without making it smaller: what is left is the visual viewport's. While it is up, the field has the room */
     var keys = full && st.phone && !!v && window.innerHeight - v.height > 120, typing = keys && /^(INPUT|TEXTAREA)$/.test(document.activeElement ? document.activeElement.tagName : '');
@@ -108,7 +110,7 @@
     var beside = Math.min(W - 220 - 32, (midH - 32) * ratio), under = Math.min(W - 32, (midH - 104 - 32) * ratio), sheet = st.phone && full && (typing || W - 220 < 120 || under > beside), stacked = !sheet && !(st.phone && full) && (W < 440 || (ratio > 0.8 && W < WIDE));
     C.toggle('touch', st.phone); C.toggle('glance', look);
     document.documentElement.style.overflow = full ? 'hidden' : '';
-    var inPanel = st.phone && full, app0 = $('app'); app0.className = (full ? 'full' : '') + (sheet ? ' sheet' : inPanel ? ' side' : '') + (sheet && (st.up || typing) ? ' up' : '') + (typing ? ' typing' : '');
+    var inPanel = st.phone && full, app0 = $('app'); app0.className = (full ? 'full' : '') + (sheet ? ' sheet' : inPanel ? ' side' : '') + (sheet && (st.up || typing) ? ' up' : '') + (typing ? ' typing' : '') + (inPanel ? ' phone' : '') + (changing() ? ' changing' : '');
     app0.style.height = ((stacked || look) && !full ? 'auto' : H + n.top + (keys ? 0 : n.bottom) + 'px'); app0.style.padding = full ? n.top + 'px ' + n.right + 'px ' + (keys ? 0 : n.bottom) + 'px ' + n.left + 'px' : '';
     app0.style.transform = keys && v.offsetTop ? 'translateY(' + v.offsetTop + 'px)' : '';
     $('main').className = stacked ? 'stacked' : ''; $('main').style.flexDirection = sheet ? 'column' : '';
@@ -126,7 +128,7 @@
     var L = st.layout, stage = $('stage'), f = st.frame = Md.boardFrame(G, L, stage.clientWidth, stage.clientHeight), a = G.boardRect(L.board);
     tabs(); $('undo').disabled = !st.undo.length;
     Object.assign($('board').style, { left: f.ox + 'px', top: f.oy + 'px', width: a[2] * f.s + 'px', height: a[3] * f.s + 'px' });
-    stage.classList.toggle('preview', st.preview); $('preview').setAttribute('aria-pressed', String(st.preview));
+    stage.classList.toggle('preview', st.preview); stage.classList.toggle('picking', st.picking); $('preview').setAttribute('aria-pressed', String(st.preview));
     var picked = st.preview || glance() ? [] : selBoxes().map(function (b) { return b.id; }), old = {};
     Array.prototype.forEach.call(stage.querySelectorAll('.box'), function (e) { old[e.dataset.id] = e; });
     /* one element a box, kept between draws; the front box is last. What is built on the other pages is there too, out of sight, and
@@ -239,7 +241,7 @@
         var p = button('pick', b.name, function () { pick({ box: b.id }); }); p.dataset.key = 'box ' + b.id; p.setAttribute('aria-pressed', String(on)); row.appendChild(p);
         if (off) { var k = button('plain', 'Bring back', function () { change({ do: 'move', boxes: [{ id: b.id, was: b.box, to: Md.back(G, st.layout, b) }] }); }); k.dataset.key = 'back ' + b.id; row.appendChild(k); }
         else {
-          var is = Md.state(b, st.asks, st.results), t = is === 'none' ? 'No brief' : st.watch && st.watch.ids.indexOf(b.id) >= 0 && is !== 'built' ? 'Building…' : is === 'old' ? 'Brief changed' : '';
+          var is = Md.state(b, st.asks, st.results, st.changes), t = is === 'none' ? 'No brief' : st.watch && st.watch.ids.indexOf(b.id) >= 0 && is !== 'built' ? 'Building…' : is === 'change' ? 'Change waiting' : is === 'old' ? 'Brief changed' : '';
           if (t) { var s = document.createElement('span'); s.textContent = t; row.appendChild(s); }
         }
         box.appendChild(row);
@@ -273,7 +275,41 @@
     $('briefLabel').textContent = b ? 'Brief' : g ? 'Brief for the whole group' : 'Brief for page ' + (Md.pages(st.layout).indexOf(st.page) + 1);
     if (b || g) fill($('boxName'), (b || g).name);
     fill($('brief'), b ? b.brief : g ? g.brief || '' : Md.pageBrief(st.layout, st.page)); if (b) images(b);
+    var c = changing(); $('changeIt').hidden = !b || !Lk.own(st.results, b.id); $('changeField').hidden = !c; if (c) asked(c);
   }
+  /* ---- Change this: what to have different in a built box, sent for that box alone. Its words are kept, box by box, till they are sent ---- */
+  function changing() { var b = selBox(); return b && st.changing === b.id && !st.preview && !glance() && Lk.own(st.results, b.id) ? b : null; }
+  function wordsOf(b) { return st.layout.id + '/' + b.id; }
+  /* asked(b): the changes asked for before, the last first, each with whether it is made yet; one can be taken back */
+  function asked(b) {
+    $('changeLabel').textContent = 'What should be different in ' + b.name + '?'; var v = st.words[wordsOf(b)] || ''; if ($('change').value !== v) $('change').value = v;
+    var all = b.changes || [], is = Md.state(b, st.asks, st.results, st.changes), open = is === 'change' ? st.changes[b.id].length : is === 'built' ? 0 : all.length, box = $('changes'), key = JSON.stringify([wordsOf(b), all, open]); if (box.dataset.shows === key) return; box.dataset.shows = key; box.replaceChildren();
+    all.map(function (c, i) { return [c, i]; }).reverse().forEach(function (p) {
+      var d = document.createElement('div'), s = document.createElement('span'), m = document.createElement('small'), x = button('plain', '×', function () { change({ do: 'unask', id: b.id, at: p[1], text: p[0] }); });
+      s.textContent = p[0]; m.textContent = p[1] >= all.length - open ? 'Waiting' : 'Made'; x.setAttribute('aria-label', 'Take back: ' + p[0]); d.append(s, m, x); box.appendChild(d);
+    });
+  }
+  /* begin(b, from): its words are asked for. from: it was picked in Preview, which comes back after */
+  function begin(b, from) {
+    take(true); st.preview = false; st.picking = false; st.grouping = false; st.sel = { box: b.id }; st.changing = b.id; st.from = from; st.up = true; if (glance()) mode('fullscreen');
+    draw(); $('panel').scrollTop = 0; $('change').focus(); say('Say what should be different in ' + b.name + '.');
+  }
+  function end() { st.changing = null; st.up = false; if (st.from) st.preview = true; st.from = false; if (document.activeElement === $('change')) $('change').blur(); draw(); }
+  $('change').maxLength = Md.CHANGE;
+  $('change').addEventListener('input', function () { var b = changing(); if (b) st.words[wordsOf(b)] = $('change').value; });
+  $('changeIt').addEventListener('click', function () { var b = selBox(); if (b) begin(b, false); });
+  $('changeNo').addEventListener('click', function () { end(); say('Nothing was sent.'); });
+  $('changeGo').addEventListener('click', function () {
+    var b = changing(); if (!b) return; var words = $('change').value.trim(); if (!words) { say('Say what should be different first.', true); $('change').focus(); return; }
+    st.sendNext = b.id; if (!change({ do: 'ask', id: b.id, at: (b.changes || []).length, text: words })) { st.sendNext = false; return; }
+    delete st.words[wordsOf(b)]; end();
+  });
+  $('changeThis').addEventListener('click', function () { st.picking = !st.picking; draw(); say(st.picking ? 'Tap what you want changed.' : 'Preview: what is built, live. Press the eye again to edit.'); });
+  /* in Preview, a tap while picking is on a box, not in what is built there */
+  $('stage').addEventListener('click', function (ev) {
+    if (!st.picking) return; var e = ev.target.closest('.box'), b = e && Md.boxOf(st.layout, e.dataset.id); if (!b) return;
+    ev.stopImmediatePropagation(); if (Lk.own(st.results, b.id)) begin(b, true); else say('Nothing is built in ' + b.name + ' yet.', true);
+  });
   function numbers() {
     var b = selBox(), x = b && shown(b);
     ['x', 'y', 'w', 'h', 'turn'].forEach(function (k) { var e = $('n' + k); e.disabled = !b; if (document.activeElement !== e || st.drag) e.value = b ? String(x[k]) : ''; });
@@ -430,19 +466,20 @@
   document.addEventListener('paste', function (ev) { var f = Array.prototype.filter.call(ev.clipboardData ? ev.clipboardData.files : [], function (x) { return /^image\//.test(x.type); })[0]; if (f && selBox()) { ev.preventDefault(); addImage(f); } });
 
   /* ---- Send ---- */
-  function send() {
-    var go = Md.toBuild(st.layout, st.asks, st.results).map(function (b) { return b.id; });
+  /* send(only): every box that has something to build or change, or that one box */
+  function send(only) {
+    var go = Md.toBuild(st.layout, st.asks, st.results, st.changes).map(function (b) { return b.id; }).filter(function (id) { return !only || id === only; });
     if (!go.length) { say(Md.noBrief(st.layout).length === st.layout.boxes.length ? 'Nothing to build: no box has a brief.' : 'Nothing to build: every box with a brief is built. Change a brief to have it built again.'); return; }
-    var t = Md.sendText(st.layout, st.asks, st.results);
+    var t = Md.sendText(st.layout, st.asks, st.results, st.changes, only);
     app.sendMessage({ role: 'user', content: [{ type: 'text', text: t }] }).then(function (r) {
-      var none = Md.noBrief(st.layout); if (!(r && r.isError)) watch(go);
+      var none = only ? [] : Md.noBrief(st.layout); if (!(r && r.isError)) watch(go);
       say(r && r.isError ? 'The host did not take the message.' : 'Sent.' + (none.length ? ' Skipped, with no brief: ' + none.map(called).join(', ') + '.' : ''), !!(r && r.isError));
     }, function (e) { say('The host did not take the message: ' + e.message, true); });
   }
-  /* watch(ids): ask what is built until every box sent is, for half an hour at most. look(): once. What changed elsewhere in the
+  /* watch(ids): ask what is built until every box sent is (these, and the ones sent before that are not yet), for half an hour at most. look(): once. What changed elsewhere in the
    * layout shows too, when nothing of ours waits */
   function watch(ids) {
-    var w = st.watch = { ids: ids, until: Date.now() + ASK_FOR }; draw();
+    var before = st.watch ? st.watch.ids.filter(function (id) { return ids.indexOf(id) < 0 && Md.toBuild(st.layout, st.asks, st.results, st.changes).some(function (b) { return b.id === id; }); }) : [], w = st.watch = { ids: before.concat(ids), until: Date.now() + ASK_FOR }; draw();
     (function again() { setTimeout(function () { if (st.watch !== w) return; if (Date.now() > w.until) { st.watch = null; draw(); return; } look().then(again); }, ASK_MS); })();
   }
   function look() {
@@ -450,15 +487,15 @@
     return tool('read_layout', { layout: id }).then(function (r) {
       if (r.isError || st.open !== id || st.asked !== asked || st.saving || st.wait.length || st.typing || st.drag) return;
       var n = r.structuredContent, w = st.watch;
-      if (n.rev !== st.rev) show(n); else if (Md.same(n.results, st.results)) return; else { take1(n); draw(); }
-      if (w && !Md.toBuild(st.layout, st.asks, st.results).some(function (b) { return w.ids.indexOf(b.id) >= 0; })) { st.watch = null; draw(); say('Built: ' + (w.ids.length === 1 ? 'the box' : 'all ' + w.ids.length + ' boxes') + ' you sent.'); }
+      if (n.rev !== st.rev) show(n); else if (Md.same(n.results, st.results) && Md.same(n.asks, st.asks)) return; else { take1(n); draw(); }
+      if (w && !Md.toBuild(st.layout, st.asks, st.results, st.changes).some(function (b) { return w.ids.indexOf(b.id) >= 0; })) { st.watch = null; draw(); say('Built: ' + (w.ids.length === 1 ? 'the box' : 'all ' + w.ids.length + ' boxes') + ' you sent.'); }
     }, function () { /* the next look finds out */ });
   }
   document.addEventListener('visibilitychange', function () { if (document.hidden) store(); else if (st.layout) { look(); if (st.data[st.layout.id]) pull(st.layout.id); } });
   window.addEventListener('pagehide', store);
   /* the host closes the composer: what is not saved yet goes first */
   app.onteardown = function () { take(true); return store().then(function () { return {}; }); };
-  $('preview').addEventListener('click', function () { take(true); st.preview = !st.preview; st.grouping = false; draw(); say(st.preview ? 'Preview: what is built, live. Press the eye again to edit.' : 'Back to editing.'); });
+  $('preview').addEventListener('click', function () { take(true); st.preview = !st.preview; st.picking = false; st.changing = null; st.from = false; st.grouping = false; draw(); say(st.preview ? 'Preview: what is built, live. Press the eye again to edit.' : 'Back to editing.'); });
 
   /* ---- layouts: a tab each ---- */
   function layouts() { tool('list_layouts', {}).then(function (r) { if (!r.isError) { st.layouts = r.structuredContent.layouts; tabs(); } }, function () { /* the open one is shown all the same */ }); }
