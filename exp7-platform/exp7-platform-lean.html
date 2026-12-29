@@ -16568,7 +16568,7 @@ $("imp").onclick=lock(importPkg);$("act").onclick=lock(activateTrial);$("keep").
 (async()=>{try{
  if(VIEWER){await viewerOpen();rec("startup","info",{shellVersion:SHELL_VERSION,mode:"viewer",viewer:VIEWER.owner+"/"+VIEWER.repo,kind:VIEWER.kind,id:VIEWER.id||VIEWER.path});return}
  await dbOpen();let st=await pkgState();if(st.trial){await revert("trial was not kept");st=await pkgState()}
- setAvatar(null,null);await pkgStatus();await showProfiles();await renderUI();
+ /* a key the launcher gave can be signed in by now: who that is stays (1.8.221) */setAvatar(S.avatarUrl,S.login);await pkgStatus();await showProfiles();await renderUI();
  const appId=await resolveLastAppId();{const a=availableApps().find(x=>x.id===appId);platStart(a?{id:a.id,name:a.label}:undefined)}
  await openApp(appId,{auto:true});platOpened(appId);
  rec("startup","info",{shellVersion:SHELL_VERSION,builtinFingerprintOK:M.builtinDigestOK,lastAppId:appId,syncScope:"exp7 proposal-ops only; budget local-IDB only"})}
