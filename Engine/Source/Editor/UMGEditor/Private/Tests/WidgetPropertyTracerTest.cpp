@@ -30,6 +30,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet/KismetTextLibrary.h"
 #include "Misc/AutomationTest.h"
+#include "Tests/ScopedFakePackageSave.h"
 #include "UObject/SoftObjectPath.h"
 #include "WidgetBlueprint.h"
 
@@ -1198,6 +1199,17 @@ void FWidgetPropertyTracerTest::Define()
 			{
 				TestEqual(TEXT("Conflict"), Result.Flags[0].Kind, EWidgetPropertyOverrideFlagKind::Conflict);
 				TestTrue(TEXT("recommendation names the variant resolver, not a branch condition"), Result.Flags[0].Recommendation.Contains(TEXT("IUserWidgetVariantResolver")));
+			}
+
+			{
+				// The variant class is native, so it is already loaded and is used while a package is saving.
+				UE::Automation::FScopedFakePackageSave Save;
+				const FWidgetPropertyOverrideResult ResultDuringSave = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Caption"));
+				TestEqual(TEXT("two Chains rows while a package is saving"), ResultDuringSave.Chains.Num(), 2);
+				if (ResultDuringSave.Chains.Num() == 2)
+				{
+					TestEqual(TEXT("Order 1 VariantResolver while a package is saving"), ResultDuringSave.Chains[1].Source, EWidgetPropertyAssignmentSource::VariantResolver);
+				}
 			}
 		});
 

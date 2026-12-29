@@ -27,6 +27,7 @@
 #include "Kismet/KismetTextLibrary.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/PackageName.h"
 #include "MVVMBlueprintFunctionReference.h"
 #include "MVVMBlueprintPin.h"
@@ -37,9 +38,11 @@
 #include "MVVMEditorSubsystem.h"
 #include "MVVMPropertyPath.h"
 #include "MVVMViewModelBase.h"
+#include "Tests/ScopedFakePackageSave.h"
 #include "Types/MVVMFieldVariant.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "UObject/UObjectHash.h"
 #include "WidgetBlueprint.h"
 
 BEGIN_DEFINE_SPEC(
@@ -632,6 +635,22 @@ void FWidgetConnectionMapperMVVMTest::Define()
 			TestTrue(TEXT("status is Misconfigured"), Row->Status == EWidgetConnectionStatus::Misconfigured);
 			TestTrue(TEXT("fixability is Fixable"), Row->Fixability == EWidgetConnectionFixability::Fixable);
 			TestTrue(TEXT("fix names the conversion function the editor would assign"), Row->Fix.Contains(TEXT("'KismetTextLibrary::Conv_IntToText'")));
+
+			{
+				UE::Automation::FScopedFakePackageSave Save;
+				const FWidgetConnectionMapResult ResultDuringSave = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
+				const FWidgetConnectionEntry* RowDuringSave = ResultDuringSave.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
+				{
+					return Entry.Kind == EWidgetConnectionKind::VMFieldBinding && Entry.ConnectionName == TEXT("TestField");
+				});
+				TestNotNull(TEXT("TestField row found while a package is saving"), RowDuringSave);
+				if (RowDuringSave)
+				{
+					TestTrue(TEXT("status is Misconfigured while a package is saving"), RowDuringSave->Status == EWidgetConnectionStatus::Misconfigured);
+					TestTrue(TEXT("fixability is Unknown while a package is saving"), RowDuringSave->Fixability == EWidgetConnectionFixability::Unknown);
+					TestTrue(TEXT("fix says no conversion function is searched for during a save"), RowDuringSave->Fix.Contains(TEXT("while a package is saving")));
+				}
+			}
 		});
 
 		It("a VM field bound through a conversion function reports one Connected row naming its ViewModel and source field", [this]()
@@ -675,6 +694,20 @@ void FWidgetConnectionMapperMVVMTest::Define()
 			TestEqual(TEXT("ViewModel names the bound context"), Row.ViewModel, ViewModelContext->GetViewModelName().ToString());
 			TestEqual(TEXT("widget"), Row.Widget, FString(TEXT("Solo")));
 			TestTrue(TEXT("no fix suggested"), Row.Fix.IsEmpty());
+
+			{
+				UE::Automation::FScopedFakePackageSave Save;
+				const FWidgetConnectionMapResult ResultDuringSave = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
+				const FWidgetConnectionEntry* RowDuringSave = ResultDuringSave.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
+				{
+					return Entry.Kind == EWidgetConnectionKind::VMFieldBinding && Entry.ConnectionName == TEXT("TestField");
+				});
+				TestNotNull(TEXT("TestField row found while a package is saving"), RowDuringSave);
+				if (RowDuringSave)
+				{
+					TestTrue(TEXT("the converted binding is still Connected while a package is saving"), RowDuringSave->Status == EWidgetConnectionStatus::Connected);
+				}
+			}
 		});
 
 		It("a mismatched-type VM field binding with no available conversion function reports Misconfigured/Unbridgeable", [this]()
@@ -1119,6 +1152,13 @@ void FWidgetConnectionMapperMVVMTest::Define()
 				}
 			}
 
+			{
+				// The referencing Widget Blueprint is already loaded, so a package write must not stop it being mapped.
+				UE::Automation::FScopedFakePackageSave Save;
+				const FViewModelConnectionMapResult ResultDuringSave = UWidgetBlueprintEditorSubsystem::Get()->GetViewModelConnectionMap(TSubclassOf<UMVVMViewModelBase>(ViewModelBPA->GeneratedClass));
+				TestEqual(TEXT("one referencing widget found for VM_A while a package is saving"), ResultDuringSave.AvailableWidgetCount, 1);
+			}
+
 			const FViewModelConnectionMapResult ResultB = UWidgetBlueprintEditorSubsystem::Get()->GetViewModelConnectionMap(TSubclassOf<UMVVMViewModelBase>(ViewModelBPB->GeneratedClass));
 			TestEqual(TEXT("one referencing widget found for VM_B"), ResultB.AvailableWidgetCount, 1);
 			if (ResultB.Widgets.Num() == 1)
@@ -1363,6 +1403,154 @@ void FWidgetConnectionMapperMVVMTest::Define()
 			{
 				return Widget.WidgetPath == ModuleOnlyPath;
 			}));
+
+			{
+				// Both widgets are loaded, so a package write maps the user and still drops the module-only widget.
+				UE::Automation::FScopedFakePackageSave Save;
+				const FViewModelConnectionMapResult ResultDuringSave = UWidgetBlueprintEditorSubsystem::Get()->GetViewModelConnectionMap(UWidgetConnectionMapperTestViewModel::StaticClass());
+				TestTrue(TEXT("the widget that uses the native ViewModel is found while a package is saving"), ResultDuringSave.Widgets.ContainsByPredicate([&NativeUserPath](const FViewModelWidgetConnections& Widget)
+				{
+					return Widget.WidgetPath == NativeUserPath;
+				}));
+				TestFalse(TEXT("a widget that does not use the ViewModel is not returned while a package is saving"), ResultDuringSave.Widgets.ContainsByPredicate([&ModuleOnlyPath](const FViewModelWidgetConnections& Widget)
+				{
+					return Widget.WidgetPath == ModuleOnlyPath;
+				}));
+			}
+		});
+
+		It("returns no widgets while a package is saving when a referencing Widget Blueprint would have to load", [this]()
+		{
+			UMVVMEditorSubsystem* Subsystem = GetMVVMSubsystem();
+			TestNotNull(TEXT("MVVM editor subsystem available"), Subsystem);
+			if (!Subsystem)
+			{
+				return;
+			}
+
+			UBlueprint* ViewModelBP = MakeViewModelBlueprint(TEXT("WBP_ConnMapperTest_UnloadedVM_"));
+			TestNotNull(TEXT("ViewModelBP created"), ViewModelBP);
+			if (!ViewModelBP || !ViewModelBP->GeneratedClass)
+			{
+				return;
+			}
+
+			TArray<FString> SavedFilePaths;
+			SaveTestPackage(ViewModelBP, SavedFilePaths);
+
+			// One referencer stays loaded and one is unloaded, so the loaded one cannot survive the refusal whichever is mapped first.
+			UWidgetBlueprint* LoadedReferencer = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_LoadedReferencer_"), TestCounter);
+			UWidgetBlueprint* UnloadedReferencer = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_UnloadedReferencer_"), TestCounter);
+			TestNotNull(TEXT("LoadedReferencer created"), LoadedReferencer);
+			TestNotNull(TEXT("UnloadedReferencer created"), UnloadedReferencer);
+			if (!LoadedReferencer || !UnloadedReferencer)
+			{
+				return;
+			}
+			for (UWidgetBlueprint* Referencer : { LoadedReferencer, UnloadedReferencer })
+			{
+				Subsystem->RequestView(Referencer);
+				Subsystem->AddViewModel(Referencer, ViewModelBP->GeneratedClass);
+				FKismetEditorUtilities::CompileBlueprint(Referencer);
+				FAssetRegistryModule::AssetCreated(Referencer);
+				SaveTestPackage(Referencer, SavedFilePaths);
+			}
+			TestEqual(TEXT("3 packages saved"), SavedFilePaths.Num(), 3);
+			if (SavedFilePaths.Num() != 3)
+			{
+				return;
+			}
+			IAssetRegistry::Get()->ScanFilesSynchronous(SavedFilePaths, /*bForceRescan=*/true);
+
+			const TWeakObjectPtr<UPackage> UnloadedPackage = UnloadedReferencer->GetPackage();
+			ForEachObjectWithPackage(UnloadedPackage.Get(), [](UObject* Object)
+			{
+				Object->ClearFlags(RF_Standalone);
+				return true;
+			});
+			UnloadedReferencer = nullptr;
+			// The undo history references the objects AddViewModel changed. Resetting it also clears an interactive editor's undo history.
+			GEditor->ResetTransaction(FText::FromString(TEXT("Unload a test referencer")));
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			TestFalse(TEXT("the unloaded referencer's package was collected"), UnloadedPackage.IsValid());
+			if (UnloadedPackage.IsValid())
+			{
+				return;
+			}
+
+			{
+				UE::Automation::FScopedFakePackageSave Save;
+				const FViewModelConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetViewModelConnectionMap(ViewModelBP->GeneratedClass.Get());
+				TestEqual(TEXT("no widgets are returned when a referencer would have to load"), Result.Widgets.Num(), 0);
+				TestEqual(TEXT("no widgets are counted when a referencer would have to load"), Result.AvailableWidgetCount, 0);
+			}
+
+			const FViewModelConnectionMapResult ResultAfterSave = UWidgetBlueprintEditorSubsystem::Get()->GetViewModelConnectionMap(ViewModelBP->GeneratedClass.Get());
+			TestEqual(TEXT("both referencers are mapped once the save ends"), ResultAfterSave.Widgets.Num(), 2);
+		});
+
+		It("returns no widgets while a referencing Widget Blueprint's own package is saving, on this thread or another", [this]()
+		{
+			UMVVMEditorSubsystem* Subsystem = GetMVVMSubsystem();
+			TestNotNull(TEXT("MVVM editor subsystem available"), Subsystem);
+			if (!Subsystem)
+			{
+				return;
+			}
+
+			UBlueprint* ViewModelBP = MakeViewModelBlueprint(TEXT("WBP_ConnMapperTest_SavingVM_"));
+			TestNotNull(TEXT("ViewModelBP created"), ViewModelBP);
+			if (!ViewModelBP || !ViewModelBP->GeneratedClass)
+			{
+				return;
+			}
+
+			TArray<FString> SavedFilePaths;
+			SaveTestPackage(ViewModelBP, SavedFilePaths);
+
+			// A second referencer is mapped too, so it cannot survive the refusal whichever is mapped first.
+			UWidgetBlueprint* SavingReferencer = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_SavingReferencer_"), TestCounter);
+			UWidgetBlueprint* OtherReferencer = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_OtherReferencer_"), TestCounter);
+			TestNotNull(TEXT("SavingReferencer created"), SavingReferencer);
+			TestNotNull(TEXT("OtherReferencer created"), OtherReferencer);
+			if (!SavingReferencer || !OtherReferencer)
+			{
+				return;
+			}
+			for (UWidgetBlueprint* Referencer : { SavingReferencer, OtherReferencer })
+			{
+				Subsystem->RequestView(Referencer);
+				Subsystem->AddViewModel(Referencer, ViewModelBP->GeneratedClass);
+				FKismetEditorUtilities::CompileBlueprint(Referencer);
+				FAssetRegistryModule::AssetCreated(Referencer);
+				SaveTestPackage(Referencer, SavedFilePaths);
+			}
+			TestEqual(TEXT("3 packages saved"), SavedFilePaths.Num(), 3);
+			if (SavedFilePaths.Num() != 3)
+			{
+				return;
+			}
+			IAssetRegistry::Get()->ScanFilesSynchronous(SavedFilePaths, /*bForceRescan=*/true);
+
+			UPackage* SavingPackage = SavingReferencer->GetPackage();
+			{
+				// A save on another thread marks the package without setting this thread's saving flag.
+				SavingPackage->SetPackageFlags(PKG_IsSaving);
+				ON_SCOPE_EXIT
+				{
+					SavingPackage->ClearPackageFlags(PKG_IsSaving);
+				};
+				const FViewModelConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetViewModelConnectionMap(ViewModelBP->GeneratedClass.Get());
+				TestEqual(TEXT("no widgets are returned while another thread saves a referencer's package"), Result.Widgets.Num(), 0);
+			}
+			{
+				UE::Automation::FScopedFakePackageSave Save(SavingPackage);
+				const FViewModelConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetViewModelConnectionMap(ViewModelBP->GeneratedClass.Get());
+				TestEqual(TEXT("no widgets are returned while this thread saves a referencer's package"), Result.Widgets.Num(), 0);
+			}
+
+			const FViewModelConnectionMapResult ResultAfterSave = UWidgetBlueprintEditorSubsystem::Get()->GetViewModelConnectionMap(ViewModelBP->GeneratedClass.Get());
+			TestEqual(TEXT("both referencers are mapped once the save ends"), ResultAfterSave.Widgets.Num(), 2);
 		});
 	});
 }
