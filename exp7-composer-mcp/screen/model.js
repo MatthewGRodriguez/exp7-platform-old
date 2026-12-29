@@ -9,6 +9,12 @@
   function boxOf(L, id) { return L.boxes.filter(function (b) { return b.id === id; })[0]; }
   function groupOf(L, id) { return (L.groups || []).filter(function (g) { return g.id === id; })[0]; }
   function members(L, gid) { return L.boxes.filter(function (b) { return b.group === gid; }); }
+  /* pages: a layout with pages lists their ids, and each box is on one of them; a layout without is one page, '' here. pageOf(b):
+   * the page a box is on. on(L, p): the boxes of page p, front first. The list and the depths run through the whole layout, so a
+   * page keeps its order whatever happens on another */
+  function pages(L) { return L.pages || ['']; }
+  function pageOf(b) { return b.page === undefined ? '' : b.page; }
+  function on(L, p) { return L.boxes.filter(function (b) { return pageOf(b) === p; }); }
   function without(o, k) { var c = Object.assign({}, o); delete c[k]; return c; }
 
   /* built(G, L, boxes, groups): the layout with these boxes and groups. A group of fewer than 2 goes. Depths stay when the
@@ -22,10 +28,10 @@
     return out;
   }
   function put(G, L, id, f) { return built(G, L, L.boxes.map(function (b) { return b.id === id ? f(b) : b; }), L.groups); }
-  /* units(L): the list as it is stacked: a box alone, or a run of one group's boxes */
-  function units(L) {
+  /* units(boxes): one page's boxes as they are stacked: a box alone, or a run of one group's boxes */
+  function units(boxes) {
     var out = [];
-    L.boxes.forEach(function (b) { var u = out[out.length - 1]; if (b.group !== undefined && u && u.group === b.group) u.boxes.push(b); else out.push({ group: b.group, boxes: [b] }); });
+    boxes.forEach(function (b) { var u = out[out.length - 1]; if (b.group !== undefined && u && u.group === b.group) u.boxes.push(b); else out.push({ group: b.group, boxes: [b] }); });
     return out;
   }
   function flat(us) { return us.reduce(function (a, u) { return a.concat(u.boxes); }, []); }
@@ -63,6 +69,7 @@
     },
     add: function (G, L, op) {
       if (boxOf(L, op.box.id)) return same(without(boxOf(L, op.box.id), 'depth'), without(op.box, 'depth')) ? L : 'there is another box ' + op.box.id;
+      if (pages(L).indexOf(pageOf(op.box)) < 0) return 'the page of ' + op.box.name + ' is gone';
       if (L.boxes.length >= G.MAX) return 'a layout holds at most ' + G.MAX + ' boxes';
       return built(G, L, newDepths([op.box].concat(L.boxes)), L.groups);
     },
@@ -70,10 +77,10 @@
       var left = L.boxes.filter(function (b) { return op.ids.indexOf(b.id) < 0; });
       return left.length === L.boxes.length ? L : built(G, L, left, L.groups);
     },
-    /* order { id | group, by: -1 forward | 1 backward }: past the next box or group; a box in a group moves inside it */
+    /* order { id | group, by: -1 forward | 1 backward }: past the next box or group on its page; a box in a group moves inside it */
     order: function (G, L, op) {
-      var us = units(L), i = us.findIndex(function (u) { return op.group !== undefined ? u.group === op.group : u.boxes.some(function (b) { return b.id === op.id; }); });
-      if (i < 0) return 'that box is gone';
+      var b = op.group !== undefined ? members(L, op.group)[0] : boxOf(L, op.id); if (!b) return 'that box is gone';
+      var p = pageOf(b), us = units(on(L, p)), i = us.findIndex(function (u) { return op.group !== undefined ? u.group === op.group : u.boxes.some(function (b) { return b.id === op.id; }); });
       if (op.group === undefined && us[i].boxes.length > 1) {
         var j = us[i].boxes.findIndex(function (b) { return b.id === op.id; }), k = j + op.by;
         if (k < 0 || k >= us[i].boxes.length) return us[i].boxes[j].name + ' is already at the ' + (op.by < 0 ? 'front' : 'back') + ' of its group';
@@ -82,7 +89,9 @@
         if (i + op.by < 0 || i + op.by >= us.length) return 'it is already at the ' + (op.by < 0 ? 'front' : 'back');
         us = swap(us, i, i + op.by);
       }
-      return built(G, L, newDepths(flat(us)), L.groups);
+      /* the page's boxes, in their new order, in the places its boxes have in the whole list */
+      var next = flat(us);
+      return built(G, L, newDepths(L.boxes.map(function (x) { return pageOf(x) === p ? next.shift() : x; })), L.groups);
     },
     /* group { ids, group: { id, name } }: these boxes become one group, together where the front one is; with a group that is
      * there already, they join it */
@@ -91,6 +100,7 @@
       var into = groupOf(L, op.group.id), isIn = function (b) { return op.ids.indexOf(b.id) >= 0 || (into && b.group === into.id); };
       var all = L.boxes.filter(isIn).map(function (b) { return Object.assign({}, b, { group: op.group.id }); });
       if (all.length < 2) return 'a group is 2 boxes or more';
+      if (all.some(function (b) { return pageOf(b) !== pageOf(all[0]); })) return 'a group is on one page';
       var at = L.boxes.findIndex(isIn), out = L.boxes.slice(0, at).concat(all, L.boxes.slice(at).filter(function (b) { return !isIn(b); }));
       return built(G, L, newDepths(out), (L.groups || []).concat(into ? [] : [op.group]));
     },
@@ -110,6 +120,19 @@
       var next = op.on ? has.concat([op.name]) : has.filter(function (n) { return n !== op.name; });
       return put(G, L, op.id, function (x) { return next.length ? Object.assign({}, x, { images: next }) : without(x, 'images'); });
     },
+    /* addpage { id }: one more page, after the others, with nothing on it. The first time, the boxes there are go on page1 */
+    addpage: function (G, L, op) {
+      if (pages(L).indexOf(op.id) >= 0) return L;
+      if (pages(L).length >= G.MAX) return 'a layout has at most ' + G.MAX + ' pages';
+      return Object.assign({}, L, L.pages ? { pages: L.pages.concat([op.id]) } : { pages: ['page1', op.id], boxes: L.boxes.map(function (b) { return Object.assign({}, b, { page: 'page1' }); }) });
+    },
+    /* removepage { id, ids }: the page and its boxes, which are these; the last page stays */
+    removepage: function (G, L, op) {
+      if (!L.pages || L.pages.indexOf(op.id) < 0) return L;
+      if (L.pages.length < 2) return 'a layout has one page or more';
+      if (on(L, op.id).some(function (b) { return op.ids.indexOf(b.id) < 0; })) return 'a box was put on that page elsewhere, so it stays';
+      return built(G, Object.assign({}, L, { pages: L.pages.filter(function (p) { return p !== op.id; }) }), L.boxes.filter(function (b) { return pageOf(b) !== op.id; }), L.groups);
+    },
     /* restore { was, to }: undo, only on the layout it is an undo of */
     restore: function (G, L, op) { return same(L, op.to) ? L : same(L, op.was) ? op.to : 'the layout was changed elsewhere, so there is nothing to undo'; }
   };
@@ -117,13 +140,15 @@
   function run(G, L, op) { return OPS[op.do](G, L, op); }
 
   function free(prefix, taken) { for (var n = 1; ; n++) if (taken.indexOf(prefix + n) < 0) return n; }
-  /* added(G, L, taken): a new box in the middle of the artboard, off any box that has its very place. taken: ids it can't have (a
+  /* newPage(L): an id for one more page (page1 is the page a layout without pages is) */
+  function newPage(L) { return 'page' + free('page', L.pages || ['page1']); }
+  /* added(G, L, taken, page): a new box in the middle of the artboard, on this page, off any box there that has its very place. taken: ids it can't have (a
    * box that failed to read, a box deleted before whose result is still there) */
-  function added(G, L, taken) {
-    var a = G.boardRect(L.board), n = free('box', L.boxes.map(function (b) { return b.id; }).concat(taken)), w = Math.min(600, a[2] / 2, a[3] / 2);
+  function added(G, L, taken, page) {
+    var there = on(L, page), a = G.boardRect(L.board), n = free('box', L.boxes.map(function (b) { return b.id; }).concat(taken)), w = Math.min(600, a[2] / 2, a[3] / 2);
     var box = { x: G.snap((a[2] - w) / 2, 10), y: G.snap((a[3] - w) / 2, 10), w: G.snap(w, 10), h: G.snap(w, 10), turn: 0 };
-    for (var i = 0; i < L.boxes.length && L.boxes.some(function (b) { return b.box.x === box.x && b.box.y === box.y; }); i++) box = Object.assign({}, box, { x: box.x + 50, y: box.y + 50 });
-    return { do: 'add', box: { id: 'box' + n, name: 'Box ' + n, box: box, depth: 1, brief: '' } };
+    for (var i = 0; i < there.length && there.some(function (b) { return b.box.x === box.x && b.box.y === box.y; }); i++) box = Object.assign({}, box, { x: box.x + 50, y: box.y + 50 });
+    return { do: 'add', box: Object.assign({ id: 'box' + n, name: 'Box ' + n, box: box, depth: 1, brief: '' }, page === '' ? {} : { page: page }) };
   }
   function newGroup(L) { var n = free('group', (L.groups || []).map(function (g) { return g.id; })); return { id: 'group' + n, name: 'Group ' + n }; }
   /* parked(G, L, b): no part of the box is on the artboard. back(G, L, b): the box moved just far enough to be on it whole
@@ -147,5 +172,5 @@
   }
   /* boardFrame(G, L, w, h): the artboard, and only it, fitted in a stage w by h: a box dragged off it shrinks nothing */
   function boardFrame(G, L, w, h) { return G.frameOf({ name: L.name, layers: [], board: L.board }, [0, 0, w, h], null, 16); }
-  root.Exp7ComposerModel = Object.freeze({ IMAGES: IMAGES, same: same, run: run, units: units, boxOf: boxOf, groupOf: groupOf, members: members, added: added, newGroup: newGroup, parked: parked, back: back, noBrief: noBrief, state: state, toBuild: toBuild, sendText: sendText, boardFrame: boardFrame });
+  root.Exp7ComposerModel = Object.freeze({ IMAGES: IMAGES, same: same, run: run, pages: pages, pageOf: pageOf, on: on, newPage: newPage, units: units, boxOf: boxOf, groupOf: groupOf, members: members, added: added, newGroup: newGroup, parked: parked, back: back, noBrief: noBrief, state: state, toBuild: toBuild, sendText: sendText, boardFrame: boardFrame });
 })(globalThis);

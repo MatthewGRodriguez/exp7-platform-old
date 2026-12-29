@@ -22,6 +22,8 @@
  *   skips and names boxes with no brief; a save the host drops waits; reference images; 3,000 random changes of the model.
  * - 0.3.0 (step 3): write_result puts a file in one box's folder and changes nothing else, byte for byte; the screen shows it in the box in a
  *   frame of its own, after Send without being asked; a changed brief marks it; Send names what is built already; a tab a layout.
+ * - 0.4.0 (pages): each page shows and orders its own boxes and nothing else; minus takes a page away with its boxes and Undo brings it
+ *   back; a layout without pages is saved without them, and pages change no box's ask.
  * jsdom has no layout engine: the stage's size is given (640 wide), not measured, and pointer events are synthetic. A real
  * host (Claude Desktop) is checked by Matthew on his Mac. Made-up data only. */
 import { Checks } from './lib/check.mjs';
@@ -355,16 +357,49 @@ export async function layerComposerMcp() {
   C.ok('a box that is not in the layout, a file that is not what it says, one too big, or no ask is refused and nothing is written', no.every(x => x.isError === true) && JSON.stringify(files(path.join(data, 'built'))) === JSON.stringify(kept7), no.map(x => !!x.isError).join());
   fs.writeFileSync(path.join(data, 'built', 'top', 'result.json'), '{"format":"exp7-composer-result/1","file":"../../saves/layout.json","ask":"' + a7.asks.top + '"}');
   const stray = await call('read_layout', { layout: 'built' }); C.ok('a result that names a file elsewhere is not read, and the rest is', !('top' in stray.structuredContent.results) && stray.structuredContent.results.low.kind === 'svg' && (await call('read_result', { layout: 'built', box: 'top' })).isError === true);
-  C.ok('a new box never takes the id of a box whose result is still there', Md.added(G, readFile('saves'), ['box2', 'box3']).box.id === 'box4');
+  C.ok('a new box never takes the id of a box whose result is still there', Md.added(G, readFile('saves'), ['box2', 'box3'], '').box.id === 'box4');
+
+  /* ---- 0.4.0: pages ---- */
+  await call('create_layout', { layout: 'paged', name: 'Paged' });
+  { const l = readFile('paged'); l.boxes = [1, 2].map(n => ({ id: 'box' + n, name: 'Box ' + n, box: { x: 100 * n, y: 100 * n, w: 400, h: 400, turn: 0 }, depth: 3 - n, brief: 'made up ' + n })); fs.writeFileSync(layoutFile('paged'), JSON.stringify(l)); }
+  const s8 = await ready('paged'), names = s => [...s.w.document.querySelectorAll('#list button.pick')].map(b => b.textContent).join(), nums = s => [...s.w.document.querySelectorAll('#pages button')].map(b => b.textContent + (b.hasAttribute('aria-current') ? '*' : '')).join(' ');
+  const shows = s => [...s.w.document.querySelectorAll('#stage .box')].map(e => e.dataset.id).sort().join(), tap8 = async (s, q) => { (typeof q === 'number' ? s.w.document.querySelectorAll('#pages button')[q - 1] : s.$(q)).click(); await rest(120); };
+  const asks8 = JSON.stringify((await call('read_layout', { layout: 'paged' })).structuredContent.asks);
+  C.ok('a layout without pages is one page, and minus is off', nums(s8) === '1*' && s8.$('#less').disabled && s8.$('#title').textContent === 'Boxes' && !('pages' in readFile('paged')), nums(s8));
+  await tap8(s8, '#more'); const f8 = readFile('paged');
+  C.ok('plus makes page 2, empty, and shows it; the boxes there were are on page 1, asking for what they asked', nums(s8) === '1 2*' && shows(s8) === '' && names(s8) === '' && /No boxes on this page/.test(s8.$('#list').textContent) && f8.pages.join() === 'page1,page2' && f8.boxes.every(b => b.page === 'page1') && JSON.stringify((await call('read_layout', { layout: 'paged' })).structuredContent.asks) === asks8, JSON.stringify(f8));
+  await tap8(s8, '#add'); await tap8(s8, '#add');
+  C.ok('a new box goes on the page shown', shows(s8) === 'box3,box4' && readFile('paged').boxes.filter(b => b.page === 'page2').map(b => b.id).join() === 'box4,box3' && /2 boxes still need a brief/.test(s8.$('#status').textContent), s8.$('#status').textContent);
+  await tap8(s8, '#backward'); C.ok('Send backward goes past the next box of its page, and page 1 keeps its order', readFile('paged').boxes.filter(b => b.page === 'page2').map(b => b.id).join() === 'box3,box4' && readFile('paged').boxes.filter(b => b.page === 'page1').map(b => b.id).join() === 'box1,box2');
+  await tap8(s8, 1); C.ok('a number shows that page and nothing of another', nums(s8) === '1* 2' && shows(s8) === 'box1,box2' && names(s8) === 'Box 1,Box 2' && s8.$('#title').textContent === 'Boxes on page 1' && s8.$('#boxName').value === 'Box 1', shows(s8) + ' ' + names(s8));
+  await tap8(s8, 2); await tap8(s8, '#less'); const cut = readFile('paged');
+  C.ok('minus takes the page shown away with its boxes, and says so', nums(s8) === '1*' && shows(s8) === 'box1,box2' && cut.pages.join() === 'page1' && cut.boxes.map(b => b.id).join() === 'box1,box2' && /Page 2 removed/.test(s8.$('#list').textContent) && s8.$('#less').disabled, JSON.stringify(cut));
+  s8.$('#list .note button').click(); await rest(120);
+  C.ok('...and Undo there brings back the page, its boxes and their order, and shows it', nums(s8) === '1 2*' && shows(s8) === 'box3,box4' && readFile('paged').boxes.filter(b => b.page === 'page2').map(b => b.id).join() === 'box3,box4' && !/removed/.test(s8.$('#list').textContent), nums(s8));
+  await tap8(s8, 1); s8.$('#send').click(); await rest(80); C.ok('Send sends the boxes of every page, and names the page of a skipped one that is not shown', /To build: box1, box2\. Skipped, with no brief: box3, box4\./.test(s8.got.messages[0].content[0].text) && /Box 3 on page 2/.test(s8.$('#status').textContent), s8.$('#status').textContent);
+  /* page 2 gets a box elsewhere while the screen takes it away: it stays, and says why */
+  await tap8(s8, 2); { const l = readFile('paged'); l.boxes = [{ ...l.boxes[0], id: 'late', name: 'Late', page: 'page2' }, ...l.boxes].map((b, i, a) => ({ ...b, depth: a.length - i })); fs.writeFileSync(layoutFile('paged'), JSON.stringify(l)); }
+  await tap8(s8, '#less'); await rest(150); C.ok('a page that got a box elsewhere is not taken away', readFile('paged').pages.length === 2 && readFile('paged').boxes.some(b => b.id === 'late') && /put on that page elsewhere/.test(s8.$('#status').textContent), s8.$('#status').textContent);
+  C.ok('no error on the page with pages', s8.got.errors.length === 0, s8.got.errors.join(' | ').slice(0, 400)); s8.close();
+  { const l = readFile('paged'), b1 = l.boxes.find(b => b.id === 'box1'), put8 = async x => { fs.writeFileSync(layoutFile('paged'), JSON.stringify(x)); return call('read_layout', { layout: 'paged' }); };
+    const lost = await put8({ ...l, boxes: l.boxes.map(b => b === b1 ? { ...b, page: 'page9' } : b) }), none = await put8({ ...l, pages: undefined }), twice = await put8({ ...l, pages: ['page1', 'page1'] }), empty = await put8({ ...l, pages: [] });
+    const split = await put8({ ...l, groups: [{ id: 'g', name: 'G' }], boxes: l.boxes.map(b => b.id === 'box1' || b.id === 'box3' ? { ...b, group: 'g' } : b) });
+    C.ok('a box on a page that is not there, on any page of a layout without them, or in a group of another page is left out and named; a bad list of pages is not read', lost.structuredContent.failed.map(f => f.box).join() === 'box1' && none.structuredContent.failed.length === l.boxes.length && split.structuredContent.failed.length === 1 && /another page/.test(split.structuredContent.failed[0].why) && twice.isError === true && empty.isError === true);
+    /* the first of these is a damaged box in the middle: the rest close up and read, and a save keeps it in its place */
+    const mid = l.boxes.map((b, i) => i === 1 ? { ...b, box: { ...b.box, w: -1 } } : b), read8 = (await put8({ ...l, boxes: mid })).structuredContent, moved8 = { ...read8.layout, name: 'Paged again' };
+    const back8 = await call('save_layout', { layout: moved8, rev: read8.rev }), now8 = readFile('paged');
+    C.ok('a damaged box in the middle is left out alone, and a save keeps it as it was', read8.failed.length === 1 && read8.layout.boxes.length === l.boxes.length - 1 && !('passed' in read8) && !back8.isError && now8.name === 'Paged again' && now8.boxes.length === l.boxes.length && JSON.stringify(now8.boxes[1]) === JSON.stringify(mid[1]), JSON.stringify(back8).slice(0, 300)); await put8(l); }
 
   /* the model alone: 3,000 random changes, each layout it gives passes the server's own check, and undo gives back the one before */
   { const { Layouts } = await import(pathToFileURL(dist('layouts.js')).href), LS = new Layouts(G, data), pickOf = a => a[Math.floor(rnd() * a.length)], wrong = []; let l = readFile('saves'), did = 0;
     for (let i = 0; i < 3000; i++) {
-      const ids = l.boxes.map(b => b.id), id = pickOf(ids), g = l.groups && pickOf(l.groups), k = Math.floor(rnd() * 10), b = l.boxes.find(x => x.id === id);
-      const op = !b || k === 0 && ids.length < 12 ? Md.added(G, l, []) : k === 1 ? { do: 'remove', ids: [id] } : k === 2 ? { do: 'order', id, by: rnd() < 0.5 ? -1 : 1 } : k === 3 && g ? { do: 'order', group: g.id, by: rnd() < 0.5 ? -1 : 1 } :
+      const ids = l.boxes.map(b => b.id), id = pickOf(ids), g = l.groups && pickOf(l.groups), k = Math.floor(rnd() * 11), pg = pickOf(Md.pages(l)), b = l.boxes.find(x => x.id === id);
+      const op = k === 10 ? (rnd() < 0.6 && Md.pages(l).length < 5 ? { do: 'addpage', id: Md.newPage(l) } : { do: 'removepage', id: pg, ids: Md.on(l, pg).map(x => x.id) }) : !b || k === 0 && ids.length < 12 ? Md.added(G, l, [], pickOf(Md.pages(l))) : k === 1 ? { do: 'remove', ids: [id] } : k === 2 ? { do: 'order', id, by: rnd() < 0.5 ? -1 : 1 } : k === 3 && g ? { do: 'order', group: g.id, by: rnd() < 0.5 ? -1 : 1 } :
         k === 4 ? { do: 'group', ids: [id, pickOf(ids)], group: g && rnd() < 0.5 ? g : Md.newGroup(l) } : k === 5 && g ? { do: 'ungroup', group: g.id } : k === 6 ? { do: 'leave', id } : k === 7 ? { do: 'text', id, field: 'brief', was: b.brief, to: 'b' + i } : { do: 'move', boxes: [{ id, was: b.box, to: Object.assign({}, box(), { w: 50 + rnd() * 400 }) }] };
       const n = Md.run(G, l, op); if (typeof n === 'string') continue; if (n !== l) did++;
       const c = LS.check(n, 'saves'); if (!c.ok || c.value.failed.length) { wrong.push(op.do + ': ' + (c.ok ? c.value.failed[0].why : c.why)); break; }
+      const other = b && op.do !== 'add' && op.do !== 'removepage' && op.do !== 'addpage' ? Md.pages(l).filter(x => x !== Md.pageOf(b) && !(g && op.group && x === Md.pageOf(Md.members(l, g.id)[0]))) : [];
+      if (other.some(x => Md.on(l, x).map(y => y.id).join() !== Md.on(n, x).map(y => y.id).join())) { wrong.push(op.do + ' changed the order on another page'); break; }
       if (!Md.same(Md.run(G, n, { do: 'restore', was: n, to: l }), l)) { wrong.push('undo of ' + op.do); break; }
       l = n;
     }

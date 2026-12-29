@@ -1225,3 +1225,8 @@
 ## 2026-12-28 — exp7-composer-mcp 0.3.0: step 3, results in their boxes (tests)
 
 - `tests/layer-composer-mcp.mjs`: the results, the tabs and Preview. No lean change.
+
+## 2026-12-28 — exp7-composer-mcp 0.4.0: pages (tests)
+
+- `tests/layer-composer-mcp.mjs`: pages, and a damaged box in the middle of a layout. The random changes now add and remove pages.
+  No lean change.

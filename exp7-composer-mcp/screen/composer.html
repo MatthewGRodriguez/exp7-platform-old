@@ -75,8 +75,15 @@
   .item.in > button.pick { padding-left: 34px; } .item.picked > button.pick { color: var(--pickink); font-weight: 600; } .item.off > button.pick { color: var(--quiet); }
   .item > button.fold { flex: none; width: 26px; height: 33px; padding: 0; border: 0; background: transparent; margin-left: 4px; } .item.group > button.pick { padding-left: 4px; font-weight: 500; }
   .item > span { flex: none; padding-right: 14px; font-size: 12px; color: var(--warn); }
+  .item.note { min-height: 33px; padding-left: 14px; color: var(--quiet); }
+  /* the pages, as Matthew's box Box list of layout composer has them (2026-12-28): numbers, minus at the far left, plus at the far right */
+  #pageRow { flex: none; height: 42px; padding: 0 8px; display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--rule); }
+  #pageRow button { flex: none; width: 32px; height: 32px; padding: 0; border: 0; background: transparent; } #pageRow > button { font-size: 19px; }
+  #pages { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; } #pages button:first-child { margin-left: auto; } #pages button:last-child { margin-right: auto; }
+  #pages button[aria-current] { background: var(--pick); color: var(--pickink); font-weight: 700; } #pageRow :focus-visible { outline-offset: -2px; }
   #groups { flex: none; padding: 0 14px 12px; } #groups button { width: 100%; }
-  #edit { flex: 1; min-height: 0; padding: 12px 14px 14px; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: 10px; }
+  /* the fields keep the room they need; a long list scrolls */
+  #edit { flex: 1 0 auto; min-height: 0; padding: 12px 14px 14px; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: 10px; }
   #briefField { flex: 1; min-height: 90px; } #brief { flex: 1; min-height: 0; } .stacked #brief { flex: none; height: 120px; }
   #none { color: var(--quiet); }
   #images { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -118,9 +125,10 @@
       </div>
     </div>
     <div id="panel">
-      <div id="head" class="row"><span>Boxes</span><button id="add" class="plain">Add box</button></div>
+      <div id="head" class="row"><span id="title">Boxes</span><button id="add" class="plain">Add box</button></div>
       <div id="list"></div>
       <div id="groups" hidden><button id="group">Group with…</button></div>
+      <div id="pageRow" role="group" aria-label="Pages"><button id="less" class="plain" aria-label="Remove this page" title="Remove this page">−</button><div id="pages"></div><button id="more" class="plain" aria-label="Add a page" title="Add a page">+</button></div>
       <div id="edit">
         <div id="none" hidden>Pick a box to name it and write its brief.</div>
         <div id="nameField" class="field"><label for="boxName">Name</label><input id="boxName"></div>
