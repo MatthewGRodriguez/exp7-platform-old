@@ -30,7 +30,7 @@ const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp
 
 export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string; group?: string; images?: string[]; page?: string; changes?: string[] }
 export interface Group { id: string; name: string; brief?: string }
-export interface Layout { format: string; id: string; name: string; board: Board; boxes: LayoutBox[]; groups?: Group[]; pages?: string[]; briefs?: Record<string, string> }
+export interface Layout { format: string; id: string; name: string; board: Board; boxes: LayoutBox[]; groups?: Group[]; pages?: string[]; briefs?: Record<string, string>; shape?: 'keep' }
 export interface Failed { box: string; why: string }
 /* one built file fills its box: a page of its own, a drawing or a picture. ask names what it was built from (askOf) */
 export const RESULT_FORMAT = 'exp7-composer-result/1', MAX_RESULT = 1048576;
@@ -144,7 +144,8 @@ export class Layouts {
 
   /* check(x) -> the layout as read: the layout's own fields must pass, or nothing is read; each box passes or fails alone */
   check(x: unknown, id: string): Result<Checked> {
-    if (!exactKeys(x, ['format', 'id', 'name', 'board', 'boxes'], ['groups', 'pages', 'briefs'])) return fail('a layout is exactly { format, id, name, board, boxes }, and groups, pages and briefs when it has them');
+    if (!exactKeys(x, ['format', 'id', 'name', 'board', 'boxes'], ['groups', 'pages', 'briefs', 'shape'])) return fail('a layout is exactly { format, id, name, board, boxes }, and groups, pages, briefs and shape when it has them');
+    if ('shape' in x && x.shape !== 'keep') return fail('a layout\'s shape is keep, or not there');
     if (x.format !== FORMAT) return fail('a layout\'s format is ' + FORMAT + ' (this file says ' + JSON.stringify(x.format) + ')');
     if (x.id !== id) return fail('the layout in folder ' + id + ' says its id is ' + JSON.stringify(x.id));
     const w = this.nameWhy(x.name, 'a layout\'s') || this.G.boardWhy(x.board) || ('groups' in x ? this.groupsWhy(x.groups) : null) || ('pages' in x ? this.pagesWhy(x.pages) : null) || ('briefs' in x ? this.briefsWhy(x.briefs, x.pages) : null) ||
@@ -166,7 +167,7 @@ export class Layouts {
     if (failed.length) { const ds = [...new Set(boxes.map(b => b.depth))].sort((m, n) => m - n); boxes.forEach((b, i) => { boxes[i] = { ...b, depth: ds.indexOf(b.depth) + 1 }; }); }
     const dw = boxes.length ? this.G.depthWhy(boxes) : null;
     if (dw) return fail('the boxes\' depths: ' + dw);
-    return { ok: true, value: { layout: { format: FORMAT, id, name: x.name as string, board: x.board as Board, boxes, ...('groups' in x ? { groups: x.groups as Group[] } : {}), ...(pages ? { pages } : {}), ...('briefs' in x ? { briefs: x.briefs as Record<string, string> } : {}) }, failed, passed } };
+    return { ok: true, value: { layout: { format: FORMAT, id, name: x.name as string, board: x.board as Board, boxes, ...('groups' in x ? { groups: x.groups as Group[] } : {}), ...(pages ? { pages } : {}), ...('briefs' in x ? { briefs: x.briefs as Record<string, string> } : {}), ...('shape' in x ? { shape: 'keep' as const } : {}) }, failed, passed } };
   }
 
   /* load(id) -> the layout's folder, its file as parsed JSON, and its rev */
@@ -311,7 +312,7 @@ export class Layouts {
       boxes.push({ id: b.id, name: b.name, box: b.box, depth: b.depth, ...(b.group !== undefined ? { group: b.group } : {}), ...(b.page !== undefined ? { page: b.page } : {}), kind: r.value.kind, content: r.value.content });
     }
     if (!boxes.length) return fail('nothing is built in layout ' + id + ' yet');
-    const text = JSON.stringify({ format: APP_FORMAT, id, name: layout.name, board: layout.board, ...(layout.pages ? { pages: layout.pages } : {}), boxes }, null, 1) + '\n';
+    const text = JSON.stringify({ format: APP_FORMAT, id, name: layout.name, board: layout.board, ...(layout.pages ? { pages: layout.pages } : {}), ...(layout.shape ? { shape: layout.shape } : {}), boxes }, null, 1) + '\n';
     if (Buffer.byteLength(text) > MAX_APP) return fail('the app would be over ' + MAX_APP + ' bytes');
     const f = this.folder(id); if (!f.ok) return f; const name = id + '.exp7-app.json', w = atomicWrite(f.value, name, text);
     return w ? fail(w) : { ok: true, value: { file: path.join(f.value, name), boxes: boxes.map(b => b.id as string), left, older } };

@@ -2611,14 +2611,19 @@ prompt has to be copied into the agent again for it to know. No Rust change.
 A layout made in the composer's MCP App (`exp7-composer-mcp`) runs as an app of the person's own, beside the apps made from views.
 It has no circuit: its boxes are built pages, and they share data through `exp7` (`exp7-composer-mcp/README.md` has the calls).
 
-- **The file.** `finish_layout` writes `ID.exp7-app.json`: `{ format: "exp7-layout-app/1", id, name, board, pages?, boxes }`, each box
+- **The file.** `finish_layout` writes `ID.exp7-app.json`: `{ format: "exp7-layout-app/1", id, name, board, pages?, shape?, boxes }`, each box
   `{ id, name, box, depth, group?, page?, kind, content }`. No brief, reference image or shared data is in it. Add an app from the
   composer (account menu) reads it whole, or not at all, and writes `layouts/ID.json` in the data repo, over the one of that id.
 - **Reading.** Each sync reads the folder as it does `apps/`. A file whose own fields fail is no app; a box that fails is left out
   alone, recorded in context `layouts:ID:BOX`.
 - **Running.** Every box runs from the start, apart from this page ("How a person's app runs"; in a sealed frame until 1.8.223). A built page can load
-  nothing and go nowhere, so what it is given can't leave. A phone shows the artboard its full
-  width; a window shows it whole. Under it are numbers for the pages that have a box, and what its backup says.
+  nothing and go nowhere, so what it is given can't leave. 
+- **Filling the window (1.8.225).** An app has the whole window under the bar, inside the safe areas, and does not scroll as a whole: each edge of a
+  box keeps its distance from the artboard's edge it is nearer to (`host.fill`, as the platform's own screens). `unit` says how large a unit of the
+  artboard is there: its full width on a phone, a phone's size (932 tall, at most 1280 across) in a wider window. A file with `shape: "keep"` keeps
+  its artboard's shape instead: its full width on a phone, scrolling, and whole in a window. Any other `shape` is no app.
+- **What is not the app's own.** Numbers for the pages that have a box, unless a box turns pages itself (`exp7.page`). What the backup says is in the
+  account menu, and under the app only when it failed or asks for something. A message is over the app's bottom edge.
 - **Saving.** The shared data is the app's data, under the id `layout_ID`: E7C2 in `exp7-app-layout_ID-v1` on this computer, then
   sealed to `exp7-app-v1/apps/layout_ID/atlas.sealed.json`, at most every 5 seconds, by the same code as every user app's backup
   (key code, Restore and Replace too). What was kept while GitHub was out of reach is sent when the app opens again.

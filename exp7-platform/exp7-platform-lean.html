@@ -54,7 +54,8 @@ input[type=text],input[type=password],textarea{font:inherit;width:100%;max-width
 html.exp7-viewer #platformBoard,html.exp7-viewer #exp7DbgPanel,html.exp7-viewer #accountMenu,html.exp7-viewer #accountScrim,html.exp7-viewer #out,html.exp7-viewer #syncstatBar,html.exp7-viewer #budgetSyncBar{display:none!important}
 html.exp7-viewer #appShell{top:0!important;left:0!important;right:0!important;bottom:0!important;overflow:hidden}
 html.exp7-viewer #appSlot-user{overflow:hidden}
-/* 1.8.219: a layout app: its artboard whole in a window, the full width on a phone */
+/* 1.8.219: a layout app. 1.8.225: it fills the window; one that keeps its shape is its artboard whole in a window, the full width on a phone */
+#appShell:has(#appSlot-user.is-active .layoutPage.is-fill){left:env(safe-area-inset-left,0px);right:env(safe-area-inset-right,0px);bottom:env(safe-area-inset-bottom,0px)!important}.layoutPage.is-fill{padding:0;height:100%;overflow:hidden;position:relative;display:flex;flex-direction:column}.layoutPage.is-fill .layoutBoard{flex:none;margin:0;background:none}.layoutPage.is-fill .layoutUnder{flex:none;padding:0 16px}.layoutPage.is-fill .layoutSaid{position:absolute;left:12px;right:12px;bottom:12px;z-index:2;margin:0;padding:10px 14px;border-radius:10px;background:var(--ink);color:var(--bg,#fff);pointer-events:none}.layoutPage.is-fill .layoutSaid:empty{display:none}
 .layoutPage{padding:12px 0 24px}.layoutBoard{position:relative;overflow:clip;margin:0 auto;background:#fff}.layoutBox{position:absolute;overflow:clip}.layoutBox>*{display:block;border:0;transform-origin:0 0}.layoutBox>img{object-fit:contain}
 .layoutUnder{padding:8px 16px 0;text-align:center}.layoutUnder p{margin:.3rem 0}.layoutPages button{min-width:44px;min-height:44px;border:0;background:transparent;color:var(--ink)}.layoutPages button[aria-current]{font-weight:700;text-decoration:underline;text-underline-offset:4px}
 html.exp7-viewer .viewerPage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
@@ -117,6 +118,7 @@ html.exp7-viewer .viewerPage canvas:focus,html.exp7-viewer .viewerPage canvas:fo
 <p id="appsStat" class="na" aria-live="polite"></p>
 <p class="na"><label>Add an app from the composer (.exp7-app.json): <input type="file" id="layoutFile" accept=".json,application/json"></label></p>
 <p id="layoutsStat" class="na" aria-live="polite"></p>
+<div id="layoutBackupStat"></div>
 <label class="na">Data repo <input type="text" id="tgt" value="exp7-app-data" autocomplete="off" spellcheck="false" title="Your personal data repo name. Made for you if it does not exist: public, with your data encrypted on this device first."></label>
 <div class="row">
 <input type="text" id="userIn" placeholder="GitHub username or paste invite JSON" autocomplete="off" spellcheck="false">
@@ -11484,7 +11486,7 @@ window.x7 = window.x7 || function (t) {
 })(globalThis);
 /* Exp7LayoutApps (1.8.219, Matthew 2026-12-28: "it needs to save to the user public repo on the actual platform"): a layout made in
  * the composer's MCP App, run as an app. The file (exp7-layout-app/1, the composer's finish_layout) is layouts/ID.json in the
- * person's data repo: { format, id, name, board, pages?, boxes }, each box { id, name, box, depth, group?, page?, kind, content }.
+ * person's data repo: { format, id, name, board, pages?, shape?, boxes }, each box { id, name, box, depth, group?, page?, kind, content }.
  * What is built in a box is a page of its own (html), a drawing or a picture. A page runs sealed in a frame (allow-scripts only) that
  * can load nothing and go nowhere (the policy wrap puts in it, and this document's own frame-src 'none'); exp7 (above, the
  * composer's screen/link.js word for word) is its one way out. The shared data is the app's data: the shell keeps it on this
@@ -11514,7 +11516,8 @@ window.x7 = window.x7 || function (t) {
   function read(id, v) {
     return F.context('layouts:' + id, function () {
       function no(why) { return F.with('DATA_MISSING', { app: id, detail: why }); }
-      if (!keys(v, ['format', 'id', 'name', 'board', 'boxes'], ['pages'])) return no('a layout app is exactly { format, id, name, board, boxes }, and pages when it has them');
+      if (!keys(v, ['format', 'id', 'name', 'board', 'boxes'], ['pages', 'shape'])) return no('a layout app is exactly { format, id, name, board, boxes }, and pages and shape when it has them');
+      if ('shape' in v && v.shape !== 'keep') return no('its shape is keep, or not there');
       if (v.format !== FORMAT) return no('its format is not ' + FORMAT);
       if (v.id !== id || !IDS.test(id)) return no('its id is not its file\'s name');
       if (!named(v.name)) return no('its name is not 1 to ' + C.NAME + ' characters');
@@ -11527,7 +11530,7 @@ window.x7 = window.x7 || function (t) {
         F.context('layouts:' + id + ':' + n, function () { return no('box ' + n + ' is left out: ' + why); }, function (f) { F.record(f); }); return false;
       });
       if (!boxes.length) return no('no box of it can be shown');
-      return { id: id, name: v.name, board: v.board, pages: pages || [''], boxes: boxes, left: left };
+      return { id: id, name: v.name, board: v.board, pages: pages || [''], boxes: boxes, left: left, keep: v.shape === 'keep' };
     }, function (f) { F.record(f); return F.FAIL; });
   }
   /* host(el, app, data, on) -> the app running in el, from its first page. on.changed(data): a box changed the shared data;
@@ -11599,7 +11602,12 @@ window.x7 = window.x7 || function (t) {
   }
   /* shownPages(app) -> the pages that have a box, in order */
   function shownPages(app) { return app.pages.filter(function (p) { return app.boxes.some(function (b) { return (b.page === undefined ? '' : b.page) === p; }); }); }
-  root.Exp7LayoutApps = Object.freeze({ FOLDER: FOLDER, FORMAT: FORMAT, IDS: IDS, MAX_FILE: MAX_FILE, read: read, host: host, shownPages: shownPages });
+  /* turns(app): its boxes turn its pages themselves (exp7.page), so it needs no numbers for them */
+  function turns(app) { return app.boxes.some(function (b) { return b.kind === 'html' && /exp7\s*\.\s*page\s*\(|exp7['"]?\s*:\s*['"]page['"]/.test(b.content); }); }
+  /* unit(board, w) -> the pixels a unit of the artboard is in a window w wide that the app fills: a device of that shape as tall as a phone (932)
+   * has that many across, at most 1280; a window at least so wide shows things that size, a narrower one all of the artboard's width */
+  function unit(board, w) { var a = C.boardRect(board); return Math.min(w, 1280, 932 * a[2] / a[3]) / a[2]; }
+  root.Exp7LayoutApps = Object.freeze({ FOLDER: FOLDER, FORMAT: FORMAT, IDS: IDS, MAX_FILE: MAX_FILE, read: read, host: host, shownPages: shownPages, turns: turns, unit: unit });
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script data-exp7-shared="layout-apart">
@@ -12839,17 +12847,24 @@ async function layoutAppMount(id,again){const t0=performance.now(),A=window.Exp7
  layoutFit();layoutUnder();
  layoutCheck(run);
  M.appMount.renderReady=true;M.appMount.readyMs=Math.round(performance.now()-t0);rec("app_mount","pass",{appId:app,readyMs:M.appMount.readyMs});setMountStatus(`App render-ready in ${M.appMount.readyMs} ms`);layoutReservedChrome()}
-function layoutSaid(t){const e=slotEl("user").querySelector(".layoutSaid");if(e)e.textContent=t}
-/* a phone shows the artboard its full width and scrolls; a window shows it whole */
-function layoutFit(){const r=LA.run,h=slotEl("user");if(!r||!r.host||!h)return;const b=window.Exp7Composer.boardRect(r.app.board),W=h.clientWidth;if(W>0)r.host.fit(W<=500?W:Math.max(240,Math.min(W-32,(h.clientHeight-200)*b[2]/b[3])))}
-/* under the artboard: a number for each page that has a box, and what the app's backup says, with what can be done about it */
-function layoutUnder(){const r=LA.run,h=slotEl("user"),n=h&&h.querySelector(".layoutPages"),k=h&&h.querySelector(".layoutBackup");if(!r||!r.host||!n||!k)return;
+function layoutSaid(t){const e=slotEl("user").querySelector(".layoutSaid");if(e&&e.textContent!==t){e.textContent=t;layoutFit()}}
+/* an app fills the window (1.8.225, Matthew 2026-12-29: "fill the window really should be default"): each edge of a box keeps its distance from the
+   artboard's edge it is nearer to (host.fill), so a box that covers the artboard covers the window. One that keeps its shape (shape: "keep") is its artboard:
+   its full width on a phone, scrolling; whole in a window */
+function layoutFit(){const r=LA.run,h=slotEl("user");if(!r||!r.host||!h)return;const page=h.querySelector(".layoutPage"),board=h.querySelector(".layoutBoard");if(!page)return;page.classList.toggle("is-fill",!r.app.keep);const W=h.clientWidth,H=h.clientHeight;if(!(W>0&&H>0))return;
+ if(r.app.keep){const b=window.Exp7Composer.boardRect(r.app.board);r.host.fit(W<=500?W:Math.max(240,Math.min(W-32,(H-200)*b[2]/b[3])));return}
+ const tall=Math.max(120,H-h.querySelector(".layoutUnder").offsetHeight);board.style.width=W+"px";board.style.height=tall+"px";r.host.fill(W,tall,window.Exp7LayoutApps.unit(r.app.board,W),{top:0,right:0,bottom:0,left:0})}
+/* what is not the app's own: a number for each page that has a box, unless its boxes turn the pages themselves; and what its backup says, with what can be
+   done about it. That is under the app when it needs the person, and in the account menu when it does not, so an app has the window to itself */
+function layoutUnder(){const r=LA.run,h=slotEl("user"),n=h&&h.querySelector(".layoutPages"),k=h&&h.querySelector(".layoutBackup"),calm=$("layoutBackupStat");if(!r||!r.host||!n||!k)return;
  const but=(t,f)=>{const b=document.createElement("button");b.type="button";b.textContent=t;b.onclick=f;return b},ps=window.Exp7LayoutApps.shownPages(r.app);
- n.replaceChildren(...(ps.length>1?ps.map(p=>{const i=r.app.pages.indexOf(p)+1,b=but(String(i),()=>r.host.page(p));b.setAttribute("aria-label","Page "+i);if(p===r.host.page())b.setAttribute("aria-current","page");return b}):[]));
- const v=S.cfg?ubView(r.did):{line:"Kept on this computer. Sign in to save it to your data repo too.",bad:false,kind:null,acts:[]},key=JSON.stringify(v);if(k.dataset.shows===key)return;k.dataset.shows=key;
- const p=document.createElement("p");p.textContent=v.line||"";p.className=v.bad?"bad":"na";k.replaceChildren(p);
- v.acts.forEach(a=>k.append(but({restore:"Restore the backup",replace:"Replace the backup",copy:"Copy key code"}[a],()=>ubAct(a))," "));
- if(v.kind==="key"){const i=document.createElement("input");i.type="text";i.setAttribute("aria-label","Key code");i.placeholder="Key code";i.value=UB.typed;i.oninput=()=>{UB.typed=i.value};k.append(i,but("Use key code",()=>ubAct("code")))}}
+ n.replaceChildren(...(ps.length>1&&!window.Exp7LayoutApps.turns(r.app)?ps.map(p=>{const i=r.app.pages.indexOf(p)+1,b=but(String(i),()=>r.host.page(p));b.setAttribute("aria-label","Page "+i);if(p===r.host.page())b.setAttribute("aria-current","page");return b}):[]));
+ const v=S.cfg?ubView(r.did):{line:"Kept on this computer. Sign in to save it to your data repo too.",bad:false,kind:null,acts:[]},key=JSON.stringify([r.id,v]);if(k.dataset.shows!==key){k.dataset.shows=key;
+  const asks=v.bad||v.kind!==null,to=asks?k:calm;k.replaceChildren();calm.replaceChildren();
+  const p=document.createElement("p");p.textContent=(asks||!v.line?"":r.app.name+": ")+(v.line||"");p.className=v.bad?"bad":"na";if(v.line)to.append(p);
+  v.acts.forEach(a=>to.append(but({restore:"Restore the backup",replace:"Replace the backup",copy:"Copy key code"}[a],()=>ubAct(a))," "));
+  if(v.kind==="key"){const i=document.createElement("input");i.type="text";i.setAttribute("aria-label","Key code");i.placeholder="Key code";i.value=UB.typed;i.oninput=()=>{UB.typed=i.value};to.append(i,but("Use key code",()=>ubAct("code")))}}
+ layoutFit()}
 function layoutChangedData(r){if(r.shut)return;if(!r.keepAt)r.keepAt=setTimeout(()=>layoutKeep(r),LAYOUT_KEEP_MS)}
 /* layoutKeep(r): the data as it is now, kept on this computer; then sent, not more often than PUSH_MS */
 function layoutKeep(r,now){clearTimeout(r.keepAt);r.keepAt=null;const data=r.host.data();
@@ -12861,7 +12876,7 @@ function layoutCheck(r){const L=S.cfg;if(r.shut||!L||!L.tok||r.checked===L)retur
 async function layoutUnsent(r){const L=S.cfg;if(LA.run!==r||!L||!L.tok||UA.none)return;const n=UB.note[r.did];if(n&&n.kind)return;
  const at=await ubKv("get","kept:"+r.did),st=await ubState(L,r.did);if(LA.run===r&&typeof at==="number"&&!(st&&(st.stopped||st.at>=at)))ubQueue(r.did,r.host.data())}
 /* layoutLeave(): the slot is cleared: what is not kept or sent yet goes first, then its frames */
-function layoutLeave(){const r=LA.run;UA.layout=null;if(!r)return;LA.run=null;if(r.keepAt)layoutKeep(r,true);else if(r.pushAt){clearTimeout(r.pushAt);r.pushAt=null;ubQueue(r.did,r.host.data())}r.host.free()}
+function layoutLeave(){const r=LA.run;UA.layout=null;if(!r)return;LA.run=null;$("layoutBackupStat").replaceChildren();if(r.keepAt)layoutKeep(r,true);else if(r.pushAt){clearTimeout(r.pushAt);r.pushAt=null;ubQueue(r.did,r.host.data())}r.host.free()}
 document.addEventListener("visibilitychange",()=>{const r=LA.run;if(!document.hidden||!r)return;if(r.keepAt)layoutKeep(r,true);else if(r.pushAt){clearTimeout(r.pushAt);r.pushAt=null;ubQueue(r.did,r.host.data())}});
 addEventListener("pagehide",()=>{const r=LA.run;if(r&&r.keepAt)layoutKeep(r,true)});
 addEventListener("resize",layoutFit);
@@ -13033,7 +13048,7 @@ function wireChrome(){
 function layoutReservedChrome(){if(VIEWER){document.documentElement.style.setProperty("--bar-h","0px");$("appShell").style.top="0px";return}platFit()}
 
 // ===== packages / direct mount =====
-const SHELL_VERSION="1.8.224",SHELL_MAJOR=1;
+const SHELL_VERSION="1.8.225",SHELL_MAJOR=1;
 /* 1.8.201 (Matthew, 2026-12-20: "Paused blocks out"): the paused apps' packages (the old Exp7 demo, apppkg, and Budget's page,
    budgetpkg) and Budget's own scripts and data (atlas, eval, budget-rules, runtime-factory, exp7-views, views-host, budget-flows,
    art-budget-journal, screens-budget, journal-views) are not in this file. They are in exp7-platform/exp7-paused-apps.json, which

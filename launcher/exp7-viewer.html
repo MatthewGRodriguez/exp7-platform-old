@@ -91,7 +91,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
 })(globalThis);
 /* Exp7LayoutApps (1.8.219, Matthew 2026-12-28: "it needs to save to the user public repo on the actual platform"): a layout made in
  * the composer's MCP App, run as an app. The file (exp7-layout-app/1, the composer's finish_layout) is layouts/ID.json in the
- * person's data repo: { format, id, name, board, pages?, boxes }, each box { id, name, box, depth, group?, page?, kind, content }.
+ * person's data repo: { format, id, name, board, pages?, shape?, boxes }, each box { id, name, box, depth, group?, page?, kind, content }.
  * What is built in a box is a page of its own (html), a drawing or a picture. A page runs sealed in a frame (allow-scripts only) that
  * can load nothing and go nowhere (the policy wrap puts in it, and this document's own frame-src 'none'); exp7 (above, the
  * composer's screen/link.js word for word) is its one way out. The shared data is the app's data: the shell keeps it on this
@@ -121,7 +121,8 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
   function read(id, v) {
     return F.context('layouts:' + id, function () {
       function no(why) { return F.with('DATA_MISSING', { app: id, detail: why }); }
-      if (!keys(v, ['format', 'id', 'name', 'board', 'boxes'], ['pages'])) return no('a layout app is exactly { format, id, name, board, boxes }, and pages when it has them');
+      if (!keys(v, ['format', 'id', 'name', 'board', 'boxes'], ['pages', 'shape'])) return no('a layout app is exactly { format, id, name, board, boxes }, and pages and shape when it has them');
+      if ('shape' in v && v.shape !== 'keep') return no('its shape is keep, or not there');
       if (v.format !== FORMAT) return no('its format is not ' + FORMAT);
       if (v.id !== id || !IDS.test(id)) return no('its id is not its file\'s name');
       if (!named(v.name)) return no('its name is not 1 to ' + C.NAME + ' characters');
@@ -134,7 +135,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
         F.context('layouts:' + id + ':' + n, function () { return no('box ' + n + ' is left out: ' + why); }, function (f) { F.record(f); }); return false;
       });
       if (!boxes.length) return no('no box of it can be shown');
-      return { id: id, name: v.name, board: v.board, pages: pages || [''], boxes: boxes, left: left };
+      return { id: id, name: v.name, board: v.board, pages: pages || [''], boxes: boxes, left: left, keep: v.shape === 'keep' };
     }, function (f) { F.record(f); return F.FAIL; });
   }
   /* host(el, app, data, on) -> the app running in el, from its first page. on.changed(data): a box changed the shared data;
@@ -206,7 +207,12 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
   }
   /* shownPages(app) -> the pages that have a box, in order */
   function shownPages(app) { return app.pages.filter(function (p) { return app.boxes.some(function (b) { return (b.page === undefined ? '' : b.page) === p; }); }); }
-  root.Exp7LayoutApps = Object.freeze({ FOLDER: FOLDER, FORMAT: FORMAT, IDS: IDS, MAX_FILE: MAX_FILE, read: read, host: host, shownPages: shownPages });
+  /* turns(app): its boxes turn its pages themselves (exp7.page), so it needs no numbers for them */
+  function turns(app) { return app.boxes.some(function (b) { return b.kind === 'html' && /exp7\s*\.\s*page\s*\(|exp7['"]?\s*:\s*['"]page['"]/.test(b.content); }); }
+  /* unit(board, w) -> the pixels a unit of the artboard is in a window w wide that the app fills: a device of that shape as tall as a phone (932)
+   * has that many across, at most 1280; a window at least so wide shows things that size, a narrower one all of the artboard's width */
+  function unit(board, w) { var a = C.boardRect(board); return Math.min(w, 1280, 932 * a[2] / a[3]) / a[2]; }
+  root.Exp7LayoutApps = Object.freeze({ FOLDER: FOLDER, FORMAT: FORMAT, IDS: IDS, MAX_FILE: MAX_FILE, read: read, host: host, shownPages: shownPages, turns: turns, unit: unit });
 })(typeof window !== 'undefined' ? window : globalThis);
 /*exp7:end*/
 })(RUN,RUN);

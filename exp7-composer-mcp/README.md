@@ -101,6 +101,10 @@ In Preview, **Push app** puts the layout on the platform. It asks once, with the
 layout's name too), and says how it went. The platform shows it at its next sync; pushing again replaces it, and the same app again
 writes nothing. Boxes with nothing built are left out and named.
 
+On the platform an app fills the window, whatever its shape: a box that covers the artboard covers the window, and any other keeps its distance from
+the edges it is nearer to. Tick **Keep its shape** when pushing for an app that should stay the shape of its artboard; the layout remembers it
+(`shape: "keep"` in `layout.json`; platform 1.8.225).
+
 Start the server with `--platform owner/name --gh /path/to/gh`, or give `mac/composer-online.sh install` the repo as its last word. GitHub's
 program `gh` does the work with the sign-in the computer already has, so the composer never sees or keeps a key. It writes one file,
 `layouts/<layout id>.json`, in that one repo, and takes nothing away. What is written is what `finish_layout` makes: no brief, reference
