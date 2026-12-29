@@ -1276,3 +1276,9 @@
   (0.7.1; `build/extract-geometry.mjs` is gone). The ones the platform draws with too must agree; the drags are checked by what they must do.
 - `ue/composer-13/exp7-bridge.py`: the bridge script, kept for `uecomposer` and `uebridge`. `tools/ue/make_skill.mjs` and
   `ue/tools/capture_view.mjs` are gone: they read the composer from the lean. The Unreal plugin is unchanged and has nothing to talk to now.
+
+## 2026-12-29 — exp7-composer-mcp 0.8.0: the composer on a phone (tests)
+
+- `tests/layer-composer-online.mjs`, a new layer `composeronline`: the composer over HTTP, its sign-in from the first 401 to signing out,
+  what it refuses, its bounds with a clock of the test's own, and three composers saving one layout at the same moment.
+- `tests/layer-composer-mcp.mjs`: the phone's screen (shown in the chat, edited full screen), and that a computer has none of it.

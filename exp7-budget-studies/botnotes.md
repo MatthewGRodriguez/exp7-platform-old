@@ -613,6 +613,13 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 12:07 CT, Claude
+
+- exp7-composer-mcp 0.8.0: the composer on Matthew's phone, run from his Mac. Same server over HTTP (`src/online.ts`) behind a passcode
+  sign-in (`src/door.ts`), a phone layout, and `mac/composer-online.sh` to keep it and its Cloudflare tunnel running. Layouts stay on the
+  Mac, not GitHub (his decision). The platform is not touched.
+- Not live until Matthew says so and types the passcode at his Mac himself. Never ask for it, or for tokens, in a chat or a file here.
+
 ### 2026-12-29, Claude (exp7-platform 1.8.223: the composer app is out of the platform)
 
 - PR #30 is merged. Matthew, asked about Change this: "not yet, first let's remove the composer app from the platform, since the composer is now a mcp app."
