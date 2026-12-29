@@ -3,6 +3,7 @@
  *   DIR/<layout id>/<box id>/images/<name>   a box's reference images
  *   DIR/<layout id>/<box id>/result.json     what was built for the box (exp7-composer-result/1), naming one file beside it,
  *                                            result-<what is in it>.<kind>
+ *   DIR/<layout id>/<layout id>.exp7-app.json   the layout finished: one file the platform runs as an app
  *   DIR/<layout id>/data.json     what its built boxes share (exp7-composer-data/1), one value a key; only the screen reads it
  * The fields follow the composer's view drafts (exp7-view-draft/6): a box is { id, name, box, depth } as a layer is, plus its
  * brief, and, when it has them, its group and its images. A layout with groups lists them. A layout with pages lists their ids, in
@@ -38,6 +39,7 @@ export interface Built { kind: Kind; file: string; ask: string }
 export interface Read { layout: Layout; failed: Failed[]; rev: string; asks: Record<string, string>; results: Record<string, Built> }
 /* bound driven, as screen/link.js has them: a name is at most 80 characters, and all of a layout's shared data at most 1 MiB as
  * JSON; the file, laid out on lines and in UTF-8, at most 16 */
+export const APP_FORMAT = 'exp7-layout-app/1', MAX_APP = 8 * 1048576;
 export const DATA_FORMAT = 'exp7-composer-data/1', MAX_DATA = 1048576, MAX_FILE_DATA = 16 * MAX_DATA;
 const KEY = /^[A-Za-z][A-Za-z0-9_.]{0,79}$/;
 /* passed: the entries of the file's list that passed, as the file has them */
@@ -274,6 +276,25 @@ export class Layouts {
     if (JSON.stringify(data).length > MAX_DATA) return fail('the shared data would be over ' + MAX_DATA + ' characters');
     const w = atomicWrite(f.value, 'data.json', JSON.stringify({ format: DATA_FORMAT, data }, null, 2) + '\n');
     return w ? fail(w) : { ok: true, value: null };
+  }
+
+  /* finish(id) -> the layout as one file the platform runs as an app (exp7-layout-app/1), beside layout.json: its pages, and each box
+   * that has a result with what is built in it. No brief, reference image or shared data goes in it. left: the boxes with nothing
+   * built; older: the ones built from a brief that has changed since */
+  finish(id: string): Result<{ file: string; boxes: string[]; left: string[]; older: string[] }> {
+    const l = this.read(id); if (!l.ok) return l; const { layout, asks, results } = l.value;
+    const boxes: Record<string, unknown>[] = [], left: string[] = l.value.failed.map(f => f.box), older: string[] = [];
+    for (const b of layout.boxes) {
+      const r = Object.hasOwn(results, b.id) ? this.readResult(id, b.id) : null;
+      if (!r || !r.ok) { left.push(b.id); continue; }
+      if (r.value.ask !== asks[b.id]) older.push(b.id);
+      boxes.push({ id: b.id, name: b.name, box: b.box, depth: b.depth, ...(b.group !== undefined ? { group: b.group } : {}), ...(b.page !== undefined ? { page: b.page } : {}), kind: r.value.kind, content: r.value.content });
+    }
+    if (!boxes.length) return fail('nothing is built in layout ' + id + ' yet');
+    const text = JSON.stringify({ format: APP_FORMAT, id, name: layout.name, board: layout.board, ...(layout.pages ? { pages: layout.pages } : {}), boxes }, null, 1) + '\n';
+    if (Buffer.byteLength(text) > MAX_APP) return fail('the app would be over ' + MAX_APP + ' bytes');
+    const f = this.folder(id); if (!f.ok) return f; const name = id + '.exp7-app.json', w = atomicWrite(f.value, name, text);
+    return w ? fail(w) : { ok: true, value: { file: path.join(f.value, name), boxes: boxes.map(b => b.id as string), left, older } };
   }
 
   /* images(id, box, make) -> the folder of a box's reference images, checked to be plain folders inside the layout's */

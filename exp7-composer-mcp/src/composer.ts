@@ -1,5 +1,5 @@
 /* The composer's MCP server: its tools and its screen (one ui:// resource).
- * For the agent: open_composer (shows the screen), read_layout, read_image, write_result, read_result.
+ * For the agent: open_composer (shows the screen), read_layout, read_image, write_result, read_result, finish_layout.
  * Only for the screen (visibility ["app"]): list_layouts, create_layout, save_layout, add_image,
  * read_data, save_data. What the built boxes share is never given to the agent: it can hold someone's real data.
  * find_schedule comes with step 5. */
@@ -10,7 +10,7 @@ import type { Geometry } from './geometry.js';
 import { Layouts, type Read, type Result } from './layouts.js';
 
 export const NAME = 'exp7-composer';
-export const VERSION = '0.6.0';
+export const VERSION = '0.7.0';
 export const SCREEN_URI = 'ui://exp7-composer/composer.html';
 
 export const INSTRUCTIONS = [
@@ -103,6 +103,17 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
   }, async ({ layout, box, ask, kind, content }) => {
     const r = layouts.writeResult(layout, box, ask, kind, content);
     return r.ok ? { content: [text('Box ' + box + ' of layout ' + layout + ' shows it now (' + r.value.file + ').')], structuredContent: r.value as unknown as Record<string, unknown> } : failed(r.why);
+  });
+
+  registerAppTool(server, 'finish_layout', {
+    title: 'Make a layout an app',
+    description: 'Writes a layout as one file the Exp7 platform runs as an app: its pages and what is built in each box, with no brief, reference image or shared data. Use it when he asks to put a layout on the platform. It gives the file\'s place on his computer; he adds it on the platform himself (account menu, Add an app from the composer), which puts it in his own data repo. Boxes with nothing built are left out and named.',
+    inputSchema: z.object({ layout: layoutId }),
+    _meta: { ui: { visibility: ['model'] } }
+  }, async ({ layout }) => {
+    const r = layouts.finish(layout); if (!r.ok) return failed(r.why);
+    const v = r.value, list = (a: string[]) => a.join(', ') + '.';
+    return { content: [text('Wrote ' + v.file + ' with ' + list(v.boxes) + (v.left.length ? ' Left out, with nothing built: ' + list(v.left) : '') + (v.older.length ? ' Built from an older brief: ' + list(v.older) : ''))], structuredContent: v as unknown as Record<string, unknown> };
   });
 
   registerAppTool(server, 'read_result', {

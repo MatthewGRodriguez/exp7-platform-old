@@ -104,7 +104,7 @@ export async function layerComposerMcp() {
   const old = raw(), init = await old.req('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } }); old.note('notifications/initialized');
   C.ok('a 2025-era initialize is served', init.result && init.result.serverInfo.name === 'exp7-composer' && !!init.result.capabilities.tools && !init.result.capabilities.logging, JSON.stringify(init).slice(0, 300));
   const tools = (await old.req('tools/list', {})).result.tools, tool = n => tools.find(t => t.name === n);
-  C.ok('tools: open_composer, read_layout, read_image, write_result, read_result; list_layouts, create_layout, save_layout, add_image, read_data, save_data', tools.map(t => t.name).sort().join() === 'add_image,create_layout,list_layouts,open_composer,read_data,read_image,read_layout,read_result,save_data,save_layout,write_result', tools.map(t => t.name).join());
+  C.ok('tools: open_composer, read_layout, read_image, write_result, read_result, finish_layout; list_layouts, create_layout, save_layout, add_image, read_data, save_data', tools.map(t => t.name).sort().join() === 'add_image,create_layout,finish_layout,list_layouts,open_composer,read_data,read_image,read_layout,read_result,save_data,save_layout,write_result', tools.map(t => t.name).join());
   C.ok('open_composer shows the ui:// screen', tool('open_composer')._meta.ui.resourceUri === 'ui://exp7-composer/composer.html');
   C.ok('read_layout and read_image are for the agent and the screen; create_layout, save_layout and add_image for the screen only',
     tool('read_image')._meta.ui.visibility.join() === 'model,app' && tool('add_image')._meta.ui.visibility.join() === 'app' && tool('list_layouts')._meta.ui.visibility.join() === 'app' && tool('read_data')._meta.ui.visibility.join() === 'app' && tool('save_data')._meta.ui.visibility.join() === 'app' && tool('write_result')._meta.ui.visibility.join() === 'model' && tool('read_layout')._meta.ui.visibility.join() === 'model,app' && tool('create_layout')._meta.ui.visibility.join() === 'app' && tool('save_layout')._meta.ui.visibility.join() === 'app');
@@ -113,7 +113,7 @@ export async function layerComposerMcp() {
   old.end();
   const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} };
   const neu = raw(), disc = await neu.req('server/discover', { _meta: META }), tl2 = await neu.req('tools/list', { _meta: META });
-  C.ok('a 2026-07-28 server/discover is served, and tools/list after it', !!disc.result && disc.result.supportedVersions.includes('2026-07-28') && tl2.result.tools.length === 11, JSON.stringify(disc).slice(0, 300));
+  C.ok('a 2026-07-28 server/discover is served, and tools/list after it', !!disc.result && disc.result.supportedVersions.includes('2026-07-28') && tl2.result.tools.length === 12, JSON.stringify(disc).slice(0, 300));
   neu.end();
 
   /* ---- the screen in jsdom, with the SDK's host side and an MCP client to the real server ---- */
@@ -345,7 +345,7 @@ export async function layerComposerMcp() {
   C.ok('read_result gives it back', rr.structuredContent.content === page && rr.structuredContent.kind === 'html');
   if (await s7.until(() => s7.w.document.querySelectorAll('.box.full').length === 2, 'what is built shows in its box by itself')) {
     const fr = s7.$('.box[data-id=top] iframe');
-    C.ok('...a page in a frame of its own that may run scripts and nothing else, a drawing as an image, and Building is gone', fr.getAttribute('sandbox') === 'allow-scripts' && fr.srcdoc.startsWith('<!doctype html><script>(') && fr.srcdoc.endsWith('</script>' + page.slice(15)) && /^data:image\/svg/.test(s7.$('.box[data-id=low] img').src) && span('Top') === '' && /^Built: all 2 boxes/.test(s7.$('#status').textContent), s7.$('#status').textContent);
+    C.ok('...a page in a frame of its own that may run scripts and nothing else, a drawing as an image, and Building is gone', fr.getAttribute('sandbox') === 'allow-scripts' && fr.srcdoc.startsWith('<!doctype html><meta http-equiv="Content-Security-Policy"') && fr.srcdoc.endsWith('</script>' + page.slice(15)) && /^data:image\/svg/.test(s7.$('.box[data-id=low] img').src) && span('Top') === '' && /^Built: all 2 boxes/.test(s7.$('#status').textContent), s7.$('#status').textContent);
     const fresh = s7.$('.box[data-id=top] iframe'); pull(s7, 12); await rest(120);
     C.ok('moving a box keeps the page in it running (the same frame)', s7.$('.box[data-id=top] iframe') === fresh);
   }
@@ -414,7 +414,7 @@ export async function layerComposerMcp() {
   await from9('a', { exp7: 'page', page: 'page2' }); const still9 = shows(s9); s9.$('#preview').click(); await rest(20); await from9('d', { exp7: 'page', page: 'page2' }); const unseen9 = shows(s9); await from9('a', { exp7: 'page', page: 'page2' }); await rest(120);
   C.ok('a built page jumps to another page in Preview, and not while editing or from a page out of sight', still9 === 'a,b,c' && unseen9 === 'a,b,c' && shows(s9) === 'd' && nums(s9) === '1 2*', still9 + ' ' + shows(s9));
   C.ok('...and turning pages starts nothing over: the same frames are there', win('d') === run9 && s9.w.document.querySelectorAll('.box iframe').length === 4 && s9.$('.box[data-id=a]').classList.contains('away') && !s9.$('.box[data-id=d]').classList.contains('away'));
-  C.ok('a page starts with the shared data as it is', /"box":"d","data":\{"n":\{"x":"\\u003c\/script>"\}\}/.test(Lk.wrap('<p>', 'd', { n: { x: '</script>' } })) && Lk.wrap(' <!-- x --><!DOCTYPE html><p>', 'd', {}).startsWith(' <!-- x --><!DOCTYPE html><script>'));
+  C.ok('a page starts with the shared data as it is', /"box":"d","data":\{"n":\{"x":"\\u003c\/script>"\}\}/.test(Lk.wrap('<p>', 'd', { n: { x: '</script>' } })) && Lk.wrap(' <!-- x --><!DOCTYPE html><p>', 'd', {}).startsWith(' <!-- x --><!DOCTYPE html><meta http-equiv="Content-Security-Policy"'));
   s9.$('#preview').click(); await tap8(s9, 1);
   /* briefs: the page's, with nothing picked, then the group's */
   await tap8(s9, 1); C.ok('the number of the page shown picks the page, for its brief', !s9.$('.box.picked') && s9.$('#briefLabel').textContent === 'Brief for page 1' && !s9.$('#briefField').hidden && s9.$('#nameField').hidden, s9.$('#briefLabel').textContent);
@@ -448,6 +448,15 @@ export async function layerComposerMcp() {
     fs.writeFileSync(at, '{"format":'); const s12 = await open10(); const said = s12.$('#status').textContent; await send10(s12, 'a', { exp7: 'set', key: 'n', there: true, value: 1 }); await rest(600);
     C.ok('a data.json that does not read is left as it is, said, and the boxes still run', /did not read, so it is left as it is/.test(said) && fs.readFileSync(at, 'utf8') === '{"format":' && s12.got.errors.length === 0, said);
     s12.close(); C.ok('the agent\'s read_layout never holds the shared data', !/"left"|<\/script>/.test(JSON.stringify(await call('read_layout', { layout: 'joined' })))); }
+
+  /* ---- 0.7.0: a layout finished, as the file the platform runs ---- */
+  { const l = readFile('joined'); l.boxes.push({ id: 'unbuilt', name: 'Unbuilt', box: { x: 0, y: 1500, w: 100, h: 100, turn: 0 }, depth: 1, brief: 'private words', page: 'page2' }); l.boxes = l.boxes.map((b, i, x) => ({ ...b, depth: x.length - i })); l.groups[0].brief = 'private group words'; fs.writeFileSync(layoutFile('joined'), JSON.stringify(l));
+    const fin = await call('finish_layout', { layout: 'joined' }), made = fs.readFileSync(path.join(data, 'joined', 'joined.exp7-app.json'), 'utf8'), v = JSON.parse(made);
+    C.ok('finish_layout writes one file with the pages and what is built, and names what is left out or older', !fin.isError && fin.structuredContent.left.join() === 'unbuilt' && fin.structuredContent.older.join() === 'b,c' && v.format === 'exp7-layout-app/1' && v.pages.join() === 'page1,page2' && v.boxes.map(b => b.id).join() === 'a,b,c,d' && v.boxes.every(b => b.content === page), JSON.stringify(fin).slice(0, 400));
+    C.ok('no brief and no shared data is in it', !/private|brief|"left"|made up a/.test(made));
+    const { loadLean } = await import('./lib/lean.mjs'), W = await loadLean(leanPath()), got = W.Exp7LayoutApps.read('joined', JSON.parse(made));
+    C.ok('the platform reads it whole', got !== W.Exp7Fail.FAIL && got.boxes.length === 4 && got.left.length === 0);
+    C.ok('a layout with nothing built is not finished', (await call('finish_layout', { layout: 'proof' })).isError === true); }
 
   /* the model alone: 3,000 random changes, each layout it gives passes the server's own check, and undo gives back the one before */
   { const { Layouts } = await import(pathToFileURL(dist('layouts.js')).href), LS = new Layouts(G, data), pickOf = a => a[Math.floor(rnd() * a.length)], wrong = []; let l = readFile('saves'), did = 0;

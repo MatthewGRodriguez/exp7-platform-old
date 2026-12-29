@@ -1376,7 +1376,8 @@ export async function layerComposer(load) {
         inst: { id: 'inst', name: 'Test instance', builtIn: false, views: [], base: { app: 'budget', as: 'instance' } } };
       const mk = new Function('window', 'UI', 'S', 'AA', 'rec', 'composerShipped', 'userApps', 'baseApps', 'kvGet', 'lc', 'composerMount', 'userAppMount', 'budgetRunFor', 'pkgState', 'hideAppsOverlay', 'showAppsOverlay',
         '$', 'showOnlySlot', 'rememberAppForUser', 'layoutReservedChrome', 'revealAppViews', 'dbgPush', 'persistLiveApp', 'requestAnimationFrame',
-        src + '\nreturn {LAUNCH,' + names.join(',') + '};');
+        /* 1.8.219: no layout apps here (layer-layouts.mjs has them) */
+        'const layoutApps=()=>[],layoutAppMount=async()=>{};\n' + src + '\nreturn {LAUNCH,' + names.join(',') + '};');
       const env = o => { o = o || {}; const log = [], recs = [], UI = { appsOpen: false, mountedAppId: null, budgetRun: null, mounting: false, slots: {} }, AA = { result: { apps: Object.assign({}, apps) } };
         const win = { __exp7Launch: o.launch };
         const f = mk(win, UI, { login: null }, AA, (k, s, d) => recs.push([k, s, d]), () => o.shipped !== false,

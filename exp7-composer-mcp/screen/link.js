@@ -45,11 +45,15 @@
     });
     say({ exp7: 'hello' });
   }
-  /* wrap(html, box, data) -> the page with exp7 in it, right after its doctype, so it is there before any script of the page's */
+  /* what a built page may load: what it holds itself, and nothing from anywhere else. (Where it runs must also refuse frames from
+   * elsewhere, or a page could go to another address: the platform does, and so does the composer's host) */
+  var CSP = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; media-src data: blob:; font-src data:">';
+  /* wrap(html, box, data) -> the page with that and exp7 in it, right after its doctype, so they are there before any script of the
+   * page's */
   function wrap(html, box, data) {
     var at = /^(\s|<!--[\s\S]*?-->)*<!doctype[^>]*>/i.exec(html), n = at ? at[0].length : 0;
     /* the data can hold any text, </script> too: no < of it is written as one */
-    return html.slice(0, n) + '<script>(' + runtime.toString() + ')(' + JSON.stringify({ box: box, data: data }).replace(/</g, '\\u003c') + ')</script>' + html.slice(n);
+    return html.slice(0, n) + CSP + '<script>(' + runtime.toString() + ')(' + JSON.stringify({ box: box, data: data }).replace(/</g, '\\u003c') + ')</script>' + html.slice(n);
   }
   /* set(data, m) -> the data with that done, or why not */
   function set(data, m) {

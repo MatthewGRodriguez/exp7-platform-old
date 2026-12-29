@@ -37,6 +37,7 @@ tools and resources only: no Roots, Sampling, Logging or HTTP+SSE. It answers a 
 | `read_image` | the agent and the screen | One reference image of a box. |
 | `write_result` | the agent | Puts one self-contained file in one box: html, svg, png, jpg or webp, up to 1 MiB. |
 | `read_result` | the agent and the screen | What is built for a box. |
+| `finish_layout` | the agent | Writes the layout as one file the platform runs as an app, with no brief, picture or shared data. |
 | `list_layouts` | the screen only (`visibility: ["app"]`) | The layouts, for the tabs. |
 | `read_data`, `save_data` | the screen only | What the built boxes share. A save sets the keys that changed and leaves the others. |
 | `create_layout` | the screen only (`visibility: ["app"]`) | Makes a new layout: phone portrait artboard, one box. |
@@ -97,7 +98,8 @@ changes, in `data.json` in the layout's folder, and is there the next time. It c
 computer: the agent has no tool that reads it, and it does not belong in this repository. Take the file away to start clean.
 This is for a layout while it is being built. On the platform, the same `exp7.set` must save to the user's own public repo (Matthew,
 2026-12-28), encrypted first, as the platform saves its user apps' data now (`exp7-app-v1/apps/<ID>/atlas.sealed.json`). That is
-not built yet.
+platform 1.8.219: `finish_layout` writes `<layout id>.exp7-app.json` beside the layout, and Add an app from the composer, in the
+platform's account menu, puts it in the data repo (`docs/circuit-language.md`, "Layout apps").
 A call that can't be done changes nothing, and the status line says why.
 
 ### Rules it keeps
