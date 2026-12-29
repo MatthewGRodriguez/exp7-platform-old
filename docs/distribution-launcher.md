@@ -22,6 +22,28 @@ Release format: `exp7-platform-release/1` with `version`, `file`, `sha256`, `min
 - **Key handoff:** in-memory same-window `postMessage`; platform accepts once, only if `e.source === window`, within ~15 s.  
 - **Allow** a key that can also write the software repo, with a note in the status line (since launcher change 2026-11-10; it used to refuse one). A key that can create the data repo usually has that access. The launcher reads the platform without the key, pinned to a commit and checked against `release.json`, so the key is never used on the software repo.
 
+## The launcher's screens (2026-12-29)
+
+`launcher/exp7-launcher.html` shows the layout `launcher`, made in the composer: sign in (page 1), opening (page 2), what went wrong
+(page 3). Its file, `launcher/screens/launcher.exp7-app.json`, and the platform's own code that runs a layout are packed into the
+launcher by `exp7-jrender/tools/pack_launcher.py` (run it after either changes; the `launcher` tests compare them). It still embeds no
+platform. How the screens look is that layout's alone, not a theme: the launcher has no colour of its own.
+
+- **The key** is typed into the launcher's own field, laid over the box "GitHub key", which tells it where. The boxes run sealed and
+  are told only whether anything is typed. The release is still read without the key.
+- **What the boxes are told:** `launcher.app`, `.kept` (the version kept, or null), `.name`, `.step` (0 to 2), `.problem`, `.say`, `.back`, `.typed`,
+  `.focus`, `.live`. **What they say:** `.create`, `.open` and `.again` count up when pressed; `.field` and `.ground` are where the field goes
+  and the colour behind the boxes. The launcher decides which page shows.
+- **Try again** after GitHub could not be reached or failed uses the same key, kept in memory only while that page shows. A key that
+  was not accepted is dropped, and Try again goes back to the field.
+- **Opening the kept version without a key** is on page 3 only: after something went wrong, or at once when the device says it has no
+  connection. Until 2026-12-29 its button was always under the key field.
+- **Gone with the old page:** the About text, and the line saying that a key can also write the software repo (with the request that asked).
+  Such a key works as before and is never used there.
+- **Checked** in Chrome on a cloud machine with a stand-in GitHub and made-up keys: every page above, Create a key and Back, a damaged
+  download, GitHub's hourly limit, no connection, opened from a file, a short window **[MOCK]**. Real GitHub, Safari and iPhone **[OPEN]**.
+- A saved launcher stays as it is until it is replaced by the new file. An old one keeps working.
+
 ## Releases from `ue6-main` (1.8.198)
 
 Matthew, 2026-12-20, "Point at ue6-main". `MatthewGRodriguez/exp7-platform` is now a fork of Unreal Engine whose default branch is `ue6-main`, with the Exp7 files at its root; it has no `main` branch. Until 1.8.198 every launcher (`exp7-launcher.html`, `budget-launcher.html`, `demo-launcher.html`) read the release from `main`, so after the move it could not get one: it says `Platform unavailable: release repo unavailable (404)`, and offers "Open last working platform" when it has one cached. From 1.8.198 each one reads `exp7-platform/release.json` on `ue6-main`, commit-pinned and checked against its SHA-256 as before. Nothing else in the launchers changed.
@@ -33,13 +55,13 @@ Matthew, 2026-12-20, "Point at ue6-main". `MatthewGRodriguez/exp7-platform` is n
 
 | File | Opens | Other apps reachable |
 |---|---|---|
-| `launcher/exp7-launcher.html` | Last app, with the app picker and Back to it | Yes. Unchanged. |
+| `launcher/exp7-launcher.html` | Last app, with the app picker and Back to it | Yes. Its screens are from the composer (2026-12-29). |
 | `launcher/budget-launcher.html` | Budget (paused from 1.8.187: it closes the platform) | No |
 | `launcher/demo-launcher.html` | Demo (paused from 1.8.187: it closes the platform) | No |
 
 **Public Viewer (1.8.173):** [`launcher/exp7-viewer.html`](../launcher/exp7-viewer.html) — no GitHub key; content identifier only; live fetch from a public atlas repo. See [distribution-viewer.md](./distribution-viewer.md).
 
-- The dedicated launchers are generated from the universal launcher and differ only in the title, an About line, and the launch step.
+- The dedicated launchers were generated from the universal launcher as it was before 2026-12-29 and differ from that only in the title, an About line, and the launch step.
 - A dedicated launcher sets `window.__exp7Launch = {app, only: true}` before it writes the platform. It refuses a platform older than 1.8.60, which could not honour the limit, and closes the page if the platform does not acknowledge it (`window.__exp7LaunchAck`).
 - The platform applies the limit where apps mount, so it holds for navigation routes and not only for visible buttons: the picker, the saved last app, app routes and direct mounts are refused and recorded as `app_boundary`.
 - Back still works inside the app (Budget: day, month, Home) and stops there.
