@@ -1230,3 +1230,7 @@
 
 - `tests/layer-composer-mcp.mjs`: pages, and a damaged box in the middle of a layout. The random changes now add and remove pages.
   No lean change.
+
+## 2026-12-28 — exp7-composer-mcp 0.5.0: links between boxes, and briefs for groups and pages (tests)
+
+- `tests/layer-composer-mcp.mjs`: page jumps, shared data, sends, group and page briefs. No lean change.

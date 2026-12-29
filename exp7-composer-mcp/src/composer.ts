@@ -9,13 +9,14 @@ import type { Geometry } from './geometry.js';
 import { Layouts, type Read, type Result } from './layouts.js';
 
 export const NAME = 'exp7-composer';
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 export const SCREEN_URI = 'ui://exp7-composer/composer.html';
 
 export const INSTRUCTIONS = [
   'The Exp7 composer: Matthew draws named boxes on an artboard, writes a short brief on each, and presses Send; you build what goes in them.',
   'Call open_composer with a layout id to show the composer in the chat. Each change he makes is saved to a file as he makes it.',
-  'When a message says the composer sent a layout, call read_layout with that id: it gives every box (id, name, place on the artboard, depth, brief, group and reference images when it has them) and names any box that failed to read and why. Look at a box\'s reference images with read_image. A layout with pages lists them, and each box names its page: a page shows only its own boxes, so boxes on two pages never meet.',
+  'When a message says the composer sent a layout, call read_layout with that id: it gives every box (id, name, place on the artboard, depth, brief, group and reference images when it has them) and names any box that failed to read and why. Look at a box\'s reference images with read_image. A layout with pages lists them, and each box names its page: a page shows only its own boxes, so boxes on two pages never meet. A group (in groups) and a page (in briefs, by page id) can have a brief too: it is for all their boxes together, on top of each box\'s own.',
+  'A brief can say what a box does to another box, a group or a page. Build that with exp7, which the composer puts in every html result: write_result says how. When a box works with one that is built already, read that one first with read_result, and use the shared data names it uses.',
   'Build only the boxes the message says to build; name the ones it says were skipped for having no brief.',
   'Build each box with write_result, one call a box, in one pass, without asking for approval box by box; he sees each one in its box as it is written. Then say in the chat, in a line or two, what you built and what you left out. The boxes are parts of one design: give them one look, and keep to what each brief and its reference images say.'
 ].join(' ');
@@ -50,7 +51,7 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
 
   registerAppTool(server, 'read_layout', {
     title: 'Read a composer layout',
-    description: 'Reads one layout: its artboard ({ w, h }, the ratio; 1200 units across, rows square), and each box with its id, name, box { x, y, w, h, turn } in artboard units, depth (higher is in front) and brief, and its group and images (names for read_image) when it has them; groups lists the groups. pages, when there, lists the pages in order, and each box names the page it is on; without it all are on one page. asks names what each box asks for now (give it to write_result); results names what is built, and a result whose ask is another one than the box\'s was built from an older brief. A box that fails to read is left out and named in failed with why; the rest still read. rev names the file it was read from.',
+    description: 'Reads one layout: its artboard ({ w, h }, the ratio; 1200 units across, rows square), and each box with its id, name, box { x, y, w, h, turn } in artboard units, depth (higher is in front) and brief, and its group and images (names for read_image) when it has them; groups lists the groups. pages, when there, lists the pages in order, and each box names the page it is on; without it all are on one page. A group\'s brief is in it, and briefs has the pages\' briefs by page id. asks names what each box asks for now (give it to write_result); results names what is built, and a result whose ask is another one than the box\'s was built from an older brief. A box that fails to read is left out and named in failed with why; the rest still read. rev names the file it was read from.',
     inputSchema: z.object({ layout: layoutId }),
     annotations: { readOnlyHint: true },
     _meta: { ui: { visibility: ['model', 'app'] } }
@@ -94,7 +95,7 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string): M
 
   registerAppTool(server, 'write_result', {
     title: 'Put what you built in its box',
-    description: 'Saves what you built for one box; the composer shows it in the box. One self-contained file: html (a page of its own, scripts and styles inline, nothing loaded from outside), svg, or png, jpg or webp. It is drawn at the box\'s own size, w x h pixels, where the artboard is 1200 across: on a phone artboard body text is about 48 px. Fill the whole box and let the page fit when the box is resized (100% wide and high, no outer margin). It replaces what was built for this box and touches no other box.',
+    description: 'Saves what you built for one box; the composer shows it in the box. One self-contained file: html (a page of its own, scripts and styles inline, nothing loaded from outside), svg, or png, jpg or webp. It is drawn at the box\'s own size, w x h pixels, where the artboard is 1200 across: on a phone artboard body text is about 48 px. Fill the whole box and let the page fit when the box is resized (100% wide and high, no outer margin). It replaces what was built for this box and touches no other box. An html page has globalThis.exp7 from the start, its one way to anything outside itself: exp7.page(pageId) shows a page (ids are in pages; in Preview only); exp7.set(key, value) and exp7.get(key) are data every box of the layout shares, any JSON, kept while the composer is open; exp7.watch(key, f) calls f(value) now and on each change, from any box; exp7.send(boxId or groupId, name, value) reaches boxes on the page shown, which hear it with exp7.on(name, f(value, from)). A page starts afresh each time it is shown, so what must last goes in the shared data. There is no localStorage.',
     inputSchema: z.object({ layout: layoutId, box: boxId, ask: z.string().describe('The box\'s value in asks, from the read_layout you built it from.'), kind: z.enum(['html', 'svg', 'png', 'jpg', 'webp']),
       content: z.string().describe('The file: its text for html and svg, base64 for a picture. At most 1 MiB.') }),
     _meta: { ui: { visibility: ['model'] } }

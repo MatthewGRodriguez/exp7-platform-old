@@ -1,0 +1,62 @@
+/* Exp7ComposerLink: how what is built in one box does things to other boxes. A built page runs sealed in a frame of its own; wrap
+ * puts globalThis.exp7 in it, and each call is a message to the composer, which does it or says why not. Nothing else gets out.
+ *   exp7.page(id)               show that page (in Preview only)
+ *   exp7.get(key), set(key, v)  the layout's shared data: one value a key, any JSON; set with no value takes the key away
+ *   exp7.watch(key, f)          f(value) now, and each time any box changes it
+ *   exp7.send(to, name, v)      to a box, or to every box of a group, on the page shown
+ *   exp7.on(name, f)            f(v, from) when a box sends that here
+ *   exp7.box                    this box's id
+ * The shared data is the composer's, for as long as it is open. Strict fail: a call that can't be done changes nothing, and a
+ * function of the page's that fails, fails alone. */
+(function (root) {
+  'use strict';
+  /* bound driven: a key is a name of at most 80 characters; the shared data of a layout is at most 1 MiB as JSON */
+  var KEY = /^[A-Za-z][A-Za-z0-9_.]{0,79}$/, MAX_DATA = 1048576;
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+
+  /* runtime(start): runs in the built page, before anything of its own; it can use nothing from outside itself. A key this page
+   * has set and not heard back about (mine) keeps its own value till then, so an answer to an older set never undoes a newer one */
+  function runtime(start) {
+    var data = start.data, watch = {}, on = {}, mine = {}, has = Object.prototype.hasOwnProperty;
+    function copy(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+    function get(k) { return has.call(data, k) ? copy(data[k]) : undefined; }
+    function run(fs, args) { (fs || []).slice().forEach(function (f) { try { f.apply(null, args()); } catch (e) { console.error(e); } }); }
+    function put(k, there, v) {
+      if (there ? has.call(data, k) && JSON.stringify(data[k]) === JSON.stringify(v) : !has.call(data, k)) return;
+      if (there) data[k] = v; else delete data[k];
+      if (has.call(watch, k)) run(watch[k], function () { return [get(k)]; });
+    }
+    function say(m) { parent.postMessage(m, '*'); }
+    function listen(all, k, f) { if (!has.call(all, k)) all[k] = []; all[k].push(f); }
+    addEventListener('message', function (e) {
+      var m = e.data; if (e.source !== parent || !m) return;
+      if (m.exp7 === 'set') { if (m.yours) mine[m.key]--; if (!mine[m.key]) put(m.key, m.there, m.value); }
+      else if (m.exp7 === 'data') { Object.keys(data).concat(Object.keys(m.data)).forEach(function (k) { if (!mine[k]) put(k, has.call(m.data, k), m.data[k]); }); }
+      else if (m.exp7 === 'got' && has.call(on, m.name)) run(on[m.name], function () { return [copy(m.value), m.from]; });
+    });
+    globalThis.exp7 = Object.freeze({
+      box: start.box,
+      page: function (id) { say({ exp7: 'page', page: id }); },
+      get: get,
+      set: function (k, v) { k = String(k); v = copy(v); mine[k] = (mine[k] || 0) + 1; put(k, v !== undefined, v); say({ exp7: 'set', key: k, there: v !== undefined, value: v }); },
+      watch: function (k, f) { listen(watch, k, f); run([f], function () { return [get(k)]; }); },
+      send: function (to, name, v) { say({ exp7: 'send', to: to, name: name, value: copy(v) }); },
+      on: function (name, f) { listen(on, name, f); }
+    });
+    say({ exp7: 'hello' });
+  }
+  /* wrap(html, box, data) -> the page with exp7 in it, right after its doctype, so it is there before any script of the page's */
+  function wrap(html, box, data) {
+    var at = /^(\s|<!--[\s\S]*?-->)*<!doctype[^>]*>/i.exec(html), n = at ? at[0].length : 0;
+    /* the data can hold any text, </script> too: no < of it is written as one */
+    return html.slice(0, n) + '<script>(' + runtime.toString() + ')(' + JSON.stringify({ box: box, data: data }).replace(/</g, '\\u003c') + ')</script>' + html.slice(n);
+  }
+  /* set(data, m) -> the data with that done, or why not */
+  function set(data, m) {
+    if (typeof m.key !== 'string' || !KEY.test(m.key)) return 'a shared value\'s name is a letter, then letters, digits, _ or ., 80 characters at most';
+    var next = Object.assign({}, data); delete next[m.key]; if (m.there) next[m.key] = m.value;
+    var text; try { text = JSON.stringify(next); } catch (e) { return 'a shared value is JSON'; }
+    return text.length > MAX_DATA ? 'the shared data would be over 1 MB' : JSON.parse(text);
+  }
+  root.Exp7ComposerLink = Object.freeze({ wrap: wrap, set: set, own: own });
+})(globalThis);

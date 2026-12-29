@@ -5,7 +5,8 @@
  *                                            result-<what is in it>.<kind>
  * The fields follow the composer's view drafts (exp7-view-draft/6): a box is { id, name, box, depth } as a layer is, plus its
  * brief, and, when it has them, its group and its images. A layout with groups lists them. A layout with pages lists their ids, in
- * order, and each of its boxes names the one it is on; a layout without is one page. Runs and stages are left out. Every check is the composer's own (Exp7ComposerGeometry): boardWhy, boxWhy, depthWhy.
+ * order, and each of its boxes names the one it is on; a layout without is one page.
+ * A group or a page can have a brief of its own, for all its boxes together: a group's is in it, the pages' are in briefs, by page id. Runs and stages are left out. Every check is the composer's own (Exp7ComposerGeometry): boardWhy, boxWhy, depthWhy.
  * Strict fail and carry on: a box that fails is left out of what is read and named with why; the rest is read. A write that
  * fails changes nothing on disk. A write keeps each box the file holds that failed to read, as it is, and is refused when the
  * file is no longer the one its writer read (rev). Writes are atomic (a file beside the target, then a rename) and never leave the layout's
@@ -24,8 +25,8 @@ export const IMAGES = 6, MAX_IMAGE = 1048576, IMAGE = /^[0-9a-f]{16}\.(png|jpg|w
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
 export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string; group?: string; images?: string[]; page?: string }
-export interface Group { id: string; name: string }
-export interface Layout { format: string; id: string; name: string; board: Board; boxes: LayoutBox[]; groups?: Group[]; pages?: string[] }
+export interface Group { id: string; name: string; brief?: string }
+export interface Layout { format: string; id: string; name: string; board: Board; boxes: LayoutBox[]; groups?: Group[]; pages?: string[]; briefs?: Record<string, string> }
 export interface Failed { box: string; why: string }
 /* one built file fills its box: a page of its own, a drawing or a picture. ask names what it was built from (askOf) */
 export const RESULT_FORMAT = 'exp7-composer-result/1', MAX_RESULT = 1048576;
@@ -38,8 +39,12 @@ export interface Read { layout: Layout; failed: Failed[]; rev: string; asks: Rec
 type Checked = Pick<Read, 'layout' | 'failed'> & { passed: unknown[] };
 const RESULT = /^result-[0-9a-f]{16}\.(html|svg|png|jpg|webp)$/, ASK = /^[0-9a-f]{12}$/;
 
-/* askOf(b) -> a name for what a box asks for: its brief and its reference images. Its name, place and size are not in it */
-export function askOf(b: LayoutBox): string { return createHash('sha256').update(JSON.stringify([b.brief.trim(), b.images || []])).digest('hex').slice(0, 12); }
+/* askOf(b, l) -> a name for what a box asks for: its brief, its reference images, and the briefs of its group and its page when
+ * they have one. Its name, place and size are not in it */
+export function askOf(b: LayoutBox, l: Layout): string {
+  const g = l.groups?.find(x => x.id === b.group)?.brief || '', p = (b.page !== undefined && l.briefs && Object.hasOwn(l.briefs, b.page) ? l.briefs[b.page] : '') || '';
+  return createHash('sha256').update(JSON.stringify([b.brief.trim(), b.images || [], ...(g || p ? [g.trim(), p.trim()] : [])])).digest('hex').slice(0, 12);
+}
 /* kindOf(bytes) -> the picture it is, by its first bytes, or null */
 function kindOf(bytes: Buffer): 'png' | 'jpg' | 'webp' | null {
   const head = bytes.subarray(0, 12);
@@ -85,16 +90,22 @@ export class Layouts {
     return { ok: true, value: p };
   }
 
-  /* groupsWhy(g) -> null when the layout's groups are a list of { id, name }, each id once */
+  /* groupsWhy(g) -> null when the layout's groups are a list of { id, name }, with a brief or without, each id once */
   groupsWhy(g: unknown): string | null {
     if (!Array.isArray(g) || g.length > this.G.MAX) return 'a layout\'s groups are a list of at most ' + this.G.MAX;
     const seen = new Set<string>();
     for (const x of g as unknown[]) {
-      if (!exactKeys(x, ['id', 'name'])) return 'a group is exactly { id, name }';
+      if (!exactKeys(x, ['id', 'name'], ['brief'])) return 'a group is exactly { id, name }, and brief when it has one';
+      if ('brief' in x && !this.isBrief(x.brief)) return 'a group\'s brief is text of 1 to ' + this.G.BRIEF + ' characters';
       const w = this.idWhy(x.id, 'a group') || this.nameWhy(x.name, 'a group\'s') || (seen.has(x.id as string) ? 'group ' + x.id + ' is in the layout twice' : null);
       if (w) return w; seen.add(x.id as string);
     }
     return null;
+  }
+  private isBrief(b: unknown): boolean { return typeof b === 'string' && b.trim().length > 0 && b.length <= this.G.BRIEF; }
+  /* briefsWhy(b, pages) -> null when b gives some of these pages, one or more, a brief each */
+  briefsWhy(b: unknown, pages: unknown): string | null {
+    return b !== null && typeof b === 'object' && !Array.isArray(b) && Array.isArray(pages) && Object.keys(b).length > 0 && Object.entries(b).every(([p, t]) => pages.includes(p) && this.isBrief(t)) ? null : 'a layout\'s briefs are by page id, for pages it has, each text of 1 to ' + this.G.BRIEF + ' characters';
   }
   /* pagesWhy(p) -> null when the layout's pages are a list of page ids, each once */
   pagesWhy(p: unknown): string | null {
@@ -115,10 +126,10 @@ export class Layouts {
 
   /* check(x) -> the layout as read: the layout's own fields must pass, or nothing is read; each box passes or fails alone */
   check(x: unknown, id: string): Result<Checked> {
-    if (!exactKeys(x, ['format', 'id', 'name', 'board', 'boxes'], ['groups', 'pages'])) return fail('a layout is exactly { format, id, name, board, boxes }, and groups and pages when it has them');
+    if (!exactKeys(x, ['format', 'id', 'name', 'board', 'boxes'], ['groups', 'pages', 'briefs'])) return fail('a layout is exactly { format, id, name, board, boxes }, and groups, pages and briefs when it has them');
     if (x.format !== FORMAT) return fail('a layout\'s format is ' + FORMAT + ' (this file says ' + JSON.stringify(x.format) + ')');
     if (x.id !== id) return fail('the layout in folder ' + id + ' says its id is ' + JSON.stringify(x.id));
-    const w = this.nameWhy(x.name, 'a layout\'s') || this.G.boardWhy(x.board) || ('groups' in x ? this.groupsWhy(x.groups) : null) || ('pages' in x ? this.pagesWhy(x.pages) : null) ||
+    const w = this.nameWhy(x.name, 'a layout\'s') || this.G.boardWhy(x.board) || ('groups' in x ? this.groupsWhy(x.groups) : null) || ('pages' in x ? this.pagesWhy(x.pages) : null) || ('briefs' in x ? this.briefsWhy(x.briefs, x.pages) : null) ||
       (Array.isArray(x.boxes) ? null : 'a layout\'s boxes are a list') ||
       ((x.boxes as unknown[]).length <= this.G.MAX ? null : 'a layout holds at most ' + this.G.MAX + ' boxes');
     if (w) return fail(w);
@@ -137,7 +148,7 @@ export class Layouts {
     if (failed.length) { const ds = [...new Set(boxes.map(b => b.depth))].sort((m, n) => m - n); boxes.forEach((b, i) => { boxes[i] = { ...b, depth: ds.indexOf(b.depth) + 1 }; }); }
     const dw = boxes.length ? this.G.depthWhy(boxes) : null;
     if (dw) return fail('the boxes\' depths: ' + dw);
-    return { ok: true, value: { layout: { format: FORMAT, id, name: x.name as string, board: x.board as Board, boxes, ...('groups' in x ? { groups: x.groups as Group[] } : {}), ...(pages ? { pages } : {}) }, failed, passed } };
+    return { ok: true, value: { layout: { format: FORMAT, id, name: x.name as string, board: x.board as Board, boxes, ...('groups' in x ? { groups: x.groups as Group[] } : {}), ...(pages ? { pages } : {}), ...('briefs' in x ? { briefs: x.briefs as Record<string, string> } : {}) }, failed, passed } };
   }
 
   /* load(id) -> the layout's folder, its file as parsed JSON, and its rev */
@@ -154,7 +165,7 @@ export class Layouts {
   read(id: string): Result<Read> {
     const l = this.load(id); if (!l.ok) return l;
     const c = this.check(l.value.x, id); if (!c.ok) return c;
-    const asks: Record<string, string> = {}; c.value.layout.boxes.forEach(b => { asks[b.id] = askOf(b); });
+    const asks: Record<string, string> = {}; c.value.layout.boxes.forEach(b => { asks[b.id] = askOf(b, c.value.layout); });
     return { ok: true, value: { layout: c.value.layout, failed: c.value.failed, rev: l.value.rev, asks, results: this.results(l.value.folder) } };
   }
 

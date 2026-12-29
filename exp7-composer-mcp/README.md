@@ -5,7 +5,7 @@ artboard, names each and writes a short brief, and presses **Send**; the same ag
 job is to hold what he decided: boxes, order, briefs and change requests.
 
 This folder is at **step 3**: every box is edited in the composer, what the agent builds shows in its box,
-and a layout can have pages. Step 4 is Change
+a layout can have pages, and what is built can act on other boxes and pages. Step 4 is Change
 this, on one box. The web composer in `exp7-platform/exp7-platform-lean.html` is unchanged and keeps working until Matthew says
 to retire it.
 
@@ -65,6 +65,9 @@ page, and is saved without them. A page shows only its own boxes, a group is on 
 layout. A page is no part of what a box asks for, so adding pages makes no result old. A composer older than 0.4.0 refuses a
 layout with pages.
 
+A group and a page can have a brief for all their boxes together: a group's is `"brief"` in its entry, the pages' are `"briefs":
+{ "<page id>": "..." }`. They are part of what their boxes ask for, so changing one marks those boxes "Brief changed".
+
 A box in a group also has `"group": "<group id>"`, and the layout then has `"groups": [{ "id", "name" }]`; a box with reference
 images has `"images": [names]`. With none, those fields are not there. Removing an image or a box leaves its image files, so Undo
 can bring them back. The format may still change before step 3.
@@ -73,6 +76,21 @@ A result is drawn at its box's own size, one pixel a unit, and shrunk with the a
 48 px. A page runs in a sandboxed frame: its scripts run, it reaches nothing outside itself. `ask` names the brief and
 reference images it was built from: when the box asks for something else by now, the list says "Brief changed" and Send names
 the box again. A box built from what it still asks for is not sent again.
+
+### What a built box does to the others
+
+A built html page has `exp7` (`screen/link.js`), its one way to anything outside itself:
+
+| Call | What it does |
+| --- | --- |
+| `exp7.page(id)` | Shows that page. In Preview only. |
+| `exp7.set(key, value)`, `exp7.get(key)` | Data every box of the layout shares: any JSON, at most 1 MiB in all. |
+| `exp7.watch(key, f)` | `f(value)` now, and each time any box changes it. |
+| `exp7.send(to, name, value)` | To a box, or every box of a group, on the page shown. |
+| `exp7.on(name, f)` | `f(value, from)` when a box sends that here. |
+
+The shared data lasts as long as the composer is open and is not saved. A page of the layout starts its boxes afresh each time
+it is shown, so what must last goes in the shared data. A call that can't be done changes nothing, and the status line says why.
 
 ### Rules it keeps
 
@@ -138,6 +156,7 @@ You need Node 22 or newer (`node --version`) and the fork on your Mac with `exp7
 6. **Preview** (the eye): the results alone, and they can be pressed. The tabs open your other layouts.
 7. **Pages** (the numbers under the list): plus adds an empty page, a number shows that page's boxes and no others, and minus
    takes the page shown away with its boxes; Undo brings them back. Send covers every page.
+8. **Briefs for more than one box:** pick a group, or press the number of the page you are on, and write what its boxes do together.
 
 Keys, with the artboard picked: arrows move a box, Delete deletes it, Cmd+Z undoes.
 

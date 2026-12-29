@@ -613,6 +613,14 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-28 21:45 CT, Claude (exp7-composer-mcp 0.5.0: links, shared data, and briefs for groups and pages)
+
+- PR #22 is merged and 0.4.0 runs on Matthew's Mac. In layout `proof` he had a small game built on page 2, then wrote "A tool bar with a button that jumps to page 2" for page 1. Then: "we will [definitely] have cross box / page / groups briefs where things do things to other things, shared data ..etc, then make a pr".
+- **Links:** every built html page gets `exp7` (page, get, set, watch, send, on, box). `exp7-composer-mcp/README.md` has the table. Frames stay sealed (`allow-scripts` only); the composer does each call or says why not.
+- **Briefs:** a group and a page can have one. It is part of what each of their boxes asks for.
+- **For any agent building a box:** when a brief names another box, read that one first with `read_result` and use its shared data names.
+- **Open:** the shared data is not saved yet; moving a box to another page. **Next:** step 4, Change this.
+
 ### 2026-12-28 20:15 CT, Claude (exp7-composer-mcp 0.4.0: pages)
 
 - PR #21 is merged and step 3 runs on Matthew's Mac. He used the whole loop: he wrote pages into the brief of box `boxes` in layout `composer` (numbers at the very bottom, plus and minus at the two ends, "each page will hide everything from another page"), pressed Send, saw it built in its box, then said: "yes add pages to the real composer and open a pr".

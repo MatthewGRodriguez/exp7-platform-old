@@ -130,9 +130,9 @@
       <div id="groups" hidden><button id="group">Group with…</button></div>
       <div id="pageRow" role="group" aria-label="Pages"><button id="less" class="plain" aria-label="Remove this page" title="Remove this page">−</button><div id="pages"></div><button id="more" class="plain" aria-label="Add a page" title="Add a page">+</button></div>
       <div id="edit">
-        <div id="none" hidden>Pick a box to name it and write its brief.</div>
+        <div id="none" hidden>Nothing is picked, so this brief is for the whole page: what its boxes are together, and what they do to each other or to another page.</div>
         <div id="nameField" class="field"><label for="boxName">Name</label><input id="boxName"></div>
-        <div id="briefField" class="field"><label for="brief">Brief</label><textarea id="brief"></textarea></div>
+        <div id="briefField" class="field"><label id="briefLabel" for="brief">Brief</label><textarea id="brief"></textarea></div>
         <div id="imageField" class="field"><div id="images"></div><button id="addImage">Add reference image</button><input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
       </div>
     </div>
@@ -142,6 +142,7 @@
 <script>/*@GEOMETRY@*/</script>
 <script>/*@APPS@*/</script>
 <script>/*@MODEL@*/</script>
+<script>/*@LINK@*/</script>
 <script>/*@SCREEN@*/</script>
 </body>
 </html>

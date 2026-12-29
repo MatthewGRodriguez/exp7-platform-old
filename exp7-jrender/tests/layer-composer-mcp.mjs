@@ -24,6 +24,8 @@
  *   frame of its own, after Send without being asked; a changed brief marks it; Send names what is built already; a tab a layout.
  * - 0.4.0 (pages): each page shows and orders its own boxes and nothing else; minus takes a page away with its boxes and Undo brings it
  *   back; a layout without pages is saved without them, and pages change no box's ask.
+ * - 0.5.0 (links): a built page asks the composer for a page, shares data and sends to other boxes, and each call that can't be done
+ *   changes nothing and says why; a group and a page have briefs, which are part of what their boxes ask for, and no others.
  * jsdom has no layout engine: the stage's size is given (640 wide), not measured, and pointer events are synthetic. A real
  * host (Claude Desktop) is checked by Matthew on his Mac. Made-up data only. */
 import { Checks } from './lib/check.mjs';
@@ -341,7 +343,7 @@ export async function layerComposerMcp() {
   C.ok('read_result gives it back', rr.structuredContent.content === page && rr.structuredContent.kind === 'html');
   if (await s7.until(() => s7.w.document.querySelectorAll('.box.full').length === 2, 'what is built shows in its box by itself')) {
     const fr = s7.$('.box[data-id=top] iframe');
-    C.ok('...a page in a frame of its own that may run scripts and nothing else, a drawing as an image, and Building is gone', fr.getAttribute('sandbox') === 'allow-scripts' && fr.srcdoc === page && /^data:image\/svg/.test(s7.$('.box[data-id=low] img').src) && span('Top') === '' && /^Built: all 2 boxes/.test(s7.$('#status').textContent), s7.$('#status').textContent);
+    C.ok('...a page in a frame of its own that may run scripts and nothing else, a drawing as an image, and Building is gone', fr.getAttribute('sandbox') === 'allow-scripts' && fr.srcdoc.startsWith('<!doctype html><script>(') && fr.srcdoc.endsWith('</script>' + page.slice(15)) && /^data:image\/svg/.test(s7.$('.box[data-id=low] img').src) && span('Top') === '' && /^Built: all 2 boxes/.test(s7.$('#status').textContent), s7.$('#status').textContent);
     const fresh = s7.$('.box[data-id=top] iframe'); pull(s7, 12); await rest(120);
     C.ok('moving a box keeps the page in it running (the same frame)', s7.$('.box[data-id=top] iframe') === fresh);
   }
@@ -390,15 +392,49 @@ export async function layerComposerMcp() {
     const back8 = await call('save_layout', { layout: moved8, rev: read8.rev }), now8 = readFile('paged');
     C.ok('a damaged box in the middle is left out alone, and a save keeps it as it was', read8.failed.length === 1 && read8.layout.boxes.length === l.boxes.length - 1 && !('passed' in read8) && !back8.isError && now8.name === 'Paged again' && now8.boxes.length === l.boxes.length && JSON.stringify(now8.boxes[1]) === JSON.stringify(mid[1]), JSON.stringify(back8).slice(0, 300)); await put8(l); }
 
+  /* ---- 0.5.0: links between boxes, shared data, and briefs for a group and a page ---- */
+  await call('create_layout', { layout: 'joined', name: 'Joined' });
+  { const l = readFile('joined'); l.pages = ['page1', 'page2']; l.groups = [{ id: 'pair', name: 'Pair' }]; l.boxes = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, name: 'Box ' + id, box: { x: 0, y: 300 * i, w: 1200, h: 300, turn: 0 }, depth: 4 - i, brief: 'made up ' + id, page: id === 'd' ? 'page2' : 'page1', ...(id === 'b' || id === 'c' ? { group: 'pair' } : {}) })); fs.writeFileSync(layoutFile('joined'), JSON.stringify(l)); }
+  const asksOf = async () => (await call('read_layout', { layout: 'joined' })).structuredContent.asks, ask0 = await asksOf();
+  for (const id of ['a', 'b', 'c', 'd']) await call('write_result', { layout: 'joined', box: id, ask: ask0[id], kind: 'html', content: page });
+  const s9 = await ready('joined'), win = id => s9.$('.box[data-id=' + id + '] iframe').contentWindow, heard = [], ear = () => ['a', 'b', 'c', 'd'].forEach(id => { const f = s9.$('.box[data-id=' + id + '] iframe'); if (f) f.contentWindow.postMessage = m => heard.push([id, m]); });
+  const from9 = async (id, m, src) => { heard.length = 0; const ev = new s9.w.MessageEvent('message', { data: m }); Object.defineProperty(ev, 'source', { value: src || win(id) }); s9.w.dispatchEvent(ev); await rest(20); return heard.map(h => h[0] + ':' + h[1].exp7 + (h[1].exp7 === 'set' ? '=' + (h[1].there ? JSON.stringify(h[1].value) : 'gone') + (h[1].yours ? '*' : '') : h[1].exp7 === 'got' ? '=' + h[1].name + JSON.stringify(h[1].value) + '<' + h[1].from : '')).sort().join(' '); };
+  await s9.until(() => s9.w.document.querySelectorAll('.box iframe').length === 3, 'the three built pages of page 1 show'); ear();
+  const h1 = await from9('a', { exp7: 'set', key: 'count', there: true, value: 3 });
+  C.ok('a shared value set by one box is heard by all on the page, the one that set it too', h1 === 'a:set=3* b:set=3 c:set=3', h1);
+  const h2 = await from9('b', { exp7: 'send', to: 'pair', name: 'go', value: { x: 1 } }), h3 = await from9('b', { exp7: 'send', to: 'a', name: 'go' });
+  C.ok('a box sends to a group or to a box, and to no other', h2 === 'b:got=go{"x":1}<b c:got=go{"x":1}<b' && h3 === 'a:got=goundefined<b', h2 + ' / ' + h3);
+  const h4 = await from9('a', { exp7: 'set', key: '__proto__', there: true, value: 1 }), t4 = s9.$('#status').textContent, h5 = await from9('a', { exp7: 'set', key: 'count', there: true, value: 'x'.repeat(1048577) }), t5 = s9.$('#status').textContent, h6 = await from9('a', { exp7: 'send', to: 'd', name: 'go' }), t6 = s9.$('#status').textContent, h7 = await from9('a', { exp7: 'page', page: 'page9' }), t7 = s9.$('#status').textContent;
+  C.ok('a bad name, too much data, a box that is not on the page or a page that is not there changes nothing and says why', h4 === 'a:set=gone*' && /name is a letter/.test(t4) && h5 === 'a:set=3*' && /over 1 MB/.test(t5) && h6 === '' && /nothing built on this page is d/.test(t6) && h7 === '' && /no page page9/.test(t7), [h4, t4, h5, t5, h6, t6, t7].join(' | '));
+  const h8 = await from9('a', { exp7: 'set', key: 'count', there: true, value: 9 }, s9.w), h9 = await from9('b', { exp7: 'hello' });
+  C.ok('a message from anything but a built page shown now is not heard', h8 === '' && h9 === 'b:data' && JSON.stringify(heard[0][1].data) === '{"count":3}', h8 + ' ' + h9);
+  await from9('a', { exp7: 'page', page: 'page2' }); const still9 = shows(s9); s9.$('#preview').click(); await rest(20); await from9('a', { exp7: 'page', page: 'page2' }); await rest(120);
+  C.ok('a built page jumps to another page in Preview, and not while editing', still9 === 'a,b,c' && shows(s9) === 'd' && nums(s9) === '1 2*', still9 + ' ' + shows(s9));
+  await s9.until(() => s9.$('.box[data-id=d] iframe'), 'the built page of page 2 shows'); C.ok('...which starts with the shared data as it is', /"box":"d","data":\{"count":3\}/.test(s9.$('.box[data-id=d] iframe').srcdoc));
+  s9.$('#preview').click(); await tap8(s9, 1);
+  /* briefs: the page's, with nothing picked, then the group's */
+  await tap8(s9, 1); C.ok('the number of the page shown picks the page, for its brief', !s9.$('.box.picked') && s9.$('#briefLabel').textContent === 'Brief for page 1' && !s9.$('#briefField').hidden && s9.$('#nameField').hidden, s9.$('#briefLabel').textContent);
+  word(s9, 'a makes b and c change'); await rest(800); const ask1 = await asksOf();
+  C.ok('a page\'s brief is saved, and changes what its boxes ask for and no others', readFile('joined').briefs.page1 === 'a makes b and c change' && ['a', 'b', 'c'].every(i => ask1[i] !== ask0[i]) && ask1.d === ask0.d && s9.w.document.querySelectorAll('#list span').length === 3, JSON.stringify(readFile('joined').briefs));
+  C.ok('...and the page stays picked after the save', !s9.$('.box.picked') && s9.$('#brief').value === 'a makes b and c change');
+  word(s9, ''); await rest(800); C.ok('an empty one goes, and they ask what they asked', !('briefs' in readFile('joined')) && JSON.stringify(await asksOf()) === JSON.stringify(ask0));
+  [...s9.w.document.querySelectorAll('#list button.pick')].find(b => /Pair/.test(b.textContent)).click(); word(s9, 'one look'); await rest(800); const ask2 = await asksOf();
+  C.ok('a group\'s brief is for its boxes alone, and its name keeps it', readFile('joined').groups[0].brief === 'one look' && ask2.a === ask0.a && ask2.b !== ask0.b && ask2.c !== ask0.c && s9.$('#briefLabel').textContent === 'Brief for the whole group' && Md.run(G, readFile('joined'), { do: 'groupname', id: 'pair', was: 'Pair', to: 'Two' }).groups[0].brief === 'one look');
+  C.ok('no error on the page with links', s9.got.errors.length === 0, s9.got.errors.join(' | ').slice(0, 400)); s9.close();
+  { const l = readFile('joined'), put9 = async x => { fs.writeFileSync(layoutFile('joined'), JSON.stringify(x)); return (await call('read_layout', { layout: 'joined' })).isError === true; };
+    const bad9 = [await put9({ ...l, briefs: { page9: 'x' } }), await put9({ ...l, briefs: {} }), await put9({ ...l, briefs: { page1: ' ' } }), await put9({ ...l, groups: [{ ...l.groups[0], brief: 5 }] })];
+    C.ok('a brief for a page that is not there, an empty one or one that is not text is not read', bad9.every(x => x), bad9.join()); await put9(l); }
+  C.ok('a page brief on a layout without pages puts it on page 1', (() => { const l = readFile('proof'), n = Md.run(G, l, { do: 'pagebrief', id: '', was: '', to: 'x' }); return !l.pages && n.pages.join() === 'page1' && n.briefs.page1 === 'x' && n.boxes.every(b => b.page === 'page1'); })());
+
   /* the model alone: 3,000 random changes, each layout it gives passes the server's own check, and undo gives back the one before */
   { const { Layouts } = await import(pathToFileURL(dist('layouts.js')).href), LS = new Layouts(G, data), pickOf = a => a[Math.floor(rnd() * a.length)], wrong = []; let l = readFile('saves'), did = 0;
     for (let i = 0; i < 3000; i++) {
-      const ids = l.boxes.map(b => b.id), id = pickOf(ids), g = l.groups && pickOf(l.groups), k = Math.floor(rnd() * 11), pg = pickOf(Md.pages(l)), b = l.boxes.find(x => x.id === id);
-      const op = k === 10 ? (rnd() < 0.6 && Md.pages(l).length < 5 ? { do: 'addpage', id: Md.newPage(l) } : { do: 'removepage', id: pg, ids: Md.on(l, pg).map(x => x.id) }) : !b || k === 0 && ids.length < 12 ? Md.added(G, l, [], pickOf(Md.pages(l))) : k === 1 ? { do: 'remove', ids: [id] } : k === 2 ? { do: 'order', id, by: rnd() < 0.5 ? -1 : 1 } : k === 3 && g ? { do: 'order', group: g.id, by: rnd() < 0.5 ? -1 : 1 } :
+      const ids = l.boxes.map(b => b.id), id = pickOf(ids), g = l.groups && pickOf(l.groups), k = Math.floor(rnd() * 13), pg = pickOf(Md.pages(l)), b = l.boxes.find(x => x.id === id);
+      const op = k === 12 ? { do: 'pagebrief', id: pg, was: Md.pageBrief(l, pg), to: rnd() < 0.3 ? '' : 'p' + i } : k === 11 && g ? { do: 'groupbrief', id: g.id, was: g.brief || '', to: rnd() < 0.3 ? '' : 'g' + i } : k === 10 ? (rnd() < 0.6 && Md.pages(l).length < 5 ? { do: 'addpage', id: Md.newPage(l) } : { do: 'removepage', id: pg, ids: Md.on(l, pg).map(x => x.id) }) : !b || k === 0 && ids.length < 12 ? Md.added(G, l, [], pickOf(Md.pages(l))) : k === 1 ? { do: 'remove', ids: [id] } : k === 2 ? { do: 'order', id, by: rnd() < 0.5 ? -1 : 1 } : k === 3 && g ? { do: 'order', group: g.id, by: rnd() < 0.5 ? -1 : 1 } :
         k === 4 ? { do: 'group', ids: [id, pickOf(ids)], group: g && rnd() < 0.5 ? g : Md.newGroup(l) } : k === 5 && g ? { do: 'ungroup', group: g.id } : k === 6 ? { do: 'leave', id } : k === 7 ? { do: 'text', id, field: 'brief', was: b.brief, to: 'b' + i } : { do: 'move', boxes: [{ id, was: b.box, to: Object.assign({}, box(), { w: 50 + rnd() * 400 }) }] };
       const n = Md.run(G, l, op); if (typeof n === 'string') continue; if (n !== l) did++;
       const c = LS.check(n, 'saves'); if (!c.ok || c.value.failed.length) { wrong.push(op.do + ': ' + (c.ok ? c.value.failed[0].why : c.why)); break; }
-      const other = b && op.do !== 'add' && op.do !== 'removepage' && op.do !== 'addpage' ? Md.pages(l).filter(x => x !== Md.pageOf(b) && !(g && op.group && x === Md.pageOf(Md.members(l, g.id)[0]))) : [];
+      const other = b && op.do !== 'add' && !/page/.test(op.do) ? Md.pages(l).filter(x => x !== Md.pageOf(b) && !(g && op.group && x === Md.pageOf(Md.members(l, g.id)[0]))) : [];
       if (other.some(x => Md.on(l, x).map(y => y.id).join() !== Md.on(n, x).map(y => y.id).join())) { wrong.push(op.do + ' changed the order on another page'); break; }
       if (!Md.same(Md.run(G, n, { do: 'restore', was: n, to: l }), l)) { wrong.push('undo of ' + op.do); break; }
       l = n;
