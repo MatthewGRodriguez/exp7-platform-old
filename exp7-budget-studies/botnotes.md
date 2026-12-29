@@ -613,6 +613,11 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 14:23 CT, Claude
+
+- The composer's tunnel runs over TCP (`protocol: http2`), on Matthew's Mac and in `mac/composer-online.sh`. Over QUIC, from about 13:48 CT,
+  requests of 3 KB or more never arrived (1 KB did), so `write_result` ended in HTTP 408 while small tools worked.
+
 ### 2026-12-29 12:36 CT, Claude
 
 - exp7-composer-mcp 0.9.0, step 4: Change this. In Preview, tap a built box, say what should be different, and that box alone is sent. A

@@ -41,7 +41,8 @@ case "${1:-}" in
     [ -f "$HERE/dist/server.js" ] || die "build it first: npm run build"
     [ -f "$DOOR/passcode.json" ] || die "set the passcode first: $0 passcode"
     mkdir -p "$HOME_DIR" "$AGENTS"
-    printf 'tunnel: %s\ncredentials-file: "%s"\nno-autoupdate: true\ningress:\n  - hostname: %s\n    service: http://127.0.0.1:%s\n  - service: http_status:404\n' "$TUNNEL" "$KEY" "$HOST" "$PORT" > "$HOME_DIR/tunnel.yml"
+    # http2 (TCP), not the default QUIC (UDP): on Matthew's network QUIC lost every request over about 1 KB on its way in, 2026-12-29
+    printf 'protocol: http2\ntunnel: %s\ncredentials-file: "%s"\nno-autoupdate: true\ningress:\n  - hostname: %s\n    service: http://127.0.0.1:%s\n  - service: http_status:404\n' "$TUNNEL" "$KEY" "$HOST" "$PORT" > "$HOME_DIR/tunnel.yml"
     printf '%s\n' "$ADDRESS" > "$HOME_DIR/address"
     down
     # caffeinate -s: while it is plugged in, the Mac does not sleep as long as the composer runs
