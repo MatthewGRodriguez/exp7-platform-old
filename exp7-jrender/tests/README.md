@@ -233,6 +233,8 @@ the repo's root, beside `exp7-platform/` and `exp7-budget-studies/`). Exit code 
   art pack is assigned and `Exp7Lang` starts; `src/` matches `provenance/manifest.json`. Before it, the page ran the four
   data blocks as scripts: 4 SyntaxErrors, no art and no circuit module. Drawing is checked in Chrome on a Mac.
 - `layer-layouts.mjs` (1.8.219): layout apps: a file or a box that fails, the sealed frames, the public data repo; the platform's own screens and how they fill a window (1.8.220); a person's app apart, its code in a worker (1.8.224); that an app fills the window unless it keeps its shape (1.8.225).
+- `sheet/` (1.8.226, by hand, on a Mac with Xcode): `run.sh FOLDER SIMULATOR_ID new=lean.html` opens the platform in a sheet in the iPhone simulator and says how far
+  each drag moved it, what was pressed and how far the list scrolled. 0 for all but the last two, a list that scrolls, and every tap counted is right.
 - `apart/` (1.8.224, by hand, in a browser): run `same.html` with and without `apart: Exp7Apart.run` in the platform's page: its `result` must be the same. Run
   `evil.html` apart: `evil` says `threw` or `blocked` for all, `window.PWN` is not there and the page is where it was. In WebKit as in the Shortcuts app, on a Mac:
   `swiftc -O webkit.swift -o webkit`, then `./webkit lean.html "$(cat first.js)" 6 'JSON.stringify([CAME, window.PWN || null])'`, where `first.js` is

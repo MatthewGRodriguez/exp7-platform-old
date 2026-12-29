@@ -67,6 +67,18 @@ export async function layerLayouts(load, file) {
     C.ok('its frame runs no script of its page and loads nothing, and the worker is made in that frame', text.includes('content="default-src \\\'none\\\'; script-src blob:; worker-src blob:;') && text.includes('new win.Worker(') && !/new (root|top|window)\.Worker\(/.test(text.slice(text.indexOf('/* Exp7Apart ('))));
     C.ok('every app of a person\'s runs apart, and nothing asks with a frame that loads', text.includes('{apart:window.Exp7Apart.run,changed:') && (text.match(/Exp7Apart\.run\b/g) || []).length === 2 && !/Exp7Apart\.sealed/.test(text)); }
   C.ok('the Apps list says when it is still reading them, and the composer\'s are read first', /platform\.loading/.test(own.boxes.find(b => b.id === 'apps').content) && /await readAtlasLayouts\(S\.cfg\);await readAtlasApps\(S\.cfg\)/.test(text));
+  /* 1.8.226: a drag in an app is taken, so iOS does not move the sheet the platform is in. A stand-in page: a box drawn at a third, in it a list */
+  { const outer = { defaultView: {} }, frame = { nodeType: 1, localName: 'iframe', ownerDocument: outer, scrollHeight: 0, clientHeight: 0 };
+    const doc = { defaultView: { frameElement: frame, getComputedStyle: n => ({ touchAction: n.touch || 'auto', overflowY: n.over || 'visible', overflowX: 'visible' }) } }, el = o => Object.assign({ nodeType: 1, localName: 'div', ownerDocument: doc, scrollHeight: 100, clientHeight: 100, scrollWidth: 100, clientWidth: 100, scrollTop: 0, parentElement: null }, o);
+    outer.defaultView.getComputedStyle = n => ({ transform: 'matrix(0.33, 0, 0, 0.33, 0, 0)', touchAction: 'auto', overflowY: 'visible', overflowX: 'visible' });
+    const on = {}, opts = {}; w.Exp7Apart.still({ addEventListener(k, f, o) { on[k] = f; opts[k] = o; } });
+    const drag = (target, dy, dx = 0, fingers = 1) => { let took = false; on.touchstart({ touches: [{ clientX: 0, clientY: 0 }] }); on.touchmove({ target, cancelable: true, touches: Array(fingers).fill({ clientX: dx, clientY: dy }), preventDefault() { took = true; } }); return took; };
+    const list = y => el({ over: 'auto', scrollHeight: 900, scrollTop: y });
+    C.ok('a drag down in an app is taken, whichever way it began', opts.touchmove.passive === false && drag(el(), 300) && drag(el(), 0, 300) && drag(el({ touch: 'none' }), 300, 0, 2));
+    C.ok('a press that wobbles is not: less than 8 pixels on the screen, not in the box', !drag(el(), 23) && drag(el(), 26));
+    C.ok('a list that can go that way scrolls; at its top a drag down is taken', !drag(list(50), 300) && !drag(list(0), -300) && drag(list(0), 300) && !drag(el({ parentElement: list(50) }), 300));
+    C.ok('a field and a pinch are left alone', !drag(el({ localName: 'input' }), 300) && !drag(el(), 300, 0, 2));
+    C.ok('it is heard on each app\'s document and round its boxes', text.includes('still(d); win.addEventListener') && text.includes('window.Exp7Apart.still(slotEl("user")')); }
   /* 1.8.225: an app fills the window unless its file says it keeps its shape */
   { const k = v => read(app(v)); C.ok('an app fills the window unless it says keep', k({}).keep === false && k({ shape: 'keep' }).keep === true && k({ shape: 'fill' }) === F.FAIL && k({ shape: null }) === F.FAIL);
     const t1 = c => A.turns(read(app({ boxes: [box('a', { content: c })] }))); C.ok('an app that turns its own pages gets no numbers for them', t1('<script>exp7.page(\'page2\')</script>') && t1("<script>parent.postMessage({ exp7: 'page', page: 'page2' }, '*')</script>") && !t1('<p>exp7 page</p>'));

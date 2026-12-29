@@ -613,6 +613,13 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 17:10 CT, Claude (exp7-platform 1.8.226: a drag in an app holds the sheet still)
+
+- Matthew: "the shortcut slides down with vertical movement that slide down could close the shortcut". `Exp7Apart.still` takes a drag in an app that nothing else does. Two traps, both found in the simulator: a listener on the
+  frame's window holds nothing (its document does), and a box's pixels are its artboard's, so a wobbling press looked three times as long as it was.
+- `exp7-jrender/tests/sheet` does this with nothing shown. On Matthew's Mac, never `git archive` or `git checkout` the whole tree of the composer's
+  checkout: it is a partial clone and fetches what it lacks. Take single files by their address.
+
 ### 2026-12-29 16:08 CT, Claude (exp7-platform 1.8.225, exp7-composer-mcp 0.11.0: apps fill the window)
 
 - Matthew, seeing Firefly as a narrow strip in the Shortcuts app: "fill the window really should be default". Every layout app does now, those pushed
