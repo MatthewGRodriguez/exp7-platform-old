@@ -613,6 +613,15 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-28 19:50 CT, Claude (exp7-composer-mcp 0.3.0: step 3, results in their boxes, and the toolbar from his reference)
+
+- PR #20 is merged and step 2 runs on Matthew's Mac, reference images included. He put a picture of a game client's tabs on box `toolbar` of layout `composer`: "As part of the test actually make the toolbar look like the reference".
+- **Step 3:** `write_result` puts one self-contained file in one box; the screen shows it there, live, in a sandboxed frame, a few seconds after it is written. Send names only boxes whose brief has nothing built for it. The eye is Preview.
+- **Toolbar:** dark navy, a gold line, spaced serif capitals, a gold mark on the open tab, in our own shapes. The tabs are his layouts. The rest of the composer keeps the approved plain look.
+- **For any agent building a box:** read the layout, look at its images with `read_image`, give `write_result` the box's `ask`; draw at w x h pixels of the box, 1200 across the artboard; no network, nothing outside the file.
+- **Tests:** `composermcp`; the same in Chrome 159 on a cloud machine. The lean and `release.json` are unchanged.
+- **Open:** Matthew merges; then step 4, Change this.
+
 ### 2026-12-28 19:20 CT, Claude (exp7-composer-mcp 0.2.0: step 2, every box edited in the composer)
 
 - Step 1 is proven: Matthew ran it on his Mac inside this chat (load, drag, save, Fullscreen, Send). It shows 532 px wide inline and 612 x 1042 fullscreen. PR #19 is merged. He approved the step 2 mockup ("the way you have it is good"), and wants the composer made with the composer: its own screen is layout `composer` in his layouts folder.

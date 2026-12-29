@@ -117,9 +117,10 @@
   function run(G, L, op) { return OPS[op.do](G, L, op); }
 
   function free(prefix, taken) { for (var n = 1; ; n++) if (taken.indexOf(prefix + n) < 0) return n; }
-  /* added(G, L, failed): a new box in the middle of the artboard, off any box that has its very place */
-  function added(G, L, failed) {
-    var a = G.boardRect(L.board), n = free('box', L.boxes.map(function (b) { return b.id; }).concat(failed.map(function (f) { return f.box; }))), w = Math.min(600, a[2] / 2, a[3] / 2);
+  /* added(G, L, taken): a new box in the middle of the artboard, off any box that has its very place. taken: ids it can't have (a
+   * box that failed to read, a box deleted before whose result is still there) */
+  function added(G, L, taken) {
+    var a = G.boardRect(L.board), n = free('box', L.boxes.map(function (b) { return b.id; }).concat(taken)), w = Math.min(600, a[2] / 2, a[3] / 2);
     var box = { x: G.snap((a[2] - w) / 2, 10), y: G.snap((a[3] - w) / 2, 10), w: G.snap(w, 10), h: G.snap(w, 10), turn: 0 };
     for (var i = 0; i < L.boxes.length && L.boxes.some(function (b) { return b.box.x === box.x && b.box.y === box.y; }); i++) box = Object.assign({}, box, { x: box.x + 50, y: box.y + 50 });
     return { do: 'add', box: { id: 'box' + n, name: 'Box ' + n, box: box, depth: 1, brief: '' } };
@@ -134,13 +135,17 @@
     return Object.assign({}, b.box, { x: G.snap(b.box.x + by(r[0], r[2], a[0], a[2]), 0.01), y: G.snap(b.box.y + by(r[1], r[3], a[1], a[3]), 0.01) });
   }
   function noBrief(L) { return L.boxes.filter(function (b) { return !b.brief.trim(); }); }
-  /* sendText(L): the message Send posts: the boxes to build, and by name the ones with no brief, which are skipped */
-  function sendText(L) {
-    var none = noBrief(L), go = L.boxes.filter(function (b) { return none.indexOf(b) < 0; });
-    return 'The Exp7 composer sent layout ' + L.id + ' (' + L.name + '). ' + (go.length ? 'To build: ' + go.map(function (b) { return b.id; }).join(', ') + '.' : 'No box has a brief, so there is nothing to build.') +
-      (none.length && go.length ? ' Skipped, with no brief: ' + none.map(function (b) { return b.id; }).join(', ') + '.' : '') + ' Read it with read_layout.';
+  /* state(b, asks, results): none (no brief), new (nothing built), old (built from another brief) or built */
+  function state(b, asks, results) { var r = Object.prototype.hasOwnProperty.call(results, b.id) ? results[b.id] : null; return !b.brief.trim() ? 'none' : !r ? 'new' : r.ask !== asks[b.id] ? 'old' : 'built'; }
+  function toBuild(L, asks, results) { return L.boxes.filter(function (b) { var s = state(b, asks, results); return s === 'new' || s === 'old'; }); }
+  /* sendText(L, asks, results): the message Send posts: the boxes to build, the ones built from the brief they have now, and the
+   * ones with no brief, which are skipped */
+  function sendText(L, asks, results) {
+    function ids(bs) { return bs.map(function (b) { return b.id; }).join(', ') + '.'; }
+    var go = toBuild(L, asks, results), none = noBrief(L), done = L.boxes.filter(function (b) { return state(b, asks, results) === 'built'; });
+    return 'The Exp7 composer sent layout ' + L.id + ' (' + L.name + '). To build: ' + ids(go) + (done.length ? ' Built already: ' + ids(done) : '') + (none.length ? ' Skipped, with no brief: ' + ids(none) : '') + ' Read it with read_layout.';
   }
   /* boardFrame(G, L, w, h): the artboard, and only it, fitted in a stage w by h: a box dragged off it shrinks nothing */
   function boardFrame(G, L, w, h) { return G.frameOf({ name: L.name, layers: [], board: L.board }, [0, 0, w, h], null, 16); }
-  root.Exp7ComposerModel = Object.freeze({ IMAGES: IMAGES, same: same, run: run, units: units, boxOf: boxOf, groupOf: groupOf, members: members, added: added, newGroup: newGroup, parked: parked, back: back, noBrief: noBrief, sendText: sendText, boardFrame: boardFrame });
+  root.Exp7ComposerModel = Object.freeze({ IMAGES: IMAGES, same: same, run: run, units: units, boxOf: boxOf, groupOf: groupOf, members: members, added: added, newGroup: newGroup, parked: parked, back: back, noBrief: noBrief, state: state, toBuild: toBuild, sendText: sendText, boardFrame: boardFrame });
 })(globalThis);

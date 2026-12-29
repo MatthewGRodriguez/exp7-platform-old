@@ -28,8 +28,17 @@
   label, .label { font-size: 12px; line-height: 16px; color: var(--quiet); }
   .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   #app { display: flex; flex-direction: column; overflow: hidden; }
-  #bar { flex: none; height: 52px; padding: 0 12px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--rule); }
-  #name { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* the toolbar: Matthew's reference image on box toolbar of layout composer (2026-12-28), in our own shapes; one look in light and
+     dark. A tab a layout, the open one lit with a gold mark hanging from the gold line */
+  #bar { flex: none; height: 52px; padding: 0 12px 0 0; display: flex; align-items: center; gap: 6px; background: linear-gradient(#0b111c, #0e1624); border-top: 3px solid #86703f; color-scheme: dark; --blue: #e3c77f; }
+  #tabs { flex: 1; min-width: 0; align-self: stretch; display: flex; overflow-x: auto; scrollbar-width: none; padding-left: 8px; }
+  #tabs button { position: relative; flex: none; height: 100%; padding: 6px 16px 0; border: 0; border-radius: 0; background: transparent; color: #c3b48c; font: 700 14px/18px Palatino, "Palatino Linotype", "Book Antiqua", Georgia, serif; letter-spacing: .09em; text-transform: uppercase; }
+  #tabs button:hover { color: #efe6cf; }
+  #tabs button[aria-current=true] { color: #f6f1e4; background: linear-gradient(rgb(255 255 255 / 0), rgb(255 255 255 / .13)); }
+  #tabs button[aria-current=true]::before { content: ""; position: absolute; top: 0; left: 50%; width: 18px; height: 9px; margin-left: -9px; background: #d0ae62; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+  #tabs button:focus-visible { outline-offset: -3px; }
+  #bar button.icon { color: #c3b48c; } #bar button.icon:hover, #bar button.icon[aria-pressed=true] { color: #f6f1e4; } #bar button.icon[aria-pressed=true] { background: rgb(255 255 255 / .13); }
+  #bar button.main { border: 1px solid #e3c77f; background: #cda95a; color: #14110a; margin-left: 4px; }
   #make { flex: 1; padding: 16px 12px; }
   #main { flex: 1; min-height: 0; display: flex; }
   #main.stacked { flex-direction: column; overflow-y: auto; }
@@ -39,6 +48,13 @@
   .box { position: absolute; border: 1px solid var(--boxedge); background: var(--box); padding: 6px 8px; font-size: 12px; line-height: 16px; overflow: hidden; cursor: grab; }
   .box.picked { border: 2px solid var(--blue); padding: 5px 7px; background: var(--pick); color: var(--pickink); font-weight: 600; }
   .dragging .box { cursor: grabbing; }
+  .box > b { font-weight: inherit; }
+  .box > .result { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: #fff; pointer-events: none; overflow: hidden; }
+  .result > iframe, .result > img { display: block; width: 100%; height: 100%; border: 0; } .result > img { object-fit: contain; }
+  .box.full > b { display: none; }
+  /* Preview: the results alone, live; the boxes with none keep a thin outline */
+  .preview .box { cursor: default; border: 0; padding: 7px 9px; background: transparent; color: var(--quiet); font-weight: 400; } .preview .box:not(.full) { outline: 1px dashed var(--edge); outline-offset: -1px; }
+  .preview .box > .result { pointer-events: auto; }
   #gizmo { position: absolute; pointer-events: none; }
   #gizmo i { position: absolute; width: 12px; height: 12px; margin: -6px; border: 2px solid var(--blue); background: var(--ground); pointer-events: auto; }
   #gizmo i.turn { width: 16px; height: 16px; margin: -8px; border-radius: 50%; cursor: grab; }
@@ -76,8 +92,9 @@
 <body>
 <div id="app">
   <div id="bar">
-    <span id="name">Exp7 composer</span>
+    <div id="tabs" role="group" aria-label="Layouts"></div>
     <button id="undo" class="icon" aria-label="Undo" title="Undo" hidden disabled><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 4 3 7.5 6.5 11"/><path d="M3.5 7.5H11a3.5 3.5 0 0 1 0 7H8"/></svg></button>
+    <button id="preview" class="icon" aria-label="Preview" title="Preview" aria-pressed="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M1.5 9S4.2 4 9 4s7.500 5 7.500 5-2.700 5-7.500 5S1.500 9 1.500 9z"/><circle cx="9" cy="9" r="2.200"/></svg></button>
     <button id="mode" class="icon" aria-label="Fullscreen" title="Fullscreen" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path id="modeIcon" d="M11 3h4v4M7 15H3v-4M15 3l-5 5M3 15l5-5"/></svg></button>
     <button id="send" class="main" hidden>Send</button>
   </div>
