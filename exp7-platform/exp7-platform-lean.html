@@ -11895,7 +11895,7 @@ window.x7 = window.x7 || function (t) {
     }, { capture: true, passive: false });
   }
   /* scale(n): the screen's pixels in one of n's: a box's frame is as wide as on its artboard, and drawn smaller */
-  function scale(n) { var win = n.ownerDocument.defaultView, f = win && win.frameElement; return f && f.offsetWidth > 0 ? f.getBoundingClientRect().width / f.offsetWidth : 1; }
+  function scale(n) { var win = n.ownerDocument.defaultView, f = win && win.frameElement; var m = f && /^matrix\(([\d.]+),/.exec(f.ownerDocument.defaultView.getComputedStyle(f).transform); return m ? +m[1] : 1; }
   /* takes(n, dx, dy, fingers): something from n up, through the frame it is in, does something of its own with a drag that way */
   function takes(n, dx, dy, fingers) {
     for (; n; n = n.parentElement || (n.ownerDocument.defaultView && n.ownerDocument.defaultView.frameElement)) {
