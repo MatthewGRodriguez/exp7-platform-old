@@ -170,7 +170,7 @@ struct FSpanRecordIdentity
 	/** Zero at a root. */
 	FSpanId ParentSpanId;
 	uint64 StartCycles = 0;
-	uint32 ForkEpoch = 0;
+	uint32 ProcessEpoch = 0;
 	FScopeNameId Scope;
 	FSpanNameId Name;
 	ESpanKind Kind = ESpanKind::Internal;
@@ -219,7 +219,7 @@ struct FSpanSnapshot
 	FErrorCodeId ErrorCode;
 	uint64 StartCycles = 0;
 	uint64 EndCycles = 0;
-	uint32 ForkEpoch = 0;
+	uint32 ProcessEpoch = 0;
 	uint16 NumDroppedAttributes = 0;
 	uint16 NumDroppedEvents = 0;
 	uint16 NumTruncatedValues = 0;

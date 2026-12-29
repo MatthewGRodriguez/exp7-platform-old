@@ -114,15 +114,15 @@ struct FTracingProviderTestAccess
 		Provider.HandleForkedChild(ChildIndex);
 	}
 
-	static void HandleForkedChild(FTracingProvider& Provider, const uint16 ChildIndex, const ETracingForkKind Kind)
+	static void HandleForkedChild(FTracingProvider& Provider, const uint16 ChildIndex, const ETracingForkedChild ForkedChild)
 	{
-		Provider.HandleForkedChild(ChildIndex, Kind);
+		Provider.HandleForkedChild(ChildIndex, ForkedChild);
 	}
 
-	/** On, the fork kind comes from the process, as outside tests. */
-	static void SetDetectForkKind(FTracingProvider& Provider, const bool bDetect)
+	/** On, what the child is comes from the process, as outside tests. */
+	static void SetDetectForkedChild(FTracingProvider& Provider, const bool bDetect)
 	{
-		Provider.bDetectForkKind = bDetect;
+		Provider.bDetectForkedChild = bDetect;
 	}
 
 	/** As if the fork had been prepared in the process ProcessId. */
@@ -137,9 +137,9 @@ struct FTracingProviderTestAccess
 		Provider.bPreForkSkipsFork = bSkipsFork;
 	}
 
-	static ETracingForkKind GetForkKind(const FTracingProvider& Provider)
+	static ETracingForkedChild GetForkedChild(const FTracingProvider& Provider)
 	{
-		return Provider.GetForkKind();
+		return Provider.GetForkedChild();
 	}
 
 	/** Drains at most MaxSpans of the provider's ended spans, as the drainer does each drain. */

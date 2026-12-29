@@ -259,32 +259,33 @@ bool FTracingProvider::LatchShutdownIfDrainerAbandoned()
 	return true;
 }
 
-ETracingForkKind FTracingProvider::GetForkKind() const
+ETracingForkedChild FTracingProvider::GetForkedChild() const
 {
 #if UE_ONLINE_TRACING_TEST_SEAMS
-	if (!bDetectForkKind)
+	if (!bDetectForkedChild)
 	{
-		return ETracingForkKind::Real;
+		return ETracingForkedChild::CopyOfParent;
 	}
 #endif
 	// In the parent's process, but it may be one of many restored from one snapshot of the parent.
 	if (bPreForkSkipsFork)
 	{
-		return ETracingForkKind::Real;
+		return ETracingForkedChild::CopyOfParent;
 	}
 	// Otherwise only a real fork's child runs in another process; a fake fork may run without threads, as a real one does.
-	return FPlatformProcess::GetCurrentProcessId() == PreForkProcessId ? ETracingForkKind::Fake : ETracingForkKind::Real;
+	const bool bSameProcess = FPlatformProcess::GetCurrentProcessId() == PreForkProcessId;
+	return bSameProcess ? ETracingForkedChild::ContinuesParent : ETracingForkedChild::CopyOfParent;
 }
 
 void FTracingProvider::HandleForkedChild(const uint16 ChildIndex)
 {
-	HandleForkedChild(ChildIndex, GetForkKind());
+	HandleForkedChild(ChildIndex, GetForkedChild());
 }
 
-void FTracingProvider::HandleForkedChild(const uint16 ChildIndex, const ETracingForkKind Kind)
+void FTracingProvider::HandleForkedChild(const uint16 ChildIndex, const ETracingForkedChild ForkedChild)
 {
 	ForkedChildIndex.store(ChildIndex, std::memory_order_relaxed);
-	if (Kind == ETracingForkKind::Fake)
+	if (ForkedChild == ETracingForkedChild::ContinuesParent)
 	{
 		// One process: only the ids and the instance id are the child's.
 		RenewInstanceId();
@@ -370,10 +371,13 @@ FSpanHandle FTracingProvider::StartSpan(const FSpanStartRequest& Request)
 		Counts.Add(ETracingCounter::ParentNotRecording);
 		return MakeSpanHandle(FSpanContext(TraceId, SpanId, GetInheritedFlags(Parent)));
 	}
+	const bool bWatchedLocalParent = bLocalParent && Parent.IsWatched();
 	// Read from flags the drain publishes, before any token or roll, so they lag by one drain.
 	if (DecisionState->HasQuotas())
 	{
-		const FTracingDecisionState::EQuotaRefusal Refusal = DecisionState->GetQuotaRefusal(ScopeId, Request.Scope);
+		const FTracingDecisionState::EParentWatch ParentWatch = bWatchedLocalParent ? FTracingDecisionState::EParentWatch::WatchedLocalParent
+			: FTracingDecisionState::EParentWatch::None;
+		const FTracingDecisionState::EQuotaRefusal Refusal = DecisionState->GetQuotaRefusal(ScopeId, Request.Scope, ParentWatch);
 		if (Refusal != FTracingDecisionState::EQuotaRefusal::None)
 		{
 			Counts.Add(Refusal == FTracingDecisionState::EQuotaRefusal::Quota ? ETracingCounter::Quota : ETracingCounter::Reserve);
@@ -387,7 +391,7 @@ FSpanHandle FTracingProvider::StartSpan(const FSpanStartRequest& Request)
 	{
 		const ETraceFlags Flags = Decision == ESpanDecision::RecordAndSample ? ETraceFlags::Sampled : ETraceFlags::None;
 		// A watched local parent spares the scope check.
-		const bool bWatched = (bLocalParent && Parent.IsWatched()) || IsFailureWatchScope(Request, ScopeId);
+		const bool bWatched = bWatchedLocalParent || IsFailureWatchScope(Request, ScopeId);
 		const ESpanLocalFlags LocalFlags = ESpanLocalFlags::Recorded | (bRetained ? ESpanLocalFlags::Kept : ESpanLocalFlags::None)
 			| (bWatched ? ESpanLocalFlags::Watched : ESpanLocalFlags::None);
 		const FSpanContext Context = Private::FSpanAccess::WithPlayInEditorId(Private::FSpanAccess::WithLocalFlags(FSpanContext(TraceId, SpanId, Flags), LocalFlags),

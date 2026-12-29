@@ -49,14 +49,16 @@ class ITracingSampler;
 struct FTracingProviderTestAccess;
 #endif
 
-/**
- * Real: the child runs alone, in a new process or, with -WaitAndForkSkipFork, in place of the parent. Fake: the child
- * goes on in the parent's process.
- */
-enum class ETracingForkKind : uint8
+/** What a forked child is to the parent's spans and counts. */
+enum class ETracingForkedChild : uint8
 {
-	Real,
-	Fake,
+	/**
+	 * Other processes may hold the same copy: the parent after a fork, or each process restored from one snapshot with
+	 * -WaitAndForkSkipFork. The child leaves the parent's spans behind.
+	 */
+	CopyOfParent,
+	/** The parent's process goes on as the child, as in the engine's fake forking. The child keeps them. */
+	ContinuesParent,
 };
 
 /** A scope's quota of pool slots, ended spans included. */
@@ -377,16 +379,16 @@ private:
 	/** Latches shutdown when a stop has abandoned the drainer's loop; whether it had. */
 	bool LatchShutdownIfDrainerAbandoned();
 
-	/** In a forked child, on the game thread, as the fork kind this process runs. */
+	/** In a forked child, on the game thread, as what this process is to its parent. */
 	void HandleForkedChild(uint16 ChildIndex);
 
 	/**
-	 * A fake fork's child keeps everything but its ids and instance id. A real fork's child also takes a new epoch,
-	 * discarding the parent's spans and replay, a clock re-sync, fresh caps and its own first-drop Warnings.
+	 * A child that continues its parent keeps everything but its ids and instance id. A copy of the parent also takes a
+	 * new epoch, discarding the parent's spans and replay, a clock re-sync, fresh caps and its own first-drop Warnings.
 	 */
-	void HandleForkedChild(uint16 ChildIndex, ETracingForkKind Kind);
+	void HandleForkedChild(uint16 ChildIndex, ETracingForkedChild ForkedChild);
 
-	ETracingForkKind GetForkKind() const;
+	ETracingForkedChild GetForkedChild() const;
 
 	/** Whether a summary's request wakes the drainer, or waits for its next drain. */
 	enum class ESummaryDrain : uint8
@@ -498,8 +500,8 @@ private:
 	TFunction<void()> ReplayHook;
 	/** Runs in a forked child's handler between the new epoch and the ring's clear, so a test can replay meanwhile. */
 	TFunction<void()> ForkChildHook;
-	/** Off: a test's fork is a real fork's, though the child runs in the process that prepared it. */
-	bool bDetectForkKind = false;
+	/** Off: a test's child is a copy of the parent, though it runs in the process that prepared the fork. */
+	bool bDetectForkedChild = false;
 #endif
 	FOnTracingStats StatsDelegate;
 	/** The window, the summaries, the stats and the first-drop Warnings, run after each drain. */

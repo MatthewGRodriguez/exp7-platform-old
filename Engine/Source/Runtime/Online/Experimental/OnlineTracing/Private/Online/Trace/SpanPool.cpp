@@ -497,7 +497,7 @@ bool FSpanPool::Start(const FSpanStartRequest& Request, const FScopeNameId Scope
 	Record.Name = Name;
 	Record.Kind = Request.Kind;
 	Record.PlayInEditorId = Context.GetPlayInEditorId();
-	Record.ForkEpoch = ProcessEpoch.load(std::memory_order_relaxed);
+	Record.ProcessEpoch = ProcessEpoch.load(std::memory_order_relaxed);
 	Record.Flags = Context.IsSampled() ? ETraceFlags::Sampled : ETraceFlags::None;
 	Record.RecordFlags = ESpanRecordFlags::Recorded | (Request.Parent.IsValid() && Request.Parent.IsRemote() ? ESpanRecordFlags::RemoteParent : ESpanRecordFlags::None)
 		| (bRetained ? ESpanRecordFlags::Retained : ESpanRecordFlags::None) | (Context.IsWatched() ? ESpanRecordFlags::Watched : ESpanRecordFlags::None);
@@ -601,7 +601,7 @@ void FSpanPool::CopyLocked(const uint32 SlotIndex, const FSpanRecord& Record, FS
 	Out.ErrorCode = Source.ErrorCode;
 	Out.StartCycles = Source.StartCycles;
 	Out.EndCycles = Source.EndCycles;
-	Out.ForkEpoch = Source.ForkEpoch;
+	Out.ProcessEpoch = Source.ProcessEpoch;
 	Out.PlayInEditorId = Source.PlayInEditorId;
 	Out.NumDroppedAttributes = Source.NumDroppedAttributes;
 	Out.NumDroppedEvents = Source.NumDroppedEvents;
@@ -745,7 +745,7 @@ void FSpanPool::ResetLocked(const uint32 SlotIndex, FSpanRecord& Record)
 	Record.SpanId = FSpanId();
 	Record.ParentSpanId = FSpanId();
 	Record.StartCycles = 0;
-	Record.ForkEpoch = 0;
+	Record.ProcessEpoch = 0;
 	Record.Scope = FScopeNameId();
 	Record.Name = FSpanNameId();
 	Record.Kind = ESpanKind::Internal;
@@ -1023,7 +1023,7 @@ void FSpanPool::FreeBacklog()
 			const uint64 StateWord = Record.StateWord.load(std::memory_order_relaxed);
 			// Only what no export and no replay needs: neither sampled nor kept, or claimed in an earlier process
 			// epoch.
-			const bool bStale = Record.ForkEpoch != Epoch;
+			const bool bStale = Record.ProcessEpoch != Epoch;
 			if (FSpanRecord::GetState(StateWord) == ESpanSlotState::Ended
 				&& (bStale || (Record.Flags != ETraceFlags::Sampled && !EnumHasAnyFlags(Record.RecordFlags, ESpanRecordFlags::Retained))))
 			{
@@ -1072,7 +1072,7 @@ int32 FSpanPool::DrainEntries(const int32 BatchStart, const int32 BatchEnd)
 				continue;
 			}
 			// Claimed in an earlier process epoch: the parent records it, so this child discards it.
-			if (Record.ForkEpoch != Epoch)
+			if (Record.ProcessEpoch != Epoch)
 			{
 				Counters.AddDrain(ETracingDrainCounter::ForkDiscarded);
 			}
@@ -1136,7 +1136,7 @@ namespace
 		To.ErrorCode = From.ErrorCode;
 		To.StartCycles = From.StartCycles;
 		To.EndCycles = From.EndCycles;
-		To.ForkEpoch = From.ForkEpoch;
+		To.ProcessEpoch = From.ProcessEpoch;
 		To.NumDroppedAttributes = From.NumDroppedAttributes;
 		To.NumDroppedEvents = From.NumDroppedEvents;
 		To.NumTruncatedValues = From.NumTruncatedValues;
@@ -1362,7 +1362,7 @@ bool FSpanPool::ReplayView(const double MaxWaitSeconds, const TFunctionRef<bool(
 			UE::TUniqueLock Lock(Record.Lock);
 			const uint64 StateWord = Record.StateWord.load(std::memory_order_acquire);
 			const ESpanSlotState State = FSpanRecord::GetState(StateWord);
-			if ((State != ESpanSlotState::Building && State != ESpanSlotState::Ended) || !EnumHasAnyFlags(Record.RecordFlags, ESpanRecordFlags::Watched) || Record.ForkEpoch != Epoch)
+			if ((State != ESpanSlotState::Building && State != ESpanSlotState::Ended) || !EnumHasAnyFlags(Record.RecordFlags, ESpanRecordFlags::Watched) || Record.ProcessEpoch != Epoch)
 			{
 				continue;
 			}

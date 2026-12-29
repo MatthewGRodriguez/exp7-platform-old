@@ -334,10 +334,10 @@ TEST_CASE("Time - a real fork's child handler alone asks the next drain to read 
 	const int32 Before = Clock.NumWallReads;
 	Provider.Pump();
 	CHECK(Clock.NumWallReads == Before);
-	FTracingProviderTestAccess::HandleForkedChild(Provider.Get(), /*ChildIndex*/ 1, ETracingForkKind::Fake);
+	FTracingProviderTestAccess::HandleForkedChild(Provider.Get(), /*ChildIndex*/ 1, ETracingForkedChild::ContinuesParent);
 	Provider.Pump();
 	CHECK(Clock.NumWallReads == Before);
-	FTracingProviderTestAccess::HandleForkedChild(Provider.Get(), /*ChildIndex*/ 2, ETracingForkKind::Real);
+	FTracingProviderTestAccess::HandleForkedChild(Provider.Get(), /*ChildIndex*/ 2, ETracingForkedChild::CopyOfParent);
 	Provider.Pump();
 	CHECK(Clock.NumWallReads == Before + 1);
 }

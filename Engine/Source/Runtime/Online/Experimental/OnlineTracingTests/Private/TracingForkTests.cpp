@@ -50,7 +50,7 @@ namespace
 		{
 			for (const FSpanSnapshot& Snapshot : Snapshots)
 			{
-				LastEpoch = Snapshot.ForkEpoch;
+				LastEpoch = Snapshot.ProcessEpoch;
 			}
 			NumReceived += Snapshots.Num();
 		}
@@ -154,7 +154,7 @@ TEST_CASE("Fork - a fake fork's child draws a new instance id, as a real fork's 
 	const FString* const ParentId = Effective->Find(ANSITEXTVIEW("service.instance.id"));
 	REQUIRE(ParentId != nullptr);
 	const FString Parent = *ParentId;
-	FTracingProviderTestAccess::HandleForkedChild(Provider, /*ChildIndex*/ 1, ETracingForkKind::Fake);
+	FTracingProviderTestAccess::HandleForkedChild(Provider, /*ChildIndex*/ 1, ETracingForkedChild::ContinuesParent);
 	Effective = FTracingProviderTestAccess::GetEffectiveResource(Provider);
 	REQUIRE(Effective != nullptr);
 	const FString* const ChildId = Effective->Find(ANSITEXTVIEW("service.instance.id"));
@@ -166,23 +166,23 @@ TEST_CASE("Fork - a test's fork is a real fork's unless asked; asked, a child in
 {
 	TestUtils::FScopedPoolProvider Provider;
 	FTracingProviderTestAccess::PrepareForFork(Provider.Get());
-	CHECK(FTracingProviderTestAccess::GetForkKind(Provider.Get()) == ETracingForkKind::Real);
-	FTracingProviderTestAccess::SetDetectForkKind(Provider.Get(), true);
-	CHECK(FTracingProviderTestAccess::GetForkKind(Provider.Get()) == ETracingForkKind::Fake);
+	CHECK(FTracingProviderTestAccess::GetForkedChild(Provider.Get()) == ETracingForkedChild::CopyOfParent);
+	FTracingProviderTestAccess::SetDetectForkedChild(Provider.Get(), true);
+	CHECK(FTracingProviderTestAccess::GetForkedChild(Provider.Get()) == ETracingForkedChild::ContinuesParent);
 	FTracingProviderTestAccess::SetPreForkProcessId(Provider.Get(), FPlatformProcess::GetCurrentProcessId() + 1);
-	CHECK(FTracingProviderTestAccess::GetForkKind(Provider.Get()) == ETracingForkKind::Real);
+	CHECK(FTracingProviderTestAccess::GetForkedChild(Provider.Get()) == ETracingForkedChild::CopyOfParent);
 }
 
 TEST_CASE("Fork - a child of a fork prepared with -WaitAndForkSkipFork is a real fork's, though it runs in the process that prepared it", "[OnlineTracing][Fork]")
 {
 	TestUtils::FScopedPoolProvider Provider;
-	FTracingProviderTestAccess::SetDetectForkKind(Provider.Get(), true);
+	FTracingProviderTestAccess::SetDetectForkedChild(Provider.Get(), true);
 	FTracingProviderTestAccess::PrepareForFork(Provider.Get());
 	// Whatever this process was launched with.
 	FTracingProviderTestAccess::SetPreForkSkipsFork(Provider.Get(), false);
-	REQUIRE(FTracingProviderTestAccess::GetForkKind(Provider.Get()) == ETracingForkKind::Fake);
+	REQUIRE(FTracingProviderTestAccess::GetForkedChild(Provider.Get()) == ETracingForkedChild::ContinuesParent);
 	FTracingProviderTestAccess::SetPreForkSkipsFork(Provider.Get(), true);
-	CHECK(FTracingProviderTestAccess::GetForkKind(Provider.Get()) == ETracingForkKind::Real);
+	CHECK(FTracingProviderTestAccess::GetForkedChild(Provider.Get()) == ETracingForkedChild::CopyOfParent);
 }
 
 TEST_CASE("Fork - a fake fork's child keeps its epoch, its spans in flight and its first-drop latches", "[OnlineTracing][Fork]")
@@ -204,7 +204,7 @@ TEST_CASE("Fork - a fake fork's child keeps its epoch, its spans in flight and i
 	REQUIRE(Warnings.CountLinesWith(TEXT("[Visibility][first_drop]")) == 1);
 	Sink.NumReceived = 0;
 
-	FTracingProviderTestAccess::HandleForkedChild(Provider.Get(), /*ChildIndex*/ 1, ETracingForkKind::Fake);
+	FTracingProviderTestAccess::HandleForkedChild(Provider.Get(), /*ChildIndex*/ 1, ETracingForkedChild::ContinuesParent);
 	CHECK(Pool.GetProcessEpoch() == 0);
 	InFlight.End();
 	DropOne();
@@ -232,7 +232,7 @@ TEST_CASE("Fork - a fake fork's child shares its parent's process, so its volume
 	CHECK(TakesToken());
 	CHECK_FALSE(TakesToken());
 	FTracingProviderTestAccess::PrepareForFork(Provider.Get());
-	FTracingProviderTestAccess::HandleForkedChild(Provider.Get(), /*ChildIndex*/ 3, ETracingForkKind::Fake);
+	FTracingProviderTestAccess::HandleForkedChild(Provider.Get(), /*ChildIndex*/ 3, ETracingForkedChild::ContinuesParent);
 	CHECK_FALSE(TakesToken());
 	Provider.Pump();
 }
