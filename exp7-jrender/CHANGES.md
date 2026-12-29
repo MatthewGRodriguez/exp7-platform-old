@@ -1262,3 +1262,8 @@
 
 - New `tests/lib/reaches.mjs`: what in a box's code reaches outside the box. `layouts` and `launcher` hold the platform's own boxes to none.
 - `tests/layer-layouts.mjs`: `host` seals a person's boxes and writes only the platform's own; a window that runs no sealed box says so.
+
+## 2026-12-29 — exp7-platform 1.8.222: the viewer's screens are a layout (tools, tests)
+
+- `tools/pack_launcher.py` packs `launcher/exp7-viewer.html` too. `tests/layer-viewer.mjs`: its stand-in page has frames; the screens, what is handed
+  over, a file saved before, what went wrong in plain words.

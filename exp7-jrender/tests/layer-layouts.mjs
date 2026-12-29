@@ -44,7 +44,7 @@ export async function layerLayouts(load, file) {
     C.ok('how they look stays in them: no colour of theirs is in the platform\'s own page', !['#0d1420', '#141f33', '#cda95a', '#e8c878', '#24344f'].some(c => css.includes(c))); }
   C.ok('the key field is the shell\'s, in no box', /<input type="password" id="tok"/.test(text) && own.boxes.every(b => !/<input/.test(b.content)));
   /* 1.8.221: the Shortcuts app runs no script in a frame that loads something. Only this file's own screens are written instead */
-  C.ok('only the platform\'s own screens are written, never a person\'s app', (text.match(/own:true/g) || []).length === 1 && /PB\.host=A\.host\(el,app,PB\.data,\{own:true,/.test(text));
+  C.ok('only the platform\'s own screens and the viewer file\'s are written, never a person\'s app', (text.match(/own:true/g) || []).length === 2 && /VB\.host=A\.host\(el,app,\{"viewer\.live":true,[^}]*\},\{own:true,/.test(text) && /PB\.host=A\.host\(el,app,PB\.data,\{own:true,/.test(text));
   C.ok('no box of the platform\'s own reaches outside itself', own.boxes.every(b => reaches(b.content) === null), own.boxes.map(b => reaches(b.content)).join());
   C.ok('that check finds one that does', ['parent.x', 'window.top', 'top.document', 'fetch(1)', 'frameElement', 'self["par"+"ent"]'].every(s => reaches('<script>' + s + '</script>') !== null));
   { const mk = t => ({ tag: t, style: {}, dataset: {}, kids: [], at: {}, out: [], setAttribute(k, v) { this.at[k] = v; }, appendChild(k) { this.kids.push(k); }, get firstChild() { return this.kids[0]; }, contentWindow: { postMessage() {} }, get contentDocument() { const o = this.out; return { open() {}, write(s) { o.push(s); }, close() {} }; } });

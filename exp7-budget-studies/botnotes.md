@@ -613,6 +613,13 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 07:45 CT, Claude (exp7-platform 1.8.222: the viewer's screens are made in the composer)
+
+- PR #29 is merged; Matthew signed in with a real key through his shortcut: "it's working now, signing in works too".
+- **Now:** `launcher/exp7-viewer.html` shows the layout `viewer` and hands it to the platform (`docs/distribution-viewer.md` "The viewer's screens"). `exp7-jrender/tools/pack_launcher.py` packs both files.
+- Saved viewer files stay as they are, on white. The platform, the launcher and the viewer now all have their screens from the composer.
+- **Next, undecided:** step 4 (Change this), a Move to page button, the composer handing a finished app over without a file.
+
 ### 2026-12-29 07:10 CT, Claude (exp7-platform 1.8.221: the launcher and the top bar in the Shortcuts app)
 
 - PR #28 is merged. Matthew opens the launcher from a shortcut (Text, base64 and back, Show web view): "the text input doesn't work".

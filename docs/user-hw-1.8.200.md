@@ -1,4 +1,4 @@
-# Checks for Matthew: Safari, iPhone and Shortcuts, 1.8.192 to 1.8.221 [USER-HW] [OPEN]
+# Checks for Matthew: Safari, iPhone and Shortcuts, 1.8.192 to 1.8.222 [USER-HW] [OPEN]
 
 One runbook for everything since 1.8.192 that only your devices can settle. Each part says where to run it: **Mac Safari**,
 **iPhone Safari**, and the **Siri Shortcuts web view** (WKWebView, a null origin: no IndexedDB, no localStorage). Use made-up data
@@ -166,6 +166,11 @@ version it kept.
 Put the new `launcher/exp7-launcher.html` in the shortcut's Text step, in place of all that is there, and run it on the Mac and on the
 iPhone. The title is there, the page is navy all over, and the key field takes typing and Paste. Sign in: Back, the Apps list and the account
 picture work. A layout app of your own says that it can't run there; in Safari it runs.
+
+## 27. The viewer's screens from the composer (1.8.222)
+Replace a saved viewer file with the new `launcher/exp7-viewer.html` (put your own `CONTENT` back in it). In Mac Safari, iPhone Safari and the
+Shortcuts app, open it: Opening with something moving, then what was shared, with no white flash between. Turn the connection off and open it
+again; then press Try again with the connection on.
 
 ## What to send back
 

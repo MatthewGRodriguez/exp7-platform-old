@@ -61,6 +61,12 @@ html.exp7-viewer #appSlot-user{overflow:hidden}
 .layoutUnder{padding:8px 16px 0;text-align:center}.layoutUnder p{margin:.3rem 0}.layoutPages button{min-width:44px;min-height:44px;border:0;background:transparent;color:var(--ink)}.layoutPages button[aria-current]{font-weight:700;text-decoration:underline;text-underline-offset:4px}
 html.exp7-viewer .viewerPage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 html.exp7-viewer .viewerPage canvas{display:block}
+/* 1.8.222: a viewer file that brings its screens: Opening stays till what was shared is whole, which is on a sheet as white as before */
+#viewerBoard{position:fixed;inset:0;z-index:1;overflow:clip}
+html.viewer-screens:not(.is-shown) #appShell,html.viewer-screens:not(.is-shown) .appSlot{pointer-events:none!important}
+html.viewer-screens:not(.is-shown) .viewerPage canvas{opacity:0}
+html.viewer-screens .viewerPage canvas{background:#fff}
+html.viewer-screens #viewerStat{display:none}
 html.exp7-viewer #viewerStat{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);margin:0;padding:0 16px;text-align:center;font:14px ui-monospace,Menlo,Consolas,monospace;color:#667;overflow-wrap:anywhere}
 html.exp7-viewer #viewerStat.bad{color:#a00;font:15px system-ui,sans-serif}
 html.exp7-viewer #vzoom{position:absolute;right:calc(12px + env(safe-area-inset-right,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:6;display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-width:calc(100% - 24px);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
@@ -14333,7 +14339,9 @@ const VIEWER=(()=>{const m=window.__exp7Viewer;if(!m||typeof m!=="object"||m.for
  try{document.documentElement.classList.add("exp7-viewer");document.documentElement.style.setProperty("--bar-h","0px")}catch(e){}
  /* 1.8.188: zoom:true opts the viewer in to zoom and pan (buttons, pinch, wheel, drag); anything else leaves the viewer as it was */
  const zoom=m.zoom===true;
- return Object.freeze({owner:m.owner,repo:m.repo,kind:m.kind,id:id,ref:ref,path:path,sha:sha,zoom:zoom})})();
+ return Object.freeze({owner:m.owner,repo:m.repo,kind:m.kind,id:id,ref:ref,path:path,sha:sha,zoom:zoom,
+  /* 1.8.222: what the Opening screen calls it, and the viewer file's own screens (a layout, read by viewerBoard); a file saved before has neither */
+  name:typeof m.name==="string"&&m.name.trim()&&m.name.length<=60?m.name:null,screens:m.screens&&typeof m.screens==="object"?m.screens:null})})();
 function defaultAppId(){return LAUNCH?LAUNCH.app:DEFAULT_APP_ID}
 const $=id=>document.getElementById(id);
 let gen=0,ctrl=null,deb=null,busy=false,DB=null,NS="unscoped",syncTimer=null,readyTimer=null;
@@ -15909,7 +15917,7 @@ function wireChrome(){
 function layoutReservedChrome(){if(VIEWER){document.documentElement.style.setProperty("--bar-h","0px");$("appShell").style.top="0px";return}platFit()}
 
 // ===== packages / direct mount =====
-const SHELL_VERSION="1.8.221",SHELL_MAJOR=1;
+const SHELL_VERSION="1.8.222",SHELL_MAJOR=1;
 /* 1.8.201 (Matthew, 2026-12-20: "Paused blocks out"): the paused apps' packages (the old Exp7 demo, apppkg, and Budget's page,
    budgetpkg) and Budget's own scripts and data (atlas, eval, budget-rules, runtime-factory, exp7-views, views-host, budget-flows,
    art-budget-journal, screens-budget, journal-views) are not in this file. They are in exp7-platform/exp7-paused-apps.json, which
@@ -16445,9 +16453,23 @@ function vzAnimStart(){if(VZ.animRaf)return;const from=Object.assign({},VZ.shown
  VZ.animRaf=requestAnimationFrame(step)}
 function vzReady(){if(!VZ.on)return;const d=$("vzoom");if(d)d.hidden=false;vzUi()}
 
+/* The viewer's screens (1.8.222): the layout viewer from the composer, brought by the viewer file (launcher/screens/viewer.exp7-app.json).
+   page1 is Opening, with viewer.name, viewer.by and viewer.problem; page2 the ground under what was shared. They are the viewer file's
+   own code, so written as the platform's own are. Without them, or when they do not read (recorded), it is as it was before. */
+const VB={host:null};
+function viewerBoard(V){if(!V.screens)return;const A=window.Exp7LayoutApps,app=A.read("viewer",V.screens);
+ if(app===window.Exp7Fail.FAIL||app.left.length||app.pages.join()!=="page1,page2"){rec("viewer_screens","fail",{left:app===window.Exp7Fail.FAIL?null:app.left});return}
+ const el=document.createElement("div");el.id="viewerBoard";document.body.appendChild(el);document.documentElement.classList.add("viewer-screens");
+ let seen=0;VB.host=A.host(el,app,{"viewer.live":true,"viewer.name":V.name||V.id||V.path,"viewer.by":V.owner},{own:true,said:t=>rec("viewer_screens","info",t),turned(){},
+  changed:d=>{const n=d["viewer.again"]||0;if(n!==seen){seen=n;location.reload()}}});
+ const fit=()=>VB.host.fill(innerWidth,innerHeight,Math.min(innerWidth,PLAT_PHONE)/window.Exp7Composer.boardRect(app.board)[2],{top:0,right:0,bottom:0,left:0});fit();addEventListener("resize",fit);rec("viewer_screens","pass",{boxes:app.boxes.length})}
+function viewerPut(k,v){if(VB.host)VB.host.take(Object.assign({},VB.host.data(),{[k]:v}))}
+/* why, for someone who only opened a link */
+function viewerPlain(t){return/\(404\)/.test(t)?"It is not there any more. Ask whoever shared it for a new link.":/Could not reach GitHub|\(0\)/.test(t)?"GitHub can't be reached. Check your connection."
+ :/rate limit/.test(t)?"GitHub allows only so many an hour. Try again in a few minutes.":/no-adapter|no-webgpu|navigator\.gpu|WebGPU/i.test(t)?"This browser can't draw it. Try an up to date Safari or Chrome.":t}
 function viewerStat(t){const el=$("viewerStat");if(el){el.hidden=false;el.className="";el.textContent=t}}
-function viewerFail(t){const el=$("viewerStat");if(el){el.hidden=false;el.className="bad";el.textContent=t}const cv=slotEl("user")&&slotEl("user").querySelector("canvas");if(cv&&!VV.drawn)cv.style.display="none";setMountStatus(t)}
-function viewerDone(){const el=$("viewerStat");if(el)el.remove()}
+function viewerFail(t){const el=$("viewerStat");if(el){el.hidden=false;el.className="bad";el.textContent=t}if(!VV.drawn)viewerPut("viewer.problem",viewerPlain(String(t)));const cv=slotEl("user")&&slotEl("user").querySelector("canvas");if(cv&&!VV.drawn)cv.style.display="none";setMountStatus(t)}
+function viewerDone(){const el=$("viewerStat");if(el)el.remove();if(VB.host){VB.host.page("page2");document.documentElement.classList.add("is-shown")}}
 function viewerLabel(V,sha){return(V.id||V.path)+" | "+V.owner+"/"+V.repo+(sha?"@"+String(sha).slice(0,7)+" | live":"")}
 /* viewer: only the content - drop the app title, view name and tab row; keep the stage and fit it to the viewport */
 function viewerStrip(m,scale){const out=[];const walk=n=>{if(!n||typeof n!=="object")return n;if(Array.isArray(n.kids)){const k=[];for(const c of n.kids){if(!c)continue;if(c.t==="stage"){const s=Object.assign({},c,{maxH:Math.max(1,innerHeight)*(scale>1?scale:1)});k.push(s)}else if(c.t==="text"){if(/^why:/.test(String(c.k||"")))out.push(c)}else if(c.t==="row"){}else k.push(walk(c))}const o=Object.assign({},n,{kids:k,gap:0,pad:0});delete o.role;delete o.slab;delete o.bar;delete o.act;delete o.minH;return o}return n};const mm=Object.assign({},m,{kids:(m.kids||[]).map(walk)});return{m:mm,why:out}}
@@ -16533,7 +16555,7 @@ async function viewerPass(reuse){const C=window.Exp7Composer,F=window.Exp7Fail,h
  VV.drawn=true;return true}
 async function viewerOpen(){const V=VIEWER,t0=performance.now();
  try{document.documentElement.classList.add("exp7-viewer");document.title=(V.id||V.path||"Exp7 Viewer");const am=$("accountMenu"),ka=$("keyArea"),bd=$("btnDebug"),dp=$("exp7DbgPanel");if(am)am.hidden=true;if(ka)ka.hidden=true;if(bd)bd.hidden=true;if(dp)dp.hidden=true}catch(e){}
- layoutReservedChrome();
+ layoutReservedChrome();viewerBoard(V);
  try{clearSlot("user")}catch(e){}vzLodDrop();VZ.f1=null;VV.art={};VV.busy={};VV.vm=null;VV.opening=true;VV.contentSha=null;VV.levels=null;VV.levelsWhy=null;VV.v=null;VV.packValue=null;VV.id=null;VV.name=null;VV.drawn=false;VV.recovered=false;
  M.appMount={loadEvent:true,renderReady:false,error:null,loadEventMs:0,readyMs:null,proof:null,package:"Exp7 Viewer",mode:"viewer",appId:"viewer"};
  try{hideAppsOverlay({skipReveal:true})}catch(e){}$("appShell").style.visibility="";showOnlySlot("user");
@@ -16541,7 +16563,7 @@ async function viewerOpen(){const V=VIEWER,t0=performance.now();
  UI.mountedAppId="viewer";
  const loaded=await viewerLoad(V);if(loaded.why){M.appMount.error=loaded.why;viewerFail(loaded.why);rec("viewer","fail",{why:loaded.why});return}
  VV.id=loaded.id;VV.name=loaded.name;VV.v=loaded.v;VV.packValue=loaded.packValue||null;
- viewerStat(viewerLabel(V,VV.tip));
+ viewerStat(viewerLabel(V,VV.tip));if(!V.name)viewerPut("viewer.name",VV.name);
  const lvRead=VZ.on?vzLevelsRead(V):null; /* 1.8.192: the stored levels' file is read while the art is */
  let drew=false;
  try{await viewerFillArt(V,VV.v);
