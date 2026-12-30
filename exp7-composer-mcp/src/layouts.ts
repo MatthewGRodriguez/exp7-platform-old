@@ -28,9 +28,11 @@ export const CHANGES = 12, CHANGE = 500;
 export const IMAGES = 6, MAX_IMAGE = 1048576, IMAGE = /^[0-9a-f]{16}\.(png|jpg|webp)$/;
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
-export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string; group?: string; images?: string[]; page?: string; changes?: string[]; from?: From }
+export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string; group?: string; images?: string[]; page?: string; changes?: string[]; from?: From; state?: string }
+/* a group's states, one shown at a time: a box of the group is in one of them, or in every one */
+export interface GroupState { id: string; name: string; brief?: string }
 /* from: the box a group, or a box in a group, was made of by splitting it, which is not in the layout any more; its folder stays, with its reference images (named here) and what was built */
-export interface Group { id: string; name: string; brief?: string; from?: From }
+export interface Group { id: string; name: string; brief?: string; from?: From; states?: GroupState[] }
 export interface From { box: string; images?: string[] }
 export interface Layout { format: string; id: string; name: string; board: Board; boxes: LayoutBox[]; groups?: Group[]; pages?: string[]; briefs?: Record<string, string>; shape?: 'keep' }
 export interface Failed { box: string; why: string }
@@ -51,11 +53,11 @@ const KEY = /^[A-Za-z][A-Za-z0-9_.]{0,79}$/;
 type Checked = Pick<Read, 'layout' | 'failed'> & { passed: unknown[] };
 const RESULT = /^result-[0-9a-f]{16}\.(html|svg|png|jpg|webp)$/, ASK = /^[0-9a-f]{12}$/;
 
-/* askOf(b, l) -> a name for what a box asks for: its brief, its reference images, the briefs of its group and its page when
+/* askOf(b, l) -> a name for what a box asks for: its brief, its reference images, the briefs of its group, its state and its page when
  * they have one, and the changes asked for when there are any. Its name, place and size are not in it */
 export function askOf(b: LayoutBox, l: Layout): string {
-  const g = l.groups?.find(x => x.id === b.group)?.brief || '', p = (b.page !== undefined && l.briefs && Object.hasOwn(l.briefs, b.page) ? l.briefs[b.page] : '') || '';
-  return createHash('sha256').update(JSON.stringify([b.brief.trim(), b.images || [], ...(g || p ? [g.trim(), p.trim()] : []), ...(b.changes?.length ? [{ changes: b.changes }] : [])])).digest('hex').slice(0, 12);
+  const of = l.groups?.find(x => x.id === b.group), g = of?.brief || '', s = of?.states?.find(x => x.id === b.state)?.brief?.trim() || '', p = (b.page !== undefined && l.briefs && Object.hasOwn(l.briefs, b.page) ? l.briefs[b.page] : '') || '';
+  return createHash('sha256').update(JSON.stringify([b.brief.trim(), b.images || [], ...(g || p ? [g.trim(), p.trim()] : []), ...(s ? [{ state: s }] : []), ...(b.changes?.length ? [{ changes: b.changes }] : [])])).digest('hex').slice(0, 12);
 }
 /* waiting(b, l, ask) -> the changes asked for since the result with this ask was built, when they are all that sets it apart from what the
  * box asks for now; null when it is built from that already, or when more than changes is new (its brief, an image, a change taken back) */
@@ -114,13 +116,20 @@ export class Layouts {
     if (!Array.isArray(g) || g.length > this.G.MAX) return 'a layout\'s groups are a list of at most ' + this.G.MAX;
     const seen = new Set<string>();
     for (const x of g as unknown[]) {
-      if (!exactKeys(x, ['id', 'name'], ['brief', 'from'])) return 'a group is exactly { id, name }, and brief and from when it has them';
+      if (!exactKeys(x, ['id', 'name'], ['brief', 'from', 'states'])) return 'a group is exactly { id, name }, and brief, from and states when it has them';
+      const sw = 'states' in x ? this.statesWhy(x.states) : null; if (sw) return sw;
       if ('from' in x && !this.isFrom(x.from)) return 'a group\'s from is exactly { box }, and images when that box had them';
       if ('brief' in x && !this.isBrief(x.brief)) return 'a group\'s brief is text of 1 to ' + this.G.BRIEF + ' characters';
       const w = this.idWhy(x.id, 'a group') || this.nameWhy(x.name, 'a group\'s') || (seen.has(x.id as string) ? 'group ' + x.id + ' is in the layout twice' : null);
       if (w) return w; seen.add(x.id as string);
     }
     return null;
+  }
+  /* statesWhy(s) -> null when s is a list of 2 states or more, each { id, name }, with a brief or without, each id once */
+  private statesWhy(s: unknown): string | null {
+    if (!Array.isArray(s) || s.length < 2 || s.length > this.G.MAX) return 'a group\'s states are a list of 2 to ' + this.G.MAX;
+    const bad = (s as unknown[]).map(x => !exactKeys(x, ['id', 'name'], ['brief']) || ('brief' in x && !this.isBrief(x.brief)) ? 'a state is exactly { id, name }, and brief when it has one' : this.idWhy(x.id, 'a state') || this.nameWhy(x.name, 'a state\'s')).find(w => w);
+    return bad || (new Set((s as GroupState[]).map(x => x.id)).size === s.length ? null : 'a state is in the group twice');
   }
   private isFrom(f: unknown): boolean { return exactKeys(f, ['box'], ['images']) && !this.idWhy(f.box, 'a box') && (!('images' in f) || this.isImages(f.images)); }
   private isImages(n: unknown): boolean { return Array.isArray(n) && n.length > 0 && n.length <= IMAGES && new Set(n).size === n.length && n.every(x => typeof x === 'string' && IMAGE.test(x)); }
@@ -136,12 +145,13 @@ export class Layouts {
   }
   /* boxWhy(b, groups, pages) -> null when b is { id, name, box, depth, brief }, with a group of these and images or without, on
    * one of these pages (with none when the layout has none), and passes the composer's own box check */
-  boxWhy(b: unknown, groups: Set<string>, pages: string[] | undefined): string | null {
-    if (!exactKeys(b, ['id', 'name', 'box', 'depth', 'brief'], ['group', 'images', 'page', 'changes', 'from'])) return 'a box is exactly { id, name, box, depth, brief }, and group, images, page, changes and from when it has them';
+  boxWhy(b: unknown, groups: Map<string, Group>, pages: string[] | undefined): string | null {
+    if (!exactKeys(b, ['id', 'name', 'box', 'depth', 'brief'], ['group', 'images', 'page', 'changes', 'from', 'state'])) return 'a box is exactly { id, name, box, depth, brief }, and group, images, page, changes, from and state when it has them';
     if ('from' in b && !this.isFrom(b.from)) return 'a box\'s from is exactly { box }, and images when that box had them';
     if ('changes' in b && !(Array.isArray(b.changes) && b.changes.length > 0 && b.changes.length <= CHANGES && b.changes.every(c => typeof c === 'string' && c.trim().length > 0 && c.length <= CHANGE))) return 'a box\'s changes are 1 to ' + CHANGES + ' texts of 1 to ' + CHANGE + ' characters';
     if (pages ? !(typeof b.page === 'string' && pages.includes(b.page)) : 'page' in b) return 'its page is not one of the layout\'s pages';
     if ('group' in b && !(typeof b.group === 'string' && groups.has(b.group))) return 'its group is not one of the layout\'s groups';
+    if ('state' in b && !(typeof b.group === 'string' && groups.get(b.group)?.states?.some(s => s.id === b.state))) return 'its state is not one of its group\'s';
     if ('images' in b && !this.isImages(b.images)) return 'a box\'s images are 1 to ' + IMAGES + ' image names';
     return this.idWhy(b.id, 'a box') || this.nameWhy(b.name, 'a box\'s') || this.G.boxWhy(b.box) ||
       (Number.isInteger(b.depth) && (b.depth as number) >= 1 ? null : 'a box\'s depth is a whole number from 1') ||
@@ -158,7 +168,7 @@ export class Layouts {
       (Array.isArray(x.boxes) ? null : 'a layout\'s boxes are a list') ||
       ((x.boxes as unknown[]).length <= this.G.MAX ? null : 'a layout holds at most ' + this.G.MAX + ' boxes');
     if (w) return fail(w);
-    const groups = new Set(((x.groups as Group[] | undefined) || []).map(g => g.id));
+    const groups = new Map(((x.groups as Group[] | undefined) || []).map(g => [g.id, g]));
     const pages = x.pages as string[] | undefined, pageOfGroup = new Map<string, string | undefined>();
     const failed: Failed[] = [], boxes: LayoutBox[] = [], seen = new Set<string>();
     (x.boxes as unknown[]).forEach((b, i) => {
@@ -220,13 +230,13 @@ export class Layouts {
   }
 
   /* split(id, box, boxes, states) -> the layout with that box made a group of these, and a page of each state (the model's split), and what each page got */
-  split(id: string, box: string, boxes: Part[], states: State[] = []): Result<{ read: Read; ids: string[]; pages: { page: string; name: string; ids: string[] }[] }> {
+  split(id: string, box: string, boxes: Part[], states: State[] = [], first?: string): Result<{ read: Read; ids: string[]; pages: { page: string; name: string; ids: string[] }[]; own: { id: string; name: string; ids: string[] }[] }> {
     const f = this.folder(id); if (!f.ok) return f;
     return alone(f.value, () => {
       const l = this.read(id); if (!l.ok) return l; const L = l.value.layout, b = L.boxes.find(x => x.id === box); if (!b) return fail('layout ' + id + ' has no box ' + box);
-      const M = model(), op = M.split(L, b, boxes, states, [...l.value.failed.map(x => x.box), ...Object.keys(l.value.results)]), next = M.run(this.G, L, op);
+      const M = model(), op = M.split(L, b, boxes, states, [...l.value.failed.map(x => x.box), ...Object.keys(l.value.results)], first), next = M.run(this.G, L, op);
       if (typeof next === 'string') return fail('not split: ' + next);
-      const w = this.writeNow(next, id, l.value.rev); return w.ok ? { ok: true, value: { read: w.value, ids: op.boxes.map(x => x.id), pages: op.states.map(s => ({ page: s.page, name: s.group.name, ids: s.boxes.map(x => x.id) })) } } : w;
+      const w = this.writeNow(next, id, l.value.rev); return w.ok ? { ok: true, value: { read: w.value, ids: op.boxes.map(x => x.id), pages: op.states.map(s => ({ page: s.page, name: s.group.name, ids: s.boxes.map(x => x.id) })), own: op.own.map(s => ({ id: s.id, name: s.name, ids: s.boxes.map(x => x.id) })) } } : w;
     });
   }
 
@@ -326,10 +336,12 @@ export class Layouts {
       const r = Object.hasOwn(results, b.id) ? this.readResult(id, b.id) : null;
       if (!r || !r.ok) { left.push(b.id); continue; }
       if (r.value.ask !== asks[b.id]) older.push(b.id);
-      boxes.push({ id: b.id, name: b.name, box: b.box, depth: b.depth, ...(b.group !== undefined ? { group: b.group } : {}), ...(b.page !== undefined ? { page: b.page } : {}), kind: r.value.kind, content: r.value.content });
+      boxes.push({ id: b.id, name: b.name, box: b.box, depth: b.depth, ...(b.group !== undefined ? { group: b.group } : {}), ...(b.page !== undefined ? { page: b.page } : {}), ...(b.state !== undefined ? { state: b.state } : {}), kind: r.value.kind, content: r.value.content });
     }
     if (!boxes.length) return fail('nothing is built in layout ' + id + ' yet');
-    const text = JSON.stringify({ format: APP_FORMAT, id, name: layout.name, board: layout.board, ...(layout.pages ? { pages: layout.pages } : {}), ...(layout.shape ? { shape: layout.shape } : {}), boxes }, null, 1) + '\n';
+    /* the groups with states, and those in order: the first is shown to begin with */
+    const stated = (layout.groups || []).filter(g => g.states).map(g => ({ id: g.id, states: g.states!.map(s => s.id) }));
+    const text = JSON.stringify({ format: APP_FORMAT, id, name: layout.name, board: layout.board, ...(layout.pages ? { pages: layout.pages } : {}), ...(layout.shape ? { shape: layout.shape } : {}), ...(stated.length ? { groups: stated } : {}), boxes }, null, 1) + '\n';
     if (Buffer.byteLength(text) > MAX_APP) return fail('the app would be over ' + MAX_APP + ' bytes');
     const f = this.folder(id); if (!f.ok) return f; const name = id + '.exp7-app.json', w = atomicWrite(f.value, name, text);
     return w ? fail(w) : { ok: true, value: { file: path.join(f.value, name), boxes: boxes.map(b => b.id as string), left, older } };

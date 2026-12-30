@@ -26,6 +26,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
 /* Exp7ComposerLink: how what is built in one box does things to other boxes. A built page runs sealed in a frame of its own; wrap
  * puts globalThis.exp7 in it, and each call is a message to the composer, which does it or says why not. Nothing else gets out.
  *   exp7.page(id)               show that page (in Preview only, from a box on the page shown)
+ *   exp7.show(group, state)     show that state of that group, whatever page it is on (in Preview only); its boxes hear it, and which it is when they start: exp7.on('state', f(state))
  *   exp7.get(key), set(key, v)  the layout's shared data: one value a key, any JSON; set with no value takes the key away
  *   exp7.watch(key, f)          f(value) now, and each time any box changes it
  *   exp7.send(to, name, v)      to a box, or to every box of a group, on any page
@@ -62,6 +63,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
     globalThis.exp7 = Object.freeze({
       box: start.box,
       page: function (id) { say({ exp7: 'page', page: id }); },
+      show: function (group, state) { say({ exp7: 'show', group: group, state: state }); },
       get: get,
       set: function (k, v) { k = String(k); v = copy(v); mine[k] = (mine[k] || 0) + 1; put(k, v !== undefined, v); say({ exp7: 'set', key: k, there: v !== undefined, value: v }); },
       watch: function (k, f) { listen(watch, k, f); run([f], function () { return [get(k)]; }); },
@@ -91,7 +93,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
 })(globalThis);
 /* Exp7LayoutApps (1.8.219, Matthew 2026-12-28: "it needs to save to the user public repo on the actual platform"): a layout made in
  * the composer's MCP App, run as an app. The file (exp7-layout-app/1, the composer's finish_layout) is layouts/ID.json in the
- * person's data repo: { format, id, name, board, pages?, shape?, boxes }, each box { id, name, box, depth, group?, page?, kind, content }.
+ * person's data repo: { format, id, name, board, pages?, shape?, groups?, boxes }, each box { id, name, box, depth, group?, page?, kind, content }.
  * What is built in a box is a page of its own (html), a drawing or a picture. A page runs sealed in a frame (allow-scripts only) that
  * can load nothing and go nowhere (the policy wrap puts in it, and this document's own frame-src 'none'); exp7 (above, the
  * composer's screen/link.js word for word) is its one way out. The shared data is the app's data: the shell keeps it on this
@@ -105,13 +107,14 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
   var MAX_FILE = 8388608, MAX_CONTENT = 1398104;
   function keys(o, want, may) { if (o === null || typeof o !== 'object' || Array.isArray(o)) return false; var k = Object.keys(o); return want.every(function (w) { return k.indexOf(w) >= 0; }) && k.every(function (x) { return want.indexOf(x) >= 0 || may.indexOf(x) >= 0; }); }
   function named(n) { return typeof n === 'string' && n.trim().length > 0 && n.length <= C.NAME; }
-  function boxWhy(b, pages, seen) {
-    if (!keys(b, ['id', 'name', 'box', 'depth', 'kind', 'content'], ['group', 'page'])) return 'a box is exactly { id, name, box, depth, kind, content }, and group and page when it has them';
+  function boxWhy(b, pages, seen, stated) {
+    if (!keys(b, ['id', 'name', 'box', 'depth', 'kind', 'content'], ['group', 'page', 'state'])) return 'a box is exactly { id, name, box, depth, kind, content }, and group, page and state when it has them';
     if (typeof b.id !== 'string' || !IDS.test(b.id)) return 'its id is not one';
     if (Object.prototype.hasOwnProperty.call(seen, b.id)) return 'there is another box ' + b.id;
     if (!named(b.name)) return 'its name is not 1 to ' + C.NAME + ' characters';
     if (pages ? pages.indexOf(b.page) < 0 : b.page !== undefined) return 'its page is not one of the app\'s';
     if (b.group !== undefined && (typeof b.group !== 'string' || !IDS.test(b.group))) return 'its group is not an id';
+    if (b.state !== undefined && !stated.some(function (g) { return g.id === b.group && g.states.indexOf(b.state) >= 0; })) return 'its state is not one of its group\'s';
     if (!Number.isInteger(b.depth) || b.depth < 1) return 'its depth is not a whole number from 1';
     if (KINDS.indexOf(b.kind) < 0 || typeof b.content !== 'string' || b.content.length > MAX_CONTENT) return 'what is built in it is not one of ' + KINDS.join(', ') + ' of at most 1 MiB';
     if ((b.kind !== 'html' && b.kind !== 'svg') && !/^[A-Za-z0-9+/]+={0,2}$/.test(b.content)) return 'its picture is not base64';
@@ -121,21 +124,24 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
   function read(id, v) {
     return F.context('layouts:' + id, function () {
       function no(why) { return F.with('DATA_MISSING', { app: id, detail: why }); }
-      if (!keys(v, ['format', 'id', 'name', 'board', 'boxes'], ['pages', 'shape'])) return no('a layout app is exactly { format, id, name, board, boxes }, and pages and shape when it has them');
+      if (!keys(v, ['format', 'id', 'name', 'board', 'boxes'], ['pages', 'shape', 'groups'])) return no('a layout app is exactly { format, id, name, board, boxes }, and pages, shape and groups when it has them');
       if ('shape' in v && v.shape !== 'keep') return no('its shape is keep, or not there');
       if (v.format !== FORMAT) return no('its format is not ' + FORMAT);
       if (v.id !== id || !IDS.test(id)) return no('its id is not its file\'s name');
       if (!named(v.name)) return no('its name is not 1 to ' + C.NAME + ' characters');
       var w = C.boardWhy(v.board); if (w) return no('its artboard: ' + w);
       var pages = v.pages; if (pages !== undefined && !(Array.isArray(pages) && pages.length > 0 && pages.length <= C.MAX && pages.every(function (p, i) { return typeof p === 'string' && IDS.test(p) && pages.indexOf(p) === i; }))) return no('its pages are not a list of page ids, each once');
+      /* the groups with states: { id, states }, one of these shown at a time, the first to begin with */
+      function each(a, min) { return Array.isArray(a) && a.length >= min && a.length <= C.MAX && a.every(function (s, i) { return typeof s === 'string' && IDS.test(s) && a.indexOf(s) === i; }); }
+      var stated = v.groups === undefined ? [] : v.groups; if (!Array.isArray(stated) || stated.length > C.MAX || !stated.every(function (g) { return keys(g, ['id', 'states'], []) && each([g.id], 1) && each(g.states, 2); }) || !each(stated.map(function (g) { return g.id; }), 0)) return no('its groups are not a list of { id, states }, each once, with 2 states or more');
       if (!Array.isArray(v.boxes) || v.boxes.length > C.MAX) return no('its boxes are not a list of at most ' + C.MAX);
       var seen = {}, left = [], boxes = v.boxes.filter(function (b, i) {
-        var why = boxWhy(b, pages, seen); if (why === null) { seen[b.id] = true; return true; }
+        var why = boxWhy(b, pages, seen, stated); if (why === null) { seen[b.id] = true; return true; }
         var n = b && typeof b.id === 'string' ? b.id : '#' + (i + 1); left.push(n);
         F.context('layouts:' + id + ':' + n, function () { return no('box ' + n + ' is left out: ' + why); }, function (f) { F.record(f); }); return false;
       });
       if (!boxes.length) return no('no box of it can be shown');
-      return { id: id, name: v.name, board: v.board, pages: pages || [''], boxes: boxes, left: left, keep: v.shape === 'keep' };
+      return { id: id, name: v.name, board: v.board, pages: pages || [''], boxes: boxes, left: left, keep: v.shape === 'keep', stated: stated };
     }, function (f) { F.record(f); return F.FAIL; });
   }
   /* host(el, app, data, on) -> the app running in el, from its first page. on.changed(data): a box changed the shared data;
@@ -147,7 +153,10 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
    * app: on.apart is how one runs on the platform (Exp7Apart.run: its code in a worker, its page drawn in the frame). With neither, it is sealed.
    * on.quiet(): no box has run after 3 seconds, so nothing here runs them. */
   function host(el, app, data, on) {
-    var doc = el.ownerDocument, win = doc.defaultView, a = C.boardRect(app.board), page = app.pages[0], frames = [], els = [], ran = false;
+    var doc = el.ownerDocument, win = doc.defaultView, a = C.boardRect(app.board), page = app.pages[0], frames = [], els = [], ran = false, state = {};
+    /* which state each group with states is at; a box in another one is out of sight, and keeps running */
+    (app.stated || []).forEach(function (g) { state[g.id] = g.states[0]; });
+    function shows(b) { return pageOf(b) === page && (b.state === undefined || state[b.group] === b.state); }
     function pageOf(b) { return b.page === undefined ? '' : b.page; }
     el.textContent = '';
     app.boxes.slice().reverse().forEach(function (b, i) {
@@ -157,14 +166,14 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
       d.style.zIndex = i + 1; d.appendChild(m); el.appendChild(d); els.push({ b: b, el: d });
     });
     var quiet = on.quiet && frames.length ? win.setTimeout(function () { if (!ran) on.quiet(); }, 3000) : null;
-    function show() { els.forEach(function (x) { x.el.style.visibility = pageOf(x.b) === page ? 'visible' : 'hidden'; }); }
+    function show() { els.forEach(function (x) { x.el.style.visibility = shows(x.b) ? 'visible' : 'hidden'; }); }
     function turn(p) { if (app.pages.indexOf(p) < 0 || p === page) return; page = p; show(); on.turned(p); }
     function post(f, m) { if (f.run) f.run.post(m); else if (!on.apart) f.el.contentWindow.postMessage(m, '*'); }
     function hear(ev) { var from = frames.filter(function (f) { return f.el.contentWindow === ev.source; })[0]; if (from && !on.apart) said(from, ev.data); }
     function said(from, m) {
       if (!m || typeof m !== 'object' || typeof m.exp7 !== 'string') return;
       function no(why) { on.said(from.b.name + ': ' + why + '.'); }
-      if (m.exp7 === 'hello') ran = true, post(from, { exp7: 'data', data: data });
+      if (m.exp7 === 'hello') { ran = true; post(from, { exp7: 'data', data: data }); if (state[from.b.group] !== undefined) post(from, { exp7: 'got', name: 'state', value: state[from.b.group], from: from.b.id }); }
       else if (m.exp7 === 'set') {
         var next = Lk.set(data, m), bad = typeof next === 'string', moved = !bad && JSON.stringify(next) !== JSON.stringify(data);
         if (bad) no(next + ', so it was not set'); else data = next;
@@ -174,6 +183,10 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
       } else if (m.exp7 === 'send') {
         var to = frames.filter(function (f) { return f.b.id === m.to || (typeof m.to === 'string' && f.b.group === m.to); });
         if (to.length) to.forEach(function (f) { post(f, { exp7: 'got', name: m.name, value: m.value, from: from.b.id }); }); else no('nothing here is ' + String(m.to) + ', so nothing was sent');
+      } else if (m.exp7 === 'show') {
+        var g = (app.stated || []).filter(function (g) { return g.id === m.group; })[0];
+        if (!g || g.states.indexOf(m.state) < 0) no(g ? 'there is no state ' + String(m.state) + ' of ' + g.id : 'there is no group with states ' + String(m.group));
+        else if (state[g.id] !== m.state) { state[g.id] = m.state; show(); frames.forEach(function (f) { if (f.b.group === g.id) post(f, { exp7: 'got', name: 'state', value: m.state, from: from.b.id }); }); }
       } else if (m.exp7 === 'page') { if (app.pages.indexOf(m.page) < 0) no('there is no page ' + String(m.page)); else if (pageOf(from.b) === page) turn(m.page); }
     }
     win.addEventListener('message', hear); show();
@@ -204,7 +217,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
         function drawn(b) { return { left: b.x, top: b.y, width: b.w, height: b.h }; }
         if (squeeze && part < 1) app.pages.forEach(function (n) {
           var bs = els.map(function (x) { return x.b; }).filter(function (b) { return pageOf(b) === n; }), ps = bs.map(function (b) { return kept(b.box); });
-          tight[n] = bs.some(function (b, i) { return ps[i].height < b.box.h * s * part / 2 || bs.some(function (c, j) { return j < i && !meet(drawn(b.box), drawn(c.box), 0.5) && meet(ps[i], ps[j], 0.5); }); });
+          tight[n] = bs.some(function (b, i) { return ps[i].height < b.box.h * s * part / 2 || bs.some(function (c, j) { return j < i && !(b.group !== undefined && b.group === c.group && b.state !== undefined && c.state !== undefined && b.state !== c.state) && !meet(drawn(b.box), drawn(c.box), 0.5) && meet(ps[i], ps[j], 0.5); }); });
         });
         els.forEach(function (x) {
           var b = x.b.box, now = tight[pageOf(x.b)] ? small : s, p = at[x.b.id] = now === s ? kept(b) : Object.assign(across(b, now), { top: b.y * h / a[3], height: b.h * h / a[3] });

@@ -2611,7 +2611,7 @@ prompt has to be copied into the agent again for it to know. No Rust change.
 A layout made in the composer's MCP App (`exp7-composer-mcp`) runs as an app of the person's own, beside the apps made from views.
 It has no circuit: its boxes are built pages, and they share data through `exp7` (`exp7-composer-mcp/README.md` has the calls).
 
-- **The file.** `finish_layout` writes `ID.exp7-app.json`: `{ format: "exp7-layout-app/1", id, name, board, pages?, shape?, boxes }`, each box
+- **The file.** `finish_layout` writes `ID.exp7-app.json`: `{ format: "exp7-layout-app/1", id, name, board, pages?, shape?, groups?, boxes }`, each box
   `{ id, name, box, depth, group?, page?, kind, content }`. No brief, reference image or shared data is in it. Add an app from the
   composer (account menu) reads it whole, or not at all, and writes `layouts/ID.json` in the data repo, over the one of that id.
 - **Reading.** Each sync reads the folder as it does `apps/`. A file whose own fields fail is no app; a box that fails is left out
@@ -2626,6 +2626,10 @@ It has no circuit: its boxes are built pages, and they share data through `exp7`
   box keeps its distance from the artboard's edge it is nearer to (`host.fill`, as the platform's own screens). `unit` says how large a unit of the
   artboard is there: its full width on a phone, a phone's size (932 tall, at most 1280 across) in a wider window. A file with `shape: "keep"` keeps
   its artboard's shape instead: its full width on a phone, scrolling, and whole in a window. Any other `shape` is no app.
+- **States of a group (1.8.228).** `groups` lists the groups that have states: `{ id, states: [state ids] }`, 2 or more, and a box of such a group may
+  name one (`state`). One is shown at a time, the first to begin with; a box that names none is in every one. `exp7.show(group, state)` switches it,
+  from any box on any page. A box out of sight keeps running, as on another page; each box of the group hears `state`, with the state's id, when it
+  starts and at each switch. Which is shown is not kept: an app that should come back to a level keeps that in its shared data.
 - **A low window (1.8.227).** In a window lower than the artboard, that rule makes boxes one under another down the middle meet or vanish. On a page
   where two boxes that are apart on the artboard would meet, or one would have less than half its share of the height, every box has its share of
   the height instead (`y` and `h` by the window's height over the artboard's), and a unit is smaller, 0.7 of what it was at the least.

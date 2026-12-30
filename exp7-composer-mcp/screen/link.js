@@ -1,6 +1,7 @@
 /* Exp7ComposerLink: how what is built in one box does things to other boxes. A built page runs sealed in a frame of its own; wrap
  * puts globalThis.exp7 in it, and each call is a message to the composer, which does it or says why not. Nothing else gets out.
  *   exp7.page(id)               show that page (in Preview only, from a box on the page shown)
+ *   exp7.show(group, state)     show that state of that group, whatever page it is on (in Preview only); its boxes hear it, and which it is when they start: exp7.on('state', f(state))
  *   exp7.get(key), set(key, v)  the layout's shared data: one value a key, any JSON; set with no value takes the key away
  *   exp7.watch(key, f)          f(value) now, and each time any box changes it
  *   exp7.send(to, name, v)      to a box, or to every box of a group, on any page
@@ -37,6 +38,7 @@
     globalThis.exp7 = Object.freeze({
       box: start.box,
       page: function (id) { say({ exp7: 'page', page: id }); },
+      show: function (group, state) { say({ exp7: 'show', group: group, state: state }); },
       get: get,
       set: function (k, v) { k = String(k); v = copy(v); mine[k] = (mine[k] || 0) + 1; put(k, v !== undefined, v); say({ exp7: 'set', key: k, there: v !== undefined, value: v }); },
       watch: function (k, f) { listen(watch, k, f); run([f], function () { return [get(k)]; }); },

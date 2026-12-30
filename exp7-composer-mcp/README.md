@@ -81,6 +81,10 @@ was in a group already, its boxes join that group and have the `from` themselves
 not in the layout any more; its folder stays, so what was built for it and its reference images still read by its id. A composer older than
 0.13.0 refuses a layout with these.
 
+A group can have states: `"states": [{ "id", "name", "brief" }]` in its entry (`brief` only when there is one), 2 or more, and each of its boxes then has
+`"state": "<state id>"`, or none when it is in every state. One is shown at a time, the first to begin with. A state's brief is part of what its boxes ask
+for. A composer older than 0.15.0 refuses a layout with states.
+
 A box in a group also has `"group": "<group id>"`, and the layout then has `"groups": [{ "id", "name" }]`; a box with reference
 images has `"images": [names]`. With none, those fields are not there. Removing an image or a box leaves its image files, so Undo
 can bring them back. The format may still change before step 3.
@@ -212,6 +216,10 @@ You need Node 22 or newer (`node --version`) and the fork on your Mac with `exp7
 11. **Split into boxes:** pick a box and press it. The agent looks at what is in the box (or at its brief, when nothing is built) and makes a group of
     boxes of it, one for each part, named, placed and briefed (`split_box`); what was built is built again in the new boxes. A state that takes the box's place
     (a game that is over, a settings screen) gets a page of its own, whose brief says when it shows. Undo takes it all back.
+
+12. **States** (under States, with a box or a group picked): plus adds one, a number shows it and picks it, for its name and a brief that says what it is
+    and when it shows, minus takes it away with its boxes. Add box puts a box in the state shown; **In every state** keeps a box in all of them. A built box
+    switches them with `exp7.show(group, state)`; try it in Preview.
 
 A built box shows what is behind it where its page has no background, on the artboard as on the platform; the artboard is white.
 

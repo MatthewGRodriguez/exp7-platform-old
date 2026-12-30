@@ -613,6 +613,13 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 22:37 CT, Claude (exp7-platform 1.8.228, exp7-composer-mcp 0.15.0: states of a group)
+
+- Matthew: "we may want a page like feature but for each individual layer / group, allowing a box that's dynamically changing like a level to be split
+  up". States are that: one of a group's shown at a time, the rest of the page going on. `split_box` can make them (`of: "group"`).
+- What moves (the firefly, pollen, rain) is not a state. The next step agreed in principle is pieces: boxes that say what a thing looks like and does,
+  drawn by the one box that runs the game, so nothing trails.
+
 ### 2026-12-29 22:19 CT, Claude (exp7-composer-mcp 0.14.0: a split makes pages for states)
 
 - Matthew: "Splitting it should also create pages if needed for the different states events". `split_box` takes `states`: each is a page after the
