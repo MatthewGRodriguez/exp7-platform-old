@@ -1,6 +1,6 @@
 /* The composer's MCP server: its tools and its screen (one ui:// resource).
  * For the agent: open_composer (shows the screen), read_layout, read_image, write_result, split_box, read_result, finish_layout, push_app.
- * Only for the screen (visibility ["app"]): list_layouts, create_layout, save_layout, list_versions, read_version, add_image,
+ * Only for the screen (visibility ["app"]): list_layouts, create_layout, save_layout, add_image,
  * save_errors, read_data, save_data, ask_exp7, read_app. What the built boxes share and ask is never given to the agent: it can hold someone's real data.
  */
 import { McpServer } from '@modelcontextprotocol/server';
@@ -12,7 +12,7 @@ import type { Platform } from './platform.js';
 import { ask } from './planner.js';
 
 export const NAME = 'exp7-composer';
-export const VERSION = '0.20.0';
+export const VERSION = '0.21.0';
 export const SCREEN_URI = 'ui://exp7-composer/composer.html';
 
 export const INSTRUCTIONS = [
@@ -172,22 +172,6 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string, pl
     annotations: { readOnlyHint: true },
     _meta: { ui: { visibility: ['app'] } }
   }, async () => { const l = layouts.list(); return { content: [text(l.length + ' layouts.')], structuredContent: { layouts: l, platform: platform ? platform.repo : null } }; });
-
-  registerAppTool(server, 'list_versions', {
-    title: 'List earlier versions of a layout',
-    description: 'Screen only. The layout as it was at earlier times, the newest first: at (milliseconds), how many boxes and pages, and some names.',
-    inputSchema: z.object({ layout: layoutId }),
-    annotations: { readOnlyHint: true },
-    _meta: { ui: { visibility: ['app'] } }
-  }, async ({ layout }) => { const r = layouts.versions(layout); return r.ok ? { content: [text(r.value.length + ' earlier versions.')], structuredContent: { versions: r.value } } : failed(r.why); });
-
-  registerAppTool(server, 'read_version', {
-    title: 'Read an earlier version of a layout',
-    description: 'Screen only. The layout as it was then (at, from list_versions). It changes nothing: the screen saves it as any change.',
-    inputSchema: z.object({ layout: layoutId, at: z.number().int() }),
-    annotations: { readOnlyHint: true },
-    _meta: { ui: { visibility: ['app'] } }
-  }, async ({ layout, at }) => { const r = layouts.version(layout, at); return r.ok ? { content: [text('Layout ' + layout + ' as it was.')], structuredContent: { layout: r.value } } : failed(r.why); });
 
   registerAppTool(server, 'save_errors', {
     title: 'Say what failed in a built box',

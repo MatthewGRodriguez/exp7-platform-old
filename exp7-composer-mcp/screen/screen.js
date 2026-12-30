@@ -13,7 +13,7 @@
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
     asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, pushing: false, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {}, at: {}, taken: [], fails: {} };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.20.0' }, {}, { autoResize: true });
+  var app = new M.App({ name: 'Exp7 composer', version: '0.21.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
@@ -135,7 +135,7 @@
     /* a phone's artboard has the height to itself: the numbers and the order go under the brief, in the sheet or the panel */
     if (inPanel !== ($('place').parentNode === $('panel'))) { if (inPanel) $('panel').appendChild($('place')); else $('left').insertBefore($('place'), $('openIt')); }
     $('place').hidden = !full || (inPanel && !selBoxes().length); $('groups').hidden = !full; $('sheetTop').hidden = !sheet; $('openIt').hidden = !look;
-    if (sheet) { var b = selBox(), g = selGroup(); $('sheetAdd').hidden = st.pushing; $('sheetName').textContent = st.pushing ? { app: 'Push app', new: 'New layout', past: 'Earlier versions' }[st.pushing] : b ? b.name : g ? g.name + (selState() ? ': ' + selState().name : ' (group)') : 'Page ' + (Md.pages(st.layout).indexOf(st.page) + 1); $('sheetIt').setAttribute('aria-expanded', String(st.up)); $('sheetIt').setAttribute('aria-label', $('sheetName').textContent + (st.up ? ': close' : ': name, brief and more')); $('sheetIcon').setAttribute('d', st.up ? 'M4 7l5 5 5-5' : 'M4 11l5-5 5 5'); }
+    if (sheet) { var b = selBox(), g = selGroup(); $('sheetAdd').hidden = st.pushing; $('sheetName').textContent = st.pushing ? { app: 'Push app', new: 'New layout' }[st.pushing] : b ? b.name : g ? g.name + (selState() ? ': ' + selState().name : ' (group)') : 'Page ' + (Md.pages(st.layout).indexOf(st.page) + 1); $('sheetIt').setAttribute('aria-expanded', String(st.up)); $('sheetIt').setAttribute('aria-label', $('sheetName').textContent + (st.up ? ': close' : ': name, brief and more')); $('sheetIcon').setAttribute('d', st.up ? 'M4 7l5 5 5-5' : 'M4 11l5-5 5 5'); }
     $('panel').style.maxHeight = sheet && !typing ? Math.round(midH * 0.6) + 'px' : ''; $('panel').style.height = typing ? '100%' : '';
     var left = stacked || look || sheet ? W : full ? W - (st.phone ? Math.max(220, W - Math.round((midH - 32) * ratio) - 32) : W < WIDE ? PANEL : 320) : Math.min(W - PANEL, Math.max(180, Math.round((midH - 32) * ratio) + 32));
     $('left').style.width = left + 'px'; $('stage').style.flex = stacked || look ? 'none' : ''; $('stage').style.height = stacked || look ? Math.round(Math.min(look ? 420 : 480, (left - 32) / ratio + 32)) + 'px' : '';
@@ -383,7 +383,7 @@
     $('briefLabel').textContent = b ? 'Brief' : s ? 'Brief for ' + s.name + ': what it is, and when it shows' : g ? 'Brief for the whole group' : 'Brief for page ' + (Md.pages(st.layout).indexOf(st.page) + 1);
     if (b || g) fill($('boxName'), (b || s || g).name);
     fill($('brief'), b ? b.brief : s ? s.brief || '' : g ? g.brief || '' : Md.pageBrief(st.layout, st.page)); if (b) images(b); else if (g && !s && g.from && g.from.images) images({ id: g.from.box, images: g.from.images }, true);
-    drawn(b); $('pushField').hidden = st.pushing !== 'app'; $('newField').hidden = st.pushing !== 'new'; $('pastField').hidden = st.pushing !== 'past'; $('pastIt').hidden = !!(b || g); var bad = b ? failsOf(b) : []; $('fixField').hidden = !bad.length; $('fixWhy').textContent = bad.length ? 'It fails: ' + bad[0] : ''; var c = changing(); $('changeIt').hidden = !b || !Lk.own(st.results, b.id); $('changeField').hidden = !c; if (c) asked(c);
+    drawn(b); $('pushField').hidden = st.pushing !== 'app'; $('newField').hidden = st.pushing !== 'new'; var bad = b ? failsOf(b) : []; $('fixField').hidden = !bad.length; $('fixWhy').textContent = bad.length ? 'It fails: ' + bad[0] : ''; var c = changing(); $('changeIt').hidden = !b || !Lk.own(st.results, b.id); $('changeField').hidden = !c; if (c) asked(c);
   }
   /* drawn(b): which box draws this one: itself, or one it is a piece of. Asked only where another could */
   function drawn(b) {
@@ -441,7 +441,7 @@
     var b = selBox(), bad = b ? failsOf(b) : []; if (!bad.length) return; var fix = { id: b.id, file: st.results[b.id].file };
     app.sendMessage({ role: 'user', content: [{ type: 'text', text: Md.fixText(st.layout, b, bad) }] }).then(function (r) { if (r && r.isError) { say('The host did not take the message.', true); return; } watch([b.id], undefined, fix); say('Asked to fix ' + b.name + '.'); }, function (e) { say('The host did not take the message: ' + e.message, true); });
   });
-  /* ---- New layout: a tab more, with a name; and earlier versions of this one, each put back with a press, which Undo takes back. Both are asked in the panel ---- */
+  /* ---- New layout: a tab more, with a name, asked in the panel ---- */
   function askIn(what) { take(true); st.pushing = what; st.preview = false; st.picking = false; st.changing = null; st.up = true; st.grouping = false; if (glance()) mode('fullscreen'); draw(); $('panel').scrollTop = 0; }
   function askOut() { st.pushing = false; st.up = false; draw(); }
   function busy() { if (!st.saving && !st.wait.length) return false; say('Wait for the save to finish, then do it again.', true); return true; }
@@ -453,24 +453,6 @@
     tool('create_layout', { layout: Md.newId(name, st.layouts.map(function (l) { return l.id; }).concat([st.layout.id])), name: name }).then(function (r) { if (r.isError) { say('Not made: ' + text(r), true); return; } askOut(); st.typing = null; show(r.structuredContent); }, function (e) { say('Not made: ' + e.message, true); });
   });
   $('newName').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); $('newGo').click(); } });
-  $('pastNo').addEventListener('click', function () { askOut(); say(DRAG); });
-  $('pastIt').addEventListener('click', function () {
-    var id = st.layout.id; askIn('past'); $('past').replaceChildren(); say('Reading the earlier versions…');
-    tool('list_versions', { layout: id }).then(function (r) {
-      if (st.pushing !== 'past' || st.layout.id !== id) return; if (r.isError) { say('They did not read: ' + text(r), true); return; } var all = r.structuredContent.versions; say(all.length ? 'Press one to have it back. Undo returns to this one.' : 'There is none yet: one is kept as you change the layout.');
-      all.forEach(function (v) {
-        var b = button('', '', function () { back(id, v.at); }), s = document.createElement('small'), more = v.boxes - v.names.length; b.textContent = new Date(v.at).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-        s.textContent = v.boxes + (v.boxes === 1 ? ' box' : ' boxes') + (v.pages > 1 ? ' on ' + v.pages + ' pages' : '') + (v.names.length ? ': ' + v.names.join(', ') + (more > 0 ? ' and ' + more + ' more' : '') : ''); b.appendChild(s); $('past').appendChild(b);
-      });
-    }, function (e) { say('They did not read: ' + e.message, true); });
-  });
-  function back(id, at) {
-    if (busy()) return;
-    tool('read_version', { layout: id, at: at }).then(function (r) {
-      if (st.layout.id !== id) return; if (r.isError) { say('Not put back: ' + text(r), true); return; } var was = st.layout, to = r.structuredContent.layout, page = st.page; st.pushing = false; st.up = false; st.sel = null;
-      if (Md.same(was, to)) { draw(); say('That is the layout as it is now.'); return; } st.undo.push({ was: was, to: to, page: page }); change({ do: 'restore', was: was, to: to });
-    }, function (e) { say('Not put back: ' + e.message, true); });
-  }
   /* ---- Push app: the layout as it is built, put in the person's app repo, from Preview. It asks once, with the name it will have there ---- */
   $('appName').maxLength = G.NAME;
   function shut() { st.pushing = false; st.up = false; st.preview = true; if (document.activeElement === $('appName')) $('appName').blur(); draw(); }

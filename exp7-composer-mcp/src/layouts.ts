@@ -6,7 +6,6 @@
  *   DIR/<layout id>/<layout id>.exp7-app.json   the layout finished: one file the platform runs as an app
  *   DIR/<layout id>/data.json     what its built boxes share (exp7-composer-data/1), one value a key; only the screen reads it
  *   DIR/<layout id>/<box id>/errors.json     what failed in that file when the composer ran it (exp7-composer-errors/1)
- *   DIR/<layout id>/.history/<ms>.json       layout.json as it was then: before a change that takes boxes away, and at most every 10 minutes otherwise; 200 at most
  * The fields follow the composer's view drafts (exp7-view-draft/6): a box is { id, name, box, depth } as a layer is, plus its
  * brief, and, when it has them, its group and its images. A layout with groups lists them. A layout with pages lists their ids, in
  * order, and each of its boxes names the one it is on; a layout without is one page.
@@ -51,8 +50,7 @@ export interface Built { kind: Kind; file: string; ask: string }
 /* what is in a finished app: its boxes, the pieces inside them, what was left out or is older than its brief, and the other apps it works with */
 export interface Finished { boxes: string[]; pieces: string[]; left: string[]; older: string[]; uses: string[] }
 export interface Read { layout: Layout; failed: Failed[]; rev: string; asks: Record<string, string>; results: Record<string, Built>; changes: Record<string, string[]>; errors: Record<string, string[]>; taken: string[] }
-export interface Version { at: number; boxes: number; pages: number; names: string[] }
-const ERRORS = 'exp7-composer-errors/1', KEEP_MS = 600000, KEEP = 200;
+const ERRORS = 'exp7-composer-errors/1';
 /* as the platform reads an app: what is in one box is at most this long */
 const MAX_IN_APP = 1398104;
 /* bound driven, as screen/link.js has them: a name is at most 80 characters, and all of a layout's shared data at most 1 MiB as
@@ -242,35 +240,9 @@ export class Layouts {
     if (!back.ok || JSON.stringify(back.value.layout) !== JSON.stringify(c.value.layout)) return fail('not saved: a box that failed to read gets in the way of this layout');
     const text = JSON.stringify(whole, null, 2) + '\n';
     if (Buffer.byteLength(text) > MAX_FILE) return fail('not saved: the layout would be over ' + MAX_FILE + ' bytes');
-    const h = this.keep(now.value.folder, now.value.x as Layout, whole); if (h) return fail('not saved, since the layout before it could not be kept: ' + h);
     const w = atomicWrite(now.value.folder, 'layout.json', text); if (w) return fail('not saved: ' + w);
     return this.read(id);
   }
-  /* keep(folder, was, next) -> null, or why not: the layout as it is, put in .history before it is written over, when a box of it goes or the last one kept is 10 minutes old */
-  private keep(folder: string, was: Layout, next: Layout): string | null {
-    const dir = path.join(folder, '.history'), ids = new Set(next.boxes.map(b => b?.id)), goes = was.boxes.some(b => !ids.has(b?.id)), all = this.kept(folder), last = all[0];
-    if (last !== undefined && !goes && Date.now() - last < KEEP_MS) return null;
-    try { const st = fs.lstatSync(dir, { throwIfNoEntry: false }); if (!st) fs.mkdirSync(dir); else if (st.isSymbolicLink() || !st.isDirectory()) return '.history is not a plain folder'; } catch (e) { return (e as Error).message; }
-    const w = atomicWrite(dir, Math.max(Date.now(), (last || 0) + 1) + '.json', JSON.stringify(was, null, 2) + '\n'); if (w) return w;
-    all.slice(KEEP - 1).forEach(t => fs.rmSync(path.join(dir, t + '.json'), { force: true })); return null;
-  }
-  /* kept(folder) -> when each kept one is from, the newest first */
-  private kept(folder: string): number[] {
-    const dir = path.join(folder, '.history'), st = fs.lstatSync(dir, { throwIfNoEntry: false }); if (!st || st.isSymbolicLink() || !st.isDirectory()) return [];
-    return fs.readdirSync(dir).filter(n => /^\d{13}\.json$/.test(n)).map(n => Number(n.slice(0, 13))).sort((a, b) => b - a);
-  }
-  /* versions(id) -> the kept layouts that read, the newest first. version(id, at) -> the one from then: the boxes of it that pass */
-  versions(id: string): Result<Version[]> {
-    const f = this.folder(id); if (!f.ok) return f;
-    return { ok: true, value: this.kept(f.value).flatMap(at => { const v = this.version(id, at); return v.ok ? [{ at, boxes: v.value.boxes.length, pages: (v.value.pages || ['']).length, names: v.value.boxes.slice(0, 4).map(b => b.name) }] : []; }) };
-  }
-  version(id: string, at: number): Result<Layout> {
-    const f = this.folder(id); if (!f.ok) return f; if (!this.kept(f.value).includes(at)) return fail('there is no layout ' + id + ' from then');
-    const file = path.join(f.value, '.history', at + '.json'), st = fs.lstatSync(file, { throwIfNoEntry: false }); if (!st || !st.isFile() || st.size > MAX_FILE) return fail('that one does not read');
-    let x: unknown; try { x = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return fail('that one is not JSON: ' + (e as Error).message); }
-    const c = this.check(x, id); return c.ok ? { ok: true, value: c.value.layout } : c;
-  }
-
   /* split(id, box, boxes, states, first, stays) -> the layout with what is in that box made boxes, pieces, states and pages (the model's split), and what each page got */
   split(id: string, box: string, boxes: Part[], states: State[] = [], first?: string, stays = false): Result<{ read: Read; ids: string[]; pages: { page: string; name: string; ids: string[] }[]; own: { id: string; name: string; ids: string[] }[] }> {
     const f = this.folder(id); if (!f.ok) return f;

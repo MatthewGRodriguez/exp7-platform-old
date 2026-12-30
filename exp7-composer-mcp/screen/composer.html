@@ -109,8 +109,8 @@
   #changeField { gap: 10px; } #change { height: 112px; } #changes { display: flex; flex-direction: column; } #changes:empty { display: none; }
   #changes div { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--rule); } #changes span { flex: 1; min-width: 0; overflow-wrap: anywhere; } #changes small { font-size: inherit; color: var(--quiet); } #changes button { flex: none; padding: 0 4px; }
   .side #pushField .two { display: flex; flex-direction: column-reverse; }
-  .changing #stateField, .changing #nameField, .changing #briefField, .changing #imageField, .changing #changeIt, .changing #none, .changing #byField, .changing #pastIt, .changing #fixField { display: none; }
-  #newField, #pastField { gap: 10px; } #past { display: flex; flex-direction: column; gap: 6px; } #past button { height: auto; padding: 8px 10px; text-align: left; white-space: normal; } #past small { display: block; color: var(--quiet); } #fixWhy { overflow-wrap: anywhere; }
+  .changing #stateField, .changing #nameField, .changing #briefField, .changing #imageField, .changing #changeIt, .changing #none, .changing #byField, .changing #fixField { display: none; }
+  #newField { gap: 10px; } #fixWhy { overflow-wrap: anywhere; }
   .side #changeField .two { grid-template-columns: 1fr; display: flex; flex-direction: column-reverse; }
   #pushField { gap: 10px; } #pushNote { color: var(--quiet); overflow-wrap: anywhere; }
   .phone.changing #place, .phone.changing #list, .phone.changing #groups, .phone.changing #pageRow, .phone.changing #head { display: none !important; }
@@ -195,7 +195,6 @@
         <div id="byField" class="field" hidden><label for="by">Drawn by</label><select id="by"></select></div>
         <div id="briefField" class="field"><label id="briefLabel" for="brief">Brief</label><textarea id="brief"></textarea></div>
         <div id="imageField" class="field"><div id="images"></div><button id="addImage">Add reference image</button><input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
-        <button id="pastIt" hidden>Earlier versions…</button>
         <div id="fixField" class="field" hidden><div id="fixWhy" class="bad"></div><button id="fixIt">Ask for a fix</button></div>
         <button id="changeIt" hidden>Change this…</button>
         <div id="changeField" class="field" hidden>
@@ -208,11 +207,6 @@
           <label for="newName">Name of the new layout</label>
           <input id="newName">
           <div class="two"><button id="newNo">Cancel</button><button id="newGo" class="main">Make it</button></div>
-        </div>
-        <div id="pastField" class="field" hidden>
-          <span class="label">Earlier versions of this layout</span>
-          <div id="past"></div>
-          <button id="pastNo">Close</button>
         </div>
         <div id="pushField" class="field" hidden>
           <label for="appName">Name in your Apps list</label>
