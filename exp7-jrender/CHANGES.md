@@ -1332,3 +1332,8 @@
 
 - `tests/layer-composer-mcp.mjs`: `add_pieces` and Drawn by, what they refuse, the page of a box with its pieces run in order, one that fails left out, sizing one
   without starting over, Preview, the finished app; and pieces among the random changes.
+
+## 2026-12-29 — exp7-composer-mcp 0.17.0: a split makes boxes, pieces, states and pages at once (tests)
+
+- `tests/layer-composer-mcp.mjs`: one `split_box` with all four, the box going or staying, in a group with states or without, split again, what it refuses, and
+  among the random changes. `add_pieces` of 0.16.0 is part of it now.

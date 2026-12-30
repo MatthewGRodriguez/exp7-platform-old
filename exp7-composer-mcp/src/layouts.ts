@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { model, pieces, type Geometry, type Box, type Board, type Part, type Piece, type State } from './geometry.js';
+import { model, pieces, type Geometry, type Box, type Board, type Part, type State } from './geometry.js';
 
 export const FORMAT = 'exp7-composer-layout/1';
 /* bound driven: one layout file is at most 1 MiB, as the composer's bridge holds a draft (BRIDGE.MAX_FILE) */
@@ -234,25 +234,14 @@ export class Layouts {
     return this.read(id);
   }
 
-  /* split(id, box, boxes, states) -> the layout with that box made a group of these, and a page of each state (the model's split), and what each page got */
-  split(id: string, box: string, boxes: Part[], states: State[] = [], first?: string): Result<{ read: Read; ids: string[]; pages: { page: string; name: string; ids: string[] }[]; own: { id: string; name: string; ids: string[] }[] }> {
+  /* split(id, box, boxes, states, first, stays) -> the layout with what is in that box made boxes, pieces, states and pages (the model's split), and what each page got */
+  split(id: string, box: string, boxes: Part[], states: State[] = [], first?: string, stays = false): Result<{ read: Read; ids: string[]; pages: { page: string; name: string; ids: string[] }[]; own: { id: string; name: string; ids: string[] }[] }> {
     const f = this.folder(id); if (!f.ok) return f;
     return alone(f.value, () => {
       const l = this.read(id); if (!l.ok) return l; const L = l.value.layout, b = L.boxes.find(x => x.id === box); if (!b) return fail('layout ' + id + ' has no box ' + box);
-      const M = model(), op = M.split(L, b, boxes, states, [...l.value.failed.map(x => x.box), ...Object.keys(l.value.results)], first), next = M.run(this.G, L, op);
+      const M = model(), op = M.split(L, b, boxes, states, [...l.value.failed.map(x => x.box), ...Object.keys(l.value.results)], first, stays), next = M.run(this.G, L, op);
       if (typeof next === 'string') return fail('not split: ' + next);
       const w = this.writeNow(next, id, l.value.rev); return w.ok ? { ok: true, value: { read: w.value, ids: op.boxes.map(x => x.id), pages: op.states.map(s => ({ page: s.page, name: s.group.name, ids: s.boxes.map(x => x.id) })), own: op.own.map(s => ({ id: s.id, name: s.name, ids: s.boxes.map(x => x.id) })) } } : w;
-    });
-  }
-
-  /* addPieces(id, box, list) -> the layout with these pieces for that box to draw (the model's pieces), and their ids */
-  addPieces(id: string, box: string, list: Piece[]): Result<{ read: Read; ids: string[] }> {
-    const f = this.folder(id); if (!f.ok) return f;
-    return alone(f.value, () => {
-      const l = this.read(id); if (!l.ok) return l; const L = l.value.layout, h = L.boxes.find(x => x.id === box); if (!h) return fail('layout ' + id + ' has no box ' + box);
-      const M = model(), op = M.addPieces(L, h, list, [...l.value.failed.map(x => x.box), ...Object.keys(l.value.results)]), next = M.run(this.G, L, op);
-      if (typeof next === 'string') return fail('no pieces added: ' + next);
-      const w = this.writeNow(next, id, l.value.rev); return w.ok ? { ok: true, value: { read: w.value, ids: op.boxes.map(x => x.id) } } : w;
     });
   }
 

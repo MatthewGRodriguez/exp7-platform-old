@@ -31,12 +31,10 @@ export async function loadGeometry(): Promise<Geometry> {
   if (!G) throw new Error(GEOMETRY_FILE + ' did not set Exp7ComposerGeometry: run npm run build');
   return G;
 }
-/* what the server uses of the screen's own model (screen/model.js, copied to dist/composer-model.js): the two changes the agent can make to a layout */
-export interface Part { name: string; box: { x: number; y: number; w: number; h: number }; brief: string; every?: boolean }
+/* what the server uses of the screen's own model (screen/model.js, copied to dist/composer-model.js): the one change the agent can make to a layout */
+export interface Part { name: string; box: { x: number; y: number; w: number; h: number }; brief: string; every?: boolean; by?: string }
 export interface State { name: string; brief: string; boxes: Part[]; of?: 'page' | 'group' }
-export interface Model { split(l: unknown, b: unknown, boxes: Part[], states: State[], taken: string[], first?: string): { own: { id: string; name: string; boxes: { id: string }[] }[]; boxes: { id: string }[]; states: { page: string; group: { name: string }; boxes: { id: string }[] }[] }; run(G: Geometry, l: unknown, op: unknown): unknown;
-  addPieces(l: unknown, h: unknown, list: Piece[], taken: string[]): { boxes: { id: string }[] } }
-export interface Piece { name: string; box: { x: number; y: number; w: number; h: number }; brief: string; state?: string }
+export interface Model { split(l: unknown, b: unknown, boxes: Part[], states: State[], taken: string[], first?: string, stays?: boolean): { own: { id: string; name: string; boxes: { id: string }[] }[]; boxes: { id: string }[]; states: { page: string; group: { name: string }; boxes: { id: string }[] }[] }; run(G: Geometry, l: unknown, op: unknown): unknown }
 export function model(): Model { const m = (globalThis as { Exp7ComposerModel?: Model }).Exp7ComposerModel; if (!m) throw new Error('composer-model.js is missing: run npm run build'); return m; }
 /* and of screen/pieces.js: what is a piece's script, and a built page with its pieces in it */
 interface Placed { id: string; box: Box }
