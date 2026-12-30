@@ -2413,7 +2413,8 @@ void FBlueprintDslKismetOpsSpec::Define()
 				{
 					continue;
 				}
-				const FBlueprintDslPinInfo* Out = PinNamed(Ops->GetNodeInfo(Getter.Node).OutputPins, Case.VarName);
+				const FBlueprintDslNodeInfo Info = Ops->GetNodeInfo(Getter.Node);
+				const FBlueprintDslPinInfo* Out = PinNamed(Info.OutputPins, Case.VarName);
 				if (!TestNotNull(FString::Printf(TEXT("%s output pin"), Case.VarName), Out))
 				{
 					continue;
