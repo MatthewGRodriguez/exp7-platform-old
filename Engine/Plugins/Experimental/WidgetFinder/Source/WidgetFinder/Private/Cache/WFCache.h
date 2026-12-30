@@ -264,9 +264,9 @@ namespace UE::WidgetFinder::Private
 			TMap<const SWidget*, const SWidget*>& RootMemo,
 			FRecord& OutRecord) const;
 
-		void HandleWidgetInvalidated(const FSlateWidgetInvalidatedArgs& Args);
+		void HandleWidgetInvalidated(const SWidget& Widget, const FSlateWidgetInvalidatedArgs& Args);
 		void HandleWidgetStateChanged(const SWidget& Widget, const FSlateWidgetStateChangedArgs& Args);
-		void HandleBeginWidgetPaint(const FSlateBeginWidgetPaintArgs& Args);
+		void HandleBeginWidgetPaint(const SWidget& Widget, const FSlateBeginWidgetPaintArgs& Args);
 
 		/**
 		 * Queues every stored widget to be read again: a loading screen drives Slate from its own thread,
