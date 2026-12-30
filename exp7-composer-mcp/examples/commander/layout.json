@@ -1,0 +1,85 @@
+{
+ "format": "exp7-composer-layout/1",
+ "id": "commander",
+ "name": "Commander",
+ "board": {
+  "w": 9,
+  "h": 19.5
+ },
+ "pages": [
+  "page1",
+  "page2"
+ ],
+ "boxes": [
+  {
+   "id": "game",
+   "name": "Game",
+   "page": "page2",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1200,
+    "h": 2600,
+    "turn": 0
+   },
+   "depth": 5,
+   "brief": "A card game with commanders, for one player against three computer players or for two on a wide screen, each with a side of their own. Every card shows as it lies on a real table, lands too. The names and pictures are from Arcmage; Credits says by whom."
+  },
+  {
+   "id": "pics3",
+   "name": "Pictures 3",
+   "page": "page2",
+   "box": {
+    "x": 800,
+    "y": 0,
+    "w": 400,
+    "h": 240,
+    "turn": 0
+   },
+   "depth": 4,
+   "brief": "Pictures for the cards, out of sight behind the game. The game asks for them when it starts."
+  },
+  {
+   "id": "pics2",
+   "name": "Pictures 2",
+   "page": "page2",
+   "box": {
+    "x": 400,
+    "y": 0,
+    "w": 400,
+    "h": 240,
+    "turn": 0
+   },
+   "depth": 3,
+   "brief": "Pictures for the cards, out of sight behind the game. The game asks for them when it starts."
+  },
+  {
+   "id": "pics1",
+   "name": "Pictures 1",
+   "page": "page2",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 400,
+    "h": 240,
+    "turn": 0
+   },
+   "depth": 2,
+   "brief": "Pictures for the cards, out of sight behind the game. The game asks for them when it starts."
+  },
+  {
+   "id": "table",
+   "name": "Table",
+   "page": "page1",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1200,
+    "h": 2600,
+    "turn": 0
+   },
+   "depth": 1,
+   "brief": "A score table for a game with real cards: life, commander damage, poison, dice, and a button that opens the game."
+  }
+ ]
+}

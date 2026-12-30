@@ -1,0 +1,97 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><style>
+
+html{font-size:1px}*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#14110f;color:#fff;font-family:Palatino,'Palatino Linotype','Iowan Old Style',serif;font-weight:700;font-variant-numeric:lining-nums;user-select:none;-webkit-user-select:none;touch-action:none}
+button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;text-align:center;touch-action:none}button:focus-visible{outline:8px solid #fff;outline-offset:-10px}
+.seat{position:absolute;transform-origin:50% 50%;border-radius:44px;overflow:hidden}
+.seat::after{content:'';position:absolute;inset:0;border-radius:44px;border:14px solid transparent;pointer-events:none}.seat.on::after{border-color:#ffe7ad}
+.half{position:absolute;top:0;bottom:170px;width:50%;font-size:110px;color:#ffffffb8;padding:0 56px}.less{left:0;justify-content:flex-start}.more{right:0;justify-content:flex-end}.half:active{background:#ffffff1f}
+.life{position:absolute;left:0;right:0;top:50px;bottom:170px;display:flex;align-items:center;justify-content:center;pointer-events:none;font-size:330px;line-height:1;letter-spacing:-6px}
+.name{position:absolute;top:30px;left:0;right:0;text-align:center;font-size:52px;font-weight:500;pointer-events:none}.many .name{left:56px;text-align:left}.by{position:absolute;left:0;right:0;bottom:176px;text-align:center;font-size:62px;pointer-events:none;color:#ffe7ad}
+.more2{position:absolute;left:22px;right:22px;bottom:22px;height:140px;border-radius:30px;background:#00000047;gap:20px;font-size:58px;padding:0 24px}.more2 span{display:flex;align-items:center;gap:12px}.more2 i{width:40px;height:40px;border-radius:50%;border:5px solid #fff}.more2 em{font-style:normal;font-weight:500;font-size:50px}
+.seat.out .life{opacity:.35}.seat.out{filter:saturate(.25) brightness(.62)}
+#hub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;gap:14px;z-index:2}#hub button{width:172px;height:172px;border-radius:50%;background:#14110f;border:7px solid #ffe7ad;color:#ffe7ad;font-size:46px;line-height:.95;flex-direction:column}#hub b{font-size:84px;line-height:.85}
+.sheet{position:absolute;z-index:3;background:#14110f;padding:56px;display:flex;flex-direction:column;gap:34px;overflow:hidden}.sheet[hidden]{display:none}
+.sheet h2{margin:0;font-size:84px;line-height:1;font-weight:700}.tiles{flex:1;min-height:0;display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(500px,1fr));grid-auto-rows:minmax(0,430px);align-content:center}
+.tile{border-radius:36px;background:#2b2521;display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-rows:auto 1fr;overflow:hidden}.tile p{grid-column:1/4;margin:0;padding:22px 24px 0;font-size:54px;line-height:1.1;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tile strong{display:flex;align-items:center;justify-content:center;font-size:150px;line-height:1}.tile button{font-size:120px;min-height:150px}.tile button:active{background:#ffffff26}.tile.full strong{color:#ffe7ad}
+.foot{display:flex;gap:24px}.big{flex:1;min-height:150px;border-radius:36px;background:#2b2521;font-size:62px;padding:0 24px}.big[aria-pressed=true],.big.go{background:#ffe7ad;color:#14110f}
+.row{display:flex;gap:18px}.row .big{padding:0}input{all:unset;box-sizing:border-box;width:100%;height:140px;border-radius:30px;padding:0 40px;font:inherit;font-size:62px;color:#fff;user-select:text;-webkit-user-select:text}input:focus{outline:8px solid #ffe7ad;outline-offset:-8px}
+#names{display:grid;gap:16px}.note{font-size:50px;font-weight:500;color:#d8cbbd;margin:0;line-height:1.2}
+</style><body><div id="table"></div><div id="hub"><button id="next" aria-label="Next turn"></button><button id="menu">Menu</button></div><div id="panel" class="sheet" hidden></div>
+<div id="sheet" class="sheet" hidden><h2>Commander</h2><p class="note">Players</p><div class="row" id="many"></div><div id="names"></div><p class="note" id="said" role="status"></p><div class="foot"><button class="big" id="undo">Undo</button><button class="big" id="roll">Who goes first?</button></div><div class="foot"><button class="big" id="fresh">New game</button><button class="big go" id="close">Back to the table</button></div><div class="foot"><button class="big" id="other">Play against the computer</button></div></div>
+<script>
+/* The table for a game of Commander played with real cards. Seats go clockwise. A press on the right of a seat gives a life and on the left takes one; held, ten at a time.
+ * Out: no life left, 21 damage from one commander, or 10 poison. Everything is kept in table.game, so a game goes on after the app was closed. */
+const LIFE = 40, LETHAL = 21, POISON = 10, COLOUR = ['#6b2f73', '#2c6140', '#a13d1c', '#2a4f7c', '#7d5b10', '#8d2546'], NAME = ['Plum', 'Moss', 'Rust', 'Slate', 'Ochre', 'Garnet'];
+const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'), copy = x => JSON.parse(JSON.stringify(x));
+const begin = (n, names) => ({ seats: Array.from({ length: n }, (_, i) => ({ name: names && names[i] || NAME[i], life: LIFE, from: Array(n).fill(0), poison: 0, casts: 0 })), active: 0, turn: 1, monarch: -1 });
+let game = exp7.get('table.game') || begin(4), past = [], lately = null, seats = [], open = -1, sure = false;
+const why = s => s.life <= 0 ? 'no life left' : s.poison >= POISON ? 'poison' : s.from.findIndex(n => n >= LETHAL) >= 0 ? game.seats[s.from.findIndex(n => n >= LETHAL)].name + '’s commander' : '';
+/* act(what, f): a change, which can be undone; presses of one kind that follow each other are undone together */
+function act(what, f) { const t = Date.now(); if (!lately || lately.what !== what || t - lately.t > 1500) { past.push(copy(game)); if (past.length > 40) past.shift(); } lately = { what, t }; f(); exp7.set('table.game', game); show(); }
+/* where(n): each seat's place on the table and the way it faces, clockwise from the top right */
+function where(n) {
+  const W = innerWidth, H = innerHeight, g = 10, rows = Math.ceil(n / 2), h = H / (n === 2 ? 2 : rows), pairs = n === 2 ? 0 : Math.floor(n / 2), out = [];
+  const put = (x, y, w, h, turn) => { const side = turn % 180 !== 0, a = side ? h : w, b = side ? w : h; out.push({ w: a - 2 * g, h: b - 2 * g, x: x + (w - a) / 2 + g, y: y + (h - b) / 2 + g, turn }); };
+  if (n === 2) { put(0, 0, W, h, 180); put(0, h, W, h, 0); return out; }
+  for (let i = 0; i < pairs; i++) put(W / 2, i * h, W / 2, h, -90); if (n % 2) put(0, pairs * h, W, h, 0); for (let i = pairs - 1; i >= 0; i--) put(0, i * h, W / 2, h, 90); return out;
+}
+function place(e, p) { e.style.width = p.w + 'px'; e.style.height = p.h + 'px'; e.style.left = p.x + 'px'; e.style.top = p.y + 'px'; e.style.transform = 'rotate(' + p.turn + 'deg)'; }
+function build() {
+  const at = where(game.seats.length); $('table').innerHTML = ''; $('table').className = game.seats.length > 4 ? 'many' : ''; seats = game.seats.map((s, i) => {
+    const e = document.createElement('div'); e.className = 'seat'; e.style.background = COLOUR[i]; place(e, at[i]);
+    e.innerHTML = '<button class="half less">−</button><button class="half more">+</button><div class="name"></div><div class="life"></div><div class="by"></div><button class="more2"></button>'; $('table').appendChild(e);
+    const q = c => e.querySelector(c), it = { e, turn: at[i].turn, name: q('.name'), life: q('.life'), by: q('.by'), more: q('.more2'), less: q('.less'), plus: q('.more'), sum: 0, clear: 0 };
+    hold(it.less, k => life(i, -k)); hold(it.plus, k => life(i, k)); it.more.addEventListener('click', () => { open = i; panel(); }); return it;
+  }); show();
+}
+/* hold(b, f): f(1) for a press, f(10) again and again while it is held; each finger is its own, for several players at once */
+function hold(b, f) {
+  const down = {}; b.addEventListener('pointerdown', e => { e.preventDefault(); const d = down[e.pointerId] = { n: 0, t: 0 }; d.t = setInterval(() => { d.n++; f(10); }, 550); });
+  b.addEventListener('pointermove', e => { if (down[e.pointerId]) e.preventDefault(); });
+  for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, e => { const d = down[e.pointerId]; if (!d) return; clearInterval(d.t); delete down[e.pointerId]; if (n === 'pointerup' && !d.n) f(1); });
+  b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f(1); } });
+}
+function life(i, by) { act('life' + i + (by > 0), () => { game.seats[i].life = Math.max(-99, Math.min(999, game.seats[i].life + by)); }); lateBy(i, by); }
+function lateBy(i, by) { const it = seats[i]; it.sum += by; it.by.textContent = it.sum ? (it.sum > 0 ? '+' : '−') + Math.abs(it.sum) : ''; clearTimeout(it.clear); it.clear = setTimeout(() => { it.sum = 0; it.by.textContent = ''; show(); }, 1800); }
+function show() {
+  const left = game.seats.filter(s => !why(s)).length;
+  game.seats.forEach((s, i) => {
+    const it = seats[i], out = why(s); if (!it) return; it.e.className = 'seat' + (out ? ' out' : '') + (i === game.active && !out ? ' on' : ''); it.life.textContent = String(s.life).replace('-', '−'); it.life.style.fontSize = Math.min(330, it.life.parentNode ? (seatH(i) - 190) * 0.72 : 330) + 'px';
+    it.name.textContent = s.name + (game.monarch === i ? ', monarch' : '') + (out ? ' is out: ' + out : left === 1 && game.seats.length > 1 ? ' wins' : ''); it.less.setAttribute('aria-label', s.name + ', one life less'); it.plus.setAttribute('aria-label', s.name + ', one life more');
+    const hits = s.from.map((n, k) => n ? '<span><i style="background:' + COLOUR[k] + '"></i>' + n + '</span>' : '').join('') + (s.poison ? '<span><em>Poison</em>' + s.poison + '</span>' : '') + (s.casts ? '<span><em>Tax</em>+' + s.casts * 2 + '</span>' : ''); it.more.innerHTML = hits || '<em>Damage and more</em>';
+  });
+  $('next').innerHTML = '<b>' + game.turn + '</b>Next';
+}
+const seatH = i => parseFloat(seats[i].e.style.height);
+function next() { act('turn' + Date.now(), () => { const n = game.seats.length; for (let k = 1; k <= n; k++) { const i = (game.active + k) % n; if (i === (game.first || 0)) game.turn++; if (!why(game.seats[i])) { game.active = i; return; } } }); }
+/* the panel of one seat, over the whole table and facing its player */
+function panel() {
+  const p = $('panel'), i = open; if (i < 0) { p.hidden = true; return; } const s = game.seats[i], turn = seats[i].turn, W = innerWidth, H = innerHeight, side = turn % 180 !== 0, w = side ? H : W, h = side ? W : H;
+  place(p, { w, h, x: (W - w) / 2, y: (H - h) / 2, turn }); p.hidden = false;
+  const tile = (k, name, n, full, colour, of) => '<div class="tile' + (full ? ' full' : '') + '"' + (colour ? ' style="background:' + colour + '"' : '') + '><p>' + name + '</p><button data-k="' + k + '" data-by="-1" aria-label="' + name + ', one less">−</button><strong>' + n + '</strong><button data-k="' + k + '" data-by="1" aria-label="' + name + ', one more">+</button></div>';
+  p.innerHTML = '<h2>' + esc(s.name) + ', ' + String(s.life).replace('-', '−') + ' life</h2><div class="tiles">' + game.seats.map((o, k) => k === i ? '' : tile(k, 'Hit by ' + esc(o.name), s.from[k], s.from[k] >= LETHAL, COLOUR[k])).join('') + tile('poison', 'Poison', s.poison, s.poison >= POISON) + tile('casts', 'Commander cast' + (s.casts ? ', tax +' + s.casts * 2 : ''), s.casts, false) + '</div><div class="foot"><button class="big" id="crown" aria-pressed="' + (game.monarch === i) + '">Monarch</button><button class="big go" id="done">Done</button></div>';
+}
+$('panel').addEventListener('click', e => {
+  const b = e.target.closest('button'), i = open; if (!b) return; if (b.id === 'done') { open = -1; return panel(); }
+  if (b.id === 'crown') act('crown', () => { game.monarch = game.monarch === i ? -1 : i; });
+  else { const by = Number(b.dataset.by), k = b.dataset.k, s = game.seats[i];
+    if (k === 'poison' || k === 'casts') { if (s[k] + by < 0) return; act(k + i + by, () => { s[k] += by; }); }
+    else { if (s.from[k] + by < 0) return; act('hit' + i + k + by, () => { s.from[k] += by; s.life -= by; }); } }
+  panel();
+});
+function sheet() { const n = game.seats.length; sure = false; $('fresh').textContent = 'New game'; $('undo').textContent = past.length ? 'Undo' : 'Nothing to undo'; $('many').innerHTML = [2, 3, 4, 5, 6].map(k => '<button class="big" data-n="' + k + '" aria-pressed="' + (k === n) + '">' + k + '</button>').join('');
+  $('names').innerHTML = game.seats.map((s, i) => '<input data-i="' + i + '" style="background:' + COLOUR[i] + '" value="' + esc(s.name) + '" maxlength="16" aria-label="Name of player ' + (i + 1) + '">').join(''); }
+function full(e) { place(e, { w: innerWidth, h: innerHeight, x: 0, y: 0, turn: 0 }); }
+const played = () => game.turn > 1 || game.active !== (game.first || 0) || game.seats.some(s => s.life !== LIFE || s.poison || s.casts);
+let asked = 0;
+function anew(n, b, text) { if (played() && sure !== b) { sure = b; $('said').textContent = text + ' Press again to do it.'; return; } const names = game.seats.map(s => s.name); act('new' + Date.now(), () => { game = begin(n, names); }); $('said').textContent = 'A new game for ' + n + ', 40 life each.'; build(); sheet(); }
+$('next').addEventListener('click', next); $('other').addEventListener('click', () => exp7.page('page2')); $('menu').addEventListener('click', () => { $('said').textContent = ''; full($('sheet')); $('sheet').hidden = false; sheet(); }); $('close').addEventListener('click', () => { $('sheet').hidden = true; });
+$('many').addEventListener('click', e => { const b = e.target.closest('button'); if (b && Number(b.dataset.n) !== game.seats.length) anew(Number(b.dataset.n), 'n' + b.dataset.n, 'This ends the game you are in.'); });
+$('fresh').addEventListener('click', () => anew(game.seats.length, 'fresh', 'This ends the game you are in.'));
+$('undo').addEventListener('click', () => { if (!past.length) return; const n = game.seats.length; game = past.pop(); lately = null; exp7.set('table.game', game); if (game.seats.length !== n) build(); else show(); sheet(); $('said').textContent = 'The last change is undone.'; });
+$('names').addEventListener('change', e => { const i = e.target.dataset.i, v = e.target.value.trim(); act('name' + i, () => { game.seats[i].name = v || NAME[i]; }); });
+$('roll').addEventListener('click', () => { const n = game.seats.length; let k = 12 + Math.floor(Math.random() * n); (function step() { asked = (asked + 1) % n; $('said').textContent = game.seats[asked].name + (k ? '…' : ' goes first.'); if (k-- > 0) return setTimeout(step, 60 + (12 - Math.min(12, k)) * 12); const i = asked; act('first' + Date.now(), () => { game.first = i; if (!game.seats.some(s => s.life !== LIFE)) { game.active = i; game.turn = 1; } }); })(); });
+addEventListener('resize', () => { build(); if (open >= 0) panel(); if (!$('sheet').hidden) full($('sheet')); });
+build();
+</script></body></html>
