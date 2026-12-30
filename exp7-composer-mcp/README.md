@@ -29,9 +29,6 @@ This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine
 | `screen/planner.js`, `src/planner.ts` | What Exp7 itself answers a built box (`exp7.ask`): the platform's planner, run by the server with the language out of the platform's lean file. |
 | `screen/apps.js` | One app with another: what an app gives, and how another one takes it. |
 | `examples/todo`, `examples/day` | A to-do list, and a day's schedule made from it, with made-up tasks; each is a layout and what is built in its boxes. To open one, copy its `layout.json` to `<data folder>/day/` (or `todo`), then have the agent write the four files into their boxes. |
-| `examples/commander` | A score table and a card game with commanders: against three computer players, or two people on a wide screen. Card names and pictures are from Arcmage (CC BY-SA 4.0, `CREDITS.md`). Each part of the game is a box: one runs the rules and tells the others what to show. The pictures are boxes of their own, out of sight, that send them to the game when it asks. `make/` is what they are made from. |
-| `examples/island` | A 3D island of blocks to dig and build on, and a creature that hatches there and lives off what is built. The island is one box, WebGL 2, everything drawn by its own code; the egg, the creature, the ball and the flower are its pieces, and what lies over it are boxes. |
-| `examples/composer` | The composer's own screen as a layout, full screen on a computer: every box works on a made-up layout, and nothing is sent or pushed. When the screen changes (`screen/composer.html`), change this too. |
 | `screen/pieces.js` | Pieces: boxes that another box draws, put in its page. |
 | `build/build-screen.mjs` | Puts the screen, those functions and the MCP Apps SDK into one file, `dist/composer.html`. |
 

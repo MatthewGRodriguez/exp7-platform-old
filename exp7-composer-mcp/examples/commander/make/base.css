@@ -1,3 +1,0 @@
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%;overflow:hidden;color:#eef0ea;font-family:'Avenir Next Condensed','Roboto Condensed','Arial Narrow',sans-serif;font-weight:500;user-select:none;-webkit-user-select:none}
-button{all:unset;box-sizing:border-box;cursor:pointer;text-align:center}button:focus-visible{outline:6px solid #fff;outline-offset:-6px}
-#v{height:100%;display:flex}.side{position:relative;flex:1 1 0;min-width:0;height:100%;overflow:hidden}.side+.side{border-left:10px solid #000}

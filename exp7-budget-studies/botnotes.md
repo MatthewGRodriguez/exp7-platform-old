@@ -613,6 +613,11 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-30 10:15 CT, Claude (layouts stay out of the repo)
+
+- Matthew: layouts without a copy in the repo are not a problem, and he does not want the PRs they bring. What he makes in the composer stays on his Mac; no layout goes in the repo, and none is a PR.
+  `examples/commander`, `examples/island` and `examples/composer` are gone (they are in the git history). `examples/todo` and `examples/day` stay: they show how the planner and one app with another are used.
+
 ### 2026-12-30 11:10 CT, Claude (the composer's own layout, brought up to date)
 
 - Matthew: "The layout for the composer is out of date". His layout `composer` now is the composer as of 0.20.0: tabs, pages, states, pieces, Split into boxes, Change this, Earlier versions, New layout, Preview and Push app, working together on a made-up layout. Also in the repo, `exp7-composer-mcp/examples/composer`; whoever changes the composer's screen changes it there too.

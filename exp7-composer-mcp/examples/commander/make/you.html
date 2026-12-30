@@ -1,9 +1,0 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><style>
-/*base.css*/
-.me{height:100%;display:flex;align-items:center;gap:2rem;padding:.8rem 1.8rem}.lf{font:700 10.4rem/1 Palatino,'Palatino Linotype','Iowan Old Style',serif;min-width:12rem}.me p{margin:0;flex:1;font-size:3.8rem;line-height:1.15;color:#cfd8d8}.me p b{color:#fff}.sm{height:13.4rem;min-width:13.4rem;padding:0 1.8rem;border-radius:2.4rem;background:#2c383e;font-size:3.8rem;display:flex;align-items:center;justify-content:center}.sm:active{filter:brightness(1.2)}
-</style><body><div id="v"></div>
-<script>
-/*view.js*/
-/* your life, your mana, and what commanders have done to you. Show hand is there when two play in one window */
-function paint() { size(160); sides(s => '<div class="me"><span class="lf">' + (s.out ? 'out' : s.life) + '</span><p><b>' + s.mana + ' mana</b> of ' + s.of + (s.hits.length ? '<br>' + esc(s.hits.map(h => '★' + h[0] + ' from ' + h[1]).join(', ')) : '') + '</p>' + (s.hand === undefined ? '' : '<button class="p sm"' + p('peek') + '>' + (s.hand ? 'Hide hand' : 'Show hand') + '</button>') + '<button class="p sm"' + p('menu') + '>Menu</button></div>'); }
-</script></body></html>
