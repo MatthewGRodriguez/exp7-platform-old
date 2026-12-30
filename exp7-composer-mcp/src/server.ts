@@ -7,6 +7,7 @@
  *   node dist/server.js --door ... --set-passcode      asks for the passcode, unseen, twice; ends every sign-in
  *   node dist/server.js --door ... --sign-out          ends every sign-in
  *   node dist/server.js --dir ... --platform owner/name --gh /path/to/gh      with either: apps can be pushed to that repo (platform.ts)
+ *   node dist/server.js --dir ... --trash /path/to/program      with either: another program than /usr/bin/trash puts a deleted layout in the Trash
  * --dir is the folder the layouts live in; it must already exist. There is no default: without it the server does not start,
  * and says why on stderr. The screen (dist/composer.html) and the composer's functions (dist/composer-geometry.js) come from
  * npm run build. */
@@ -47,7 +48,7 @@ if (has('--set-passcode') || has('--sign-out')) {
 
 const dir = value('--dir'); if (!dir) stop('start it with --dir <folder>, the folder the layouts live in');
 const G = await loadGeometry().catch((e: Error) => stop(e.message));
-const layouts = attempt(() => new Layouts(G, dir));
+const layouts = attempt(() => new Layouts(G, dir, has('--trash') ? path.resolve(value('--trash') || stop('--trash names a program')) : undefined));
 const screenFile = fileURLToPath(new URL('./composer.html', import.meta.url));
 if (!fs.existsSync(screenFile)) stop(screenFile + ' is missing: run npm run build');
 const screen = fs.readFileSync(screenFile, 'utf8');

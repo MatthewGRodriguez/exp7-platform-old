@@ -613,6 +613,12 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-30 11:20 CT, Claude (composer 0.22.0: Delete layout)
+
+- Matthew drew a Delete layout button, a minus beside the tabs, in his layout of the composer, and said yes to having it for real. Full screen only. It asks first; then `delete_layout` puts the layout's
+  whole folder in the Mac's Trash with `/usr/bin/trash` and opens the one beside it. Nothing is erased by the composer, since a layout has no other copy. The last layout stays, and one changed elsewhere stays.
+- On a phone the bar's buttons are closer together, and the open tab stays in sight.
+
 ### 2026-12-30 10:15 CT, Claude (layouts stay out of the repo)
 
 - Matthew: layouts without a copy in the repo are not a problem, and he does not want the PRs they bring. What he makes in the composer stays on his Mac; no layout goes in the repo, and none is a PR.

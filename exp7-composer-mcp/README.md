@@ -55,6 +55,7 @@ Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 w
 | `ask_exp7` | the screen only | Answers `exp7.ask` of a built box. The agent sees neither what was asked nor the answer. |
 | `save_errors` | the screen only | What failed in a built box when the composer ran it; `read_layout` gives it to the agent. |
 | `create_layout` | the screen only (`visibility: ["app"]`) | Makes a new layout: phone portrait artboard, one box. |
+| `delete_layout` | the screen only | Puts a layout's folder in the Trash, and gives the layout beside it. |
 | `save_layout` | the screen only (`visibility: ["app"]`) | Saves the whole layout, only if every check passes and the file is still the one the screen read (`rev`, the sha256 of its bytes, which every read gives). |
 | `add_image` | the screen only (`visibility: ["app"]`) | Keeps a PNG, JPEG or WebP in a box's folder and gives its name. |
 
@@ -119,6 +120,9 @@ change taken back after it was made, is a box to build again instead. A composer
 
 - **A layout is one file, as it is now.** Undo takes changes back while the composer is open; nothing older is kept, and there is no copy elsewhere. What was built stays
   in its box's folder, also when the box goes. A `.history` folder from 0.18.0 to 0.20.0 is not read any more, and can be deleted.
+- **Delete layout** (the minus in the bar, full screen only) asks first, then puts the layout's whole folder in the Trash of the Mac the composer runs on, and opens the
+  layout beside it. From the Trash it can be put back in the data folder. The last layout stays, one changed elsewhere since it was shown stays, and an app that was pushed
+  stays on the platform. It needs `/usr/bin/trash` (macOS 15 or later).
 - **New layout** (the plus in the bar) makes one more, with a name, and leaves the open one alone. Its id is made of the name and is the app's on the platform, so two
   layouts never replace each other there.
 - **What fails in a built box** is said, marked in the list ("Fails") and given to the agent in `read_layout` (`errors`). **Ask for a fix** sends that box for it.
