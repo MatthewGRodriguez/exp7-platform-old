@@ -2626,6 +2626,9 @@ It has no circuit: its boxes are built pages, and they share data through `exp7`
   box keeps its distance from the artboard's edge it is nearer to (`host.fill`, as the platform's own screens). `unit` says how large a unit of the
   artboard is there: its full width on a phone, a phone's size (932 tall, at most 1280 across) in a wider window. A file with `shape: "keep"` keeps
   its artboard's shape instead: its full width on a phone, scrolling, and whole in a window. Any other `shape` is no app.
+- **A low window (1.8.227).** In a window lower than the artboard, that rule makes boxes one under another down the middle meet or vanish. On a page
+  where two boxes that are apart on the artboard would meet, or one would have less than half its share of the height, every box has its share of
+  the height instead (`y` and `h` by the window's height over the artboard's), and a unit is smaller, 0.7 of what it was at the least.
 - **What is not the app's own.** Numbers for the pages that have a box, unless a box turns pages itself (`exp7.page`). What the backup says is in the
   account menu, and under the app only when it failed or asks for something. A message is over the app's bottom edge.
 - **Saving.** The shared data is the app's data, under the id `layout_ID`: E7C2 in `exp7-app-layout_ID-v1` on this computer, then

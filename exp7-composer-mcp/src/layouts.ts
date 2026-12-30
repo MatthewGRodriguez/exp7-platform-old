@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import type { Geometry, Box, Board } from './geometry.js';
+import { model, type Geometry, type Box, type Board, type Part } from './geometry.js';
 
 export const FORMAT = 'exp7-composer-layout/1';
 /* bound driven: one layout file is at most 1 MiB, as the composer's bridge holds a draft (BRIDGE.MAX_FILE) */
@@ -28,9 +28,10 @@ export const CHANGES = 12, CHANGE = 500;
 export const IMAGES = 6, MAX_IMAGE = 1048576, IMAGE = /^[0-9a-f]{16}\.(png|jpg|webp)$/;
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
-export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string; group?: string; images?: string[]; page?: string; changes?: string[] }
-/* from: the box a group was made of by splitting it, which is not in the layout any more; its folder stays, with its reference images (named here) and what was built */
-export interface Group { id: string; name: string; brief?: string; from?: { box: string; images?: string[] } }
+export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string; group?: string; images?: string[]; page?: string; changes?: string[]; from?: From }
+/* from: the box a group, or a box in a group, was made of by splitting it, which is not in the layout any more; its folder stays, with its reference images (named here) and what was built */
+export interface Group { id: string; name: string; brief?: string; from?: From }
+export interface From { box: string; images?: string[] }
 export interface Layout { format: string; id: string; name: string; board: Board; boxes: LayoutBox[]; groups?: Group[]; pages?: string[]; briefs?: Record<string, string>; shape?: 'keep' }
 export interface Failed { box: string; why: string }
 /* one built file fills its box: a page of its own, a drawing or a picture. ask names what it was built from (askOf) */
@@ -114,13 +115,14 @@ export class Layouts {
     const seen = new Set<string>();
     for (const x of g as unknown[]) {
       if (!exactKeys(x, ['id', 'name'], ['brief', 'from'])) return 'a group is exactly { id, name }, and brief and from when it has them';
-      if ('from' in x && !(exactKeys(x.from, ['box'], ['images']) && !this.idWhy(x.from.box, 'a box') && (!('images' in x.from) || this.isImages(x.from.images)))) return 'a group\'s from is exactly { box }, and images when that box had them';
+      if ('from' in x && !this.isFrom(x.from)) return 'a group\'s from is exactly { box }, and images when that box had them';
       if ('brief' in x && !this.isBrief(x.brief)) return 'a group\'s brief is text of 1 to ' + this.G.BRIEF + ' characters';
       const w = this.idWhy(x.id, 'a group') || this.nameWhy(x.name, 'a group\'s') || (seen.has(x.id as string) ? 'group ' + x.id + ' is in the layout twice' : null);
       if (w) return w; seen.add(x.id as string);
     }
     return null;
   }
+  private isFrom(f: unknown): boolean { return exactKeys(f, ['box'], ['images']) && !this.idWhy(f.box, 'a box') && (!('images' in f) || this.isImages(f.images)); }
   private isImages(n: unknown): boolean { return Array.isArray(n) && n.length > 0 && n.length <= IMAGES && new Set(n).size === n.length && n.every(x => typeof x === 'string' && IMAGE.test(x)); }
   private isBrief(b: unknown): boolean { return typeof b === 'string' && b.trim().length > 0 && b.length <= this.G.BRIEF; }
   /* briefsWhy(b, pages) -> null when b gives some of these pages, one or more, a brief each */
@@ -135,7 +137,8 @@ export class Layouts {
   /* boxWhy(b, groups, pages) -> null when b is { id, name, box, depth, brief }, with a group of these and images or without, on
    * one of these pages (with none when the layout has none), and passes the composer's own box check */
   boxWhy(b: unknown, groups: Set<string>, pages: string[] | undefined): string | null {
-    if (!exactKeys(b, ['id', 'name', 'box', 'depth', 'brief'], ['group', 'images', 'page', 'changes'])) return 'a box is exactly { id, name, box, depth, brief }, and group, images, page and changes when it has them';
+    if (!exactKeys(b, ['id', 'name', 'box', 'depth', 'brief'], ['group', 'images', 'page', 'changes', 'from'])) return 'a box is exactly { id, name, box, depth, brief }, and group, images, page, changes and from when it has them';
+    if ('from' in b && !this.isFrom(b.from)) return 'a box\'s from is exactly { box }, and images when that box had them';
     if ('changes' in b && !(Array.isArray(b.changes) && b.changes.length > 0 && b.changes.length <= CHANGES && b.changes.every(c => typeof c === 'string' && c.trim().length > 0 && c.length <= CHANGE))) return 'a box\'s changes are 1 to ' + CHANGES + ' texts of 1 to ' + CHANGE + ' characters';
     if (pages ? !(typeof b.page === 'string' && pages.includes(b.page)) : 'page' in b) return 'its page is not one of the layout\'s pages';
     if ('group' in b && !(typeof b.group === 'string' && groups.has(b.group))) return 'its group is not one of the layout\'s groups';
@@ -214,6 +217,17 @@ export class Layouts {
     if (Buffer.byteLength(text) > MAX_FILE) return fail('not saved: the layout would be over ' + MAX_FILE + ' bytes');
     const w = atomicWrite(now.value.folder, 'layout.json', text); if (w) return fail('not saved: ' + w);
     return this.read(id);
+  }
+
+  /* split(id, box, boxes) -> the layout with that box made a group of these (the model's split), and the ids they got */
+  split(id: string, box: string, boxes: Part[]): Result<{ read: Read; ids: string[] }> {
+    const f = this.folder(id); if (!f.ok) return f;
+    return alone(f.value, () => {
+      const l = this.read(id); if (!l.ok) return l; const L = l.value.layout, b = L.boxes.find(x => x.id === box); if (!b) return fail('layout ' + id + ' has no box ' + box);
+      const M = model(), op = M.split(L, b, boxes, [...l.value.failed.map(x => x.box), ...Object.keys(l.value.results)]), next = M.run(this.G, L, op);
+      if (typeof next === 'string') return fail('not split: ' + next);
+      const w = this.writeNow(next, id, l.value.rev); return w.ok ? { ok: true, value: { read: w.value, ids: op.boxes.map(x => x.id) } } : w;
+    });
   }
 
   /* create(id, name, box) -> a new layout folder holding a phone portrait artboard and one box (step 1 proves the host with

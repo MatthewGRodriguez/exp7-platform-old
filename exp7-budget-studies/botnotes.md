@@ -613,6 +613,12 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 21:59 CT, Claude (exp7-composer-mcp 0.13.0, exp7-platform 1.8.227: Split into boxes by itself)
+
+- Matthew, on 0.12.0: "There shouldn't be manual control for splitting instead it'll automatically make a group of boxes from the content of the
+  box". The rows and columns are gone. The button posts a message; the agent decides the parts, calls `split_box`, and builds them.
+- Splitting makes many boxes down the middle of an artboard, which the platform's fill rule broke in a low window: fixed there (squeeze).
+
 ### 2026-12-29 21:47 CT, Claude (exp7-composer-mcp 0.12.0: Split into boxes)
 
 - Matthew: "a feature that turns a box into a group of boxes". The box's brief becomes the group's, with the changes asked for; the new boxes start

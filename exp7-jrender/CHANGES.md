@@ -1313,3 +1313,8 @@
 ## 2026-12-29 — exp7-composer-mcp 0.12.0: Split into boxes (tests)
 
 - `tests/layer-composer-mcp.mjs`: a box split into a group, turned or not, in a group or not, what is refused, what the agent is given, Undo; and splits among the random changes.
+
+## 2026-12-29 — exp7-platform 1.8.227 and exp7-composer-mcp 0.13.0: a box split by what is in it (tests)
+
+- `tests/layer-composer-mcp.mjs`: `split_box`, what it refuses, turned and in a group; Split into boxes on the screen from the press to the built boxes, and Undo.
+- `tests/layer-layouts.mjs`: boxes down the middle of a low window.
