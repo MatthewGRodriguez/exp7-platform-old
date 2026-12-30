@@ -29,6 +29,7 @@ This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine
 | `screen/planner.js`, `src/planner.ts` | What Exp7 itself answers a built box (`exp7.ask`): the platform's planner, run by the server with the language out of the platform's lean file. |
 | `screen/apps.js` | One app with another: what an app gives, and how another one takes it. |
 | `examples/todo`, `examples/day` | A to-do list, and a day's schedule made from it, with made-up tasks; each is a layout and what is built in its boxes. To open one, copy its `layout.json` to `<data folder>/day/` (or `todo`), then have the agent write the four files into their boxes. |
+| `examples/budget` | The first screen of the new Budget, with made-up numbers. Its lettering is Barlow Condensed (SIL Open Font License 1.1), carried in the boxes. |
 | `screen/pieces.js` | Pieces: boxes that another box draws, put in its page. |
 | `build/build-screen.mjs` | Puts the screen, those functions and the MCP Apps SDK into one file, `dist/composer.html`. |
 

@@ -613,6 +613,12 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-30 06:18 CT, Claude (Budget in the composer: Home, first look)
+
+- Matthew chose a fresh look for the new Budget (not the journal of the studies): the money as the level of water, with a timetable in the water under it ("Yes we can always rethink
+  it later"). `exp7-composer-mcp/examples/budget` is Home with made-up numbers: five weeks, Tide or Month, what is coming, and a plan whose choices are tried before they are accepted.
+- How Budget works stays as decided after the studies; only the look is new. The old Budget stays paused and its data is not touched.
+
 ### 2026-12-30 02:12 CT, Claude (exp7-platform 1.8.231, exp7-composer-mcp 0.20.0: one app with another)
 
 - One app owns its data; others read what it lends and ask for what it offers (`exp7.lend`, `exp7.offer`, `exp7.app`). `examples/todo` owns a list, `examples/day` plans the day from it

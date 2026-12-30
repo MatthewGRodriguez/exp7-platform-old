@@ -1,0 +1,112 @@
+{
+ "format": "exp7-composer-layout/1",
+ "id": "budget",
+ "name": "Budget",
+ "board": {
+  "w": 9,
+  "h": 19.5
+ },
+ "groups": [
+  {
+   "id": "money",
+   "name": "Money",
+   "brief": "Five weeks from Monday, and what is left at the end of each day. One look at a time, chosen in Today; both pick the day that the whole page is about.",
+   "states": [
+    {
+     "id": "tide",
+     "name": "Tide",
+     "brief": "The money as the level of the water."
+    },
+    {
+     "id": "month",
+     "name": "Month",
+     "brief": "The same days as squares."
+    }
+   ]
+  }
+ ],
+ "boxes": [
+  {
+   "id": "head",
+   "name": "Today",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1200,
+    "h": 400,
+    "turn": 0
+   },
+   "depth": 6,
+   "brief": "The day that is picked, how much is left when it ends, very large, and the lowest day to come. Tide and Month switch between the two looks. This box works out every day from the plan and the made-up items; the others show it."
+  },
+  {
+   "id": "tide",
+   "name": "Tide",
+   "box": {
+    "x": 0,
+    "y": 400,
+    "w": 1200,
+    "h": 780,
+    "turn": 0
+   },
+   "depth": 5,
+   "group": "money",
+   "state": "tide",
+   "brief": "The money as water: its level is what is left at the end of each day, across five weeks. It rises with pay and falls with bills. A finger along it picks a day. A yellow line marks where it gets tight; below nothing it is red. When a plan is tried the water moves, and a dotted line stays where it was."
+  },
+  {
+   "id": "month",
+   "name": "Month",
+   "box": {
+    "x": 0,
+    "y": 400,
+    "w": 1200,
+    "h": 780,
+    "turn": 0
+   },
+   "depth": 4,
+   "group": "money",
+   "state": "month",
+   "brief": "Five weeks as squares, Monday to Sunday: the date and what is left. Fine, tight and short differ by colour and by shape. A press picks the day."
+  },
+  {
+   "id": "board",
+   "name": "Coming up",
+   "box": {
+    "x": 0,
+    "y": 1180,
+    "w": 1200,
+    "h": 730,
+    "turn": 0
+   },
+   "depth": 3,
+   "brief": "A timetable, in the water: from the picked day on, each day with its times (24-hour), what it is, how much, and what that leaves. Pay in green. It scrolls."
+  },
+  {
+   "id": "plan",
+   "name": "Plan",
+   "box": {
+    "x": 0,
+    "y": 1910,
+    "w": 1200,
+    "h": 690,
+    "turn": 0
+   },
+   "depth": 2,
+   "brief": "The plan as steps with a choice each: car, home, a trip. A press tries another choice: the water moves and the lowest day is said, before and after. Accept takes it; Keep current puts it back. Nothing changes till Accept."
+  },
+  {
+   "id": "back",
+   "name": "Background",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1200,
+    "h": 2600,
+    "turn": 0
+   },
+   "depth": 1,
+   "brief": "Pale sky above the water, deep water below it."
+  }
+ ]
+}
