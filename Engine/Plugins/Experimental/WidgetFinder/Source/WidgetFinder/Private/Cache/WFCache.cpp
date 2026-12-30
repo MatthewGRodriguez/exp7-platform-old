@@ -1449,24 +1449,23 @@ namespace UE::WidgetFinder::Private
 		return Owner != nullptr && Owner->HasSameObject(&Widget) ? Known->Id : FWidgetId();
 	}
 
-	void FCache::HandleWidgetInvalidated(const FSlateWidgetInvalidatedArgs& Args)
+	void FCache::HandleWidgetInvalidated(const SWidget& Widget, const FSlateWidgetInvalidatedArgs& Args)
 	{
 		// Any invalidation may have moved this widget's metadata or geometry. Not for a widget that never painted:
 		// it has no row, and the paint hook reports it once it does. A menu being built invalidates each of its
 		// widgets many times before that, most of them never shown, and a flush would read each one only to drop it.
-		if (Args.Widget && UE::WidgetFinder::Private::Cache::HasBeenArranged(*Args.Widget))
+		if (UE::WidgetFinder::Private::Cache::HasBeenArranged(Widget))
 		{
-			EnqueueDirty(Args.Widget);
+			EnqueueDirty(&Widget);
 		}
 
 		// A reparented child (eg: a docked tab) keeps its pointer and never self-invalidates, so only re-reading
 		// the parent's children refreshes its row. Not here though: AssignParentWidget sends this while the slot
 		// is still being built, when Num() can count a child GetChildAt() cannot return yet.
-		if (Args.Widget 
-			&& Args.Widget->DoesSharedInstanceExist() 
+		if (Widget.DoesSharedInstanceExist()
 			&& EnumHasAnyFlags(Args.WidgetReason, EInvalidateWidgetReason::ChildOrder))
 		{
-			PendingChildOrder.Add(Args.Widget->AsWeak());
+			PendingChildOrder.Add(Widget.AsWeak());
 		}
 	}
 
@@ -1485,16 +1484,16 @@ namespace UE::WidgetFinder::Private
 		}
 	}
 
-	void FCache::HandleBeginWidgetPaint(const FSlateBeginWidgetPaintArgs& Args)
+	void FCache::HandleBeginWidgetPaint(const SWidget& Widget, const FSlateBeginWidgetPaintArgs& /*Args*/)
 	{
 		// Paint fires for every visible widget every frame, so it enqueues newly seen widgets: enough to
 		// discover what appeared since the last prime, without re-extracting the visible tree each frame.
 		// Invalidation aside, this is the only discovery most widgets get, so a widget wrongly read as known
 		// here never reaches the store at all. Hence FindKnown, never a bare Contains.
 		// What a watcher follows (IWidgetWatcher) is left to the flush.
-		if (FindKnown(&Args.Widget) == nullptr)
+		if (FindKnown(&Widget) == nullptr)
 		{
-			EnqueueNew(Args.Widget);
+			EnqueueNew(Widget);
 		}
 	}
 
