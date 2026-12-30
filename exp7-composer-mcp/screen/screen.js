@@ -6,14 +6,14 @@
  * the result the chat holds. Send waits for the save, then posts a message naming the boxes to build. */
 (function () {
   'use strict';
-  var G = globalThis.Exp7ComposerGeometry, Md = globalThis.Exp7ComposerModel, Lk = globalThis.Exp7ComposerLink, M = globalThis.Exp7McpApps;
+  var G = globalThis.Exp7ComposerGeometry, Md = globalThis.Exp7ComposerModel, Lk = globalThis.Exp7ComposerLink, Pc = globalThis.Exp7ComposerPieces, M = globalThis.Exp7McpApps;
   var $ = function (id) { return document.getElementById(id); };
   /* bound driven: inline the composer is this tall; fullscreen it is the window. PANEL: the panel's width beside the artboard */
   var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600, ASK_MS = 3000, ASK_FOR = 30 * 60000, DATA_MS = 400, TAP = 'Tap the layout to edit it.', DRAG = 'Drag a box to move it. Changes save as you make them.';
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
     asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, pushing: false, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {}, at: {} };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.15.0' }, {}, { autoResize: true });
+  var app = new M.App({ name: 'Exp7 composer', version: '0.16.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
@@ -154,7 +154,7 @@
     Array.prototype.forEach.call(stage.querySelectorAll('.box'), function (e) { old[e.dataset.id] = e; });
     /* one element a box, kept between draws; the front box is last. What is built on the other pages is there too, out of sight, and
      * keeps running: turning a page starts nothing over */
-    L.boxes.filter(function (b) { return seen(b) || Lk.own(st.results, b.id); }).reverse().forEach(function (b, i) {
+    L.boxes.filter(function (b) { return (seen(b) || Lk.own(st.results, b.id)) && !(st.preview && inside(b)); }).reverse().forEach(function (b, i) {
       var e = old[b.id]; delete old[b.id];
       if (!e) { e = document.createElement('div'); e.dataset.id = b.id; e.appendChild(document.createElement('b')); stage.insertBefore(e, $('gizmo')); }
       e.className = 'box' + (seen(b) ? '' : ' away') + (picked.indexOf(b.id) >= 0 ? ' picked' : ''); e.style.zIndex = i + 1; e.firstChild.textContent = b.name; at(e, shown(b)); result(e, b);
@@ -165,25 +165,35 @@
   /* shown(b): where the box is, or where the drag has it */
   function shown(b) { var d = st.drag && st.drag.boxes.filter(function (x) { return x.id === b.id; })[0]; return d ? d.to : b.box; }
   function at(e, b) { var f = st.frame; Object.assign(e.style, { left: f.ox + b.x * f.s + 'px', top: f.oy + b.y * f.s + 'px', width: b.w * f.s + 'px', height: b.h * f.s + 'px', transform: b.turn ? 'rotate(' + b.turn + 'deg)' : '' }); }
+  /* builtFor(b): what is built for the box: its text, null while it is read, undefined when there is nothing (or it does not read). It is read once */
+  function builtFor(b) {
+    var r = Lk.own(st.results, b.id) ? st.results[b.id] : null, id = st.layout.id, key = r && id + '/' + b.id + '/' + r.file; if (!r) return undefined;
+    if (Lk.own(st.built, key)) return st.built[key] === false ? undefined : st.built[key];
+    st.built[key] = null;
+    tool('read_result', { layout: id, box: b.id }).then(function (n) {
+      if (n.isError) { st.built[key] = false; say('What is built for ' + b.name + ' did not read: ' + text(n), true); }
+      else { st.built[key] = false; st.built[id + '/' + b.id + '/' + n.structuredContent.file] = n.structuredContent.content; } draw();
+    }, function (er) { delete st.built[key]; say('What is built for ' + b.name + ' did not read: ' + er.message, true); });
+    return null;
+  }
+  /* inside(b): the box is a piece, built as one, and there is a page of the box that draws it: in Preview it is seen there, not by itself */
+  function inside(b) { var h = b.by !== undefined && Md.boxOf(st.layout, b.by), c = h && Lk.own(st.results, h.id) && st.results[h.id].kind === 'html' && builtFor(b); return !!c && Pc.source(c) !== null; }
   /* result(e, b): what is built for the box, in it: drawn at the box's own size in artboard units and shrunk with the artboard. A page
-   * runs in a frame of its own, with no way to the composer. It is read once, and stays while it is the same file */
+   * runs in a frame of its own, with no way to the composer, its pieces in it. It stays while it and its pieces are the same files; a piece that is moved is told to it */
   function result(e, b) {
-    var r = Object.prototype.hasOwnProperty.call(st.results, b.id) ? st.results[b.id] : null, key = r && st.layout.id + '/' + b.id + '/' + r.file, d = e.querySelector('.result'), x = shown(b), edge = st.preview ? 0 : e.classList.contains('picked') ? 2 : 1;
+    var r = Object.prototype.hasOwnProperty.call(st.results, b.id) ? st.results[b.id] : null, own = r && r.kind === 'html' ? Md.piecesOf(st.layout, b.id).filter(function (p) { return Lk.own(st.results, p.id); }) : [], key = r && [st.layout.id + '/' + b.id + '/' + r.file].concat(own.map(function (p) { return p.id + '/' + st.results[p.id].file; }).sort()).join(' '), d = e.querySelector('.result'), x = shown(b), edge = st.preview ? 0 : e.classList.contains('picked') ? 2 : 1;
     if (d && d.dataset.key !== key) { d.remove(); d = null; }
     /* a page starts with the shared data, so that is read first */
     if (r && r.kind === 'html' && !st.data[st.layout.id]) { pull(st.layout.id); return; }
-    if (r && !d && st.built[key]) {
-      d = document.createElement('div'); d.className = 'result'; d.dataset.key = key; var c = st.built[key], m;
-      if (r.kind === 'html') { m = document.createElement('iframe'); m.setAttribute('sandbox', 'allow-scripts'); m.srcdoc = Lk.wrap(c, b.id, data()); m.tabIndex = -1; }
+    /* what is built for it and for its pieces, all read first */
+    var c = r && builtFor(b), its = own.map(function (p) { return { place: Pc.place(b, p), html: builtFor(p) }; }), wait = its.some(function (p) { return p.html === null; }), places; its = its.filter(function (p) { return p.html && Pc.source(p.html) !== null; }); places = JSON.stringify(its.map(function (p) { return p.place; }));
+    if (d && !wait && d.dataset.places !== places && r.kind === 'html') { d.dataset.places = places; d.firstChild.contentWindow.postMessage({ exp7: 'got', name: 'exp7.pieces', value: JSON.parse(places), from: b.id }, '*'); }
+    if (r && !d && c && !wait) {
+      d = document.createElement('div'); d.dataset.places = places; d.className = 'result'; d.dataset.key = key; var m;
+      if (r.kind === 'html') { m = document.createElement('iframe'); m.setAttribute('sandbox', 'allow-scripts'); m.srcdoc = Lk.wrap(Pc.page(c, b.id, its), b.id, data()); m.tabIndex = -1; }
       else { m = document.createElement('img'); m.src = (r.kind === 'svg' ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(c) : 'data:image/' + (r.kind === 'jpg' ? 'jpeg' : r.kind) + ';base64,' + c); m.alt = ''; }
       if (r.kind === 'html') m.title = b.name; else m.alt = b.name;
       d.appendChild(m); e.appendChild(d);
-    } else if (r && !d && st.built[key] === undefined) {
-      st.built[key] = null; var id = st.layout.id;
-      tool('read_result', { layout: id, box: b.id }).then(function (n) {
-        if (n.isError) { say('What is built for ' + b.name + ' did not read: ' + text(n), true); return; }
-        st.built[id + '/' + b.id + '/' + n.structuredContent.file] = n.structuredContent.content; draw();
-      }, function (er) { delete st.built[key]; say('What is built for ' + b.name + ' did not read: ' + er.message, true); });
     }
     e.classList.toggle('full', !!d);
     if (d) Object.assign(d.style, { left: -edge + 'px', top: -edge + 'px', margin: edge + 'px', width: x.w + 'px', height: x.h + 'px', transform: 'scale(' + (x.w * st.frame.s - 2 * edge) / x.w + ',' + (x.h * st.frame.s - 2 * edge) / x.h + ')' });
@@ -240,9 +250,11 @@
   /* the picked box's handles: 4 corners, and a round one to turn it, inside its bottom edge (under it when the box is short) */
   function gizmo() {
     var b = st.preview || st.pushing || glance() ? undefined : selBox(), g = $('gizmo'); g.hidden = !b; if (!b) return;
-    var x = shown(b), h = x.h * st.frame.s, up = h >= 60 ? -26 : 26; at(g, x); g.style.zIndex = 1000;
+    var x = shown(b), h = x.h * st.frame.s, up = h >= 60 ? -26 : 26 + Math.max(0, (st.phone ? 72 : 40) - h) / 2; at(g, x); g.style.zIndex = 1000;
     if (!g.children.length) ['0', '1', '2', '3', 'stem', 'turn'].forEach(function (k) { var i = document.createElement('i'); i.dataset.part = k; i.className = isNaN(k) ? k : 'corner'; g.appendChild(i); });
-    [[0, 0], [100, 0], [100, 100], [0, 100]].forEach(function (p, k) { g.children[k].style.left = p[0] + '%'; g.children[k].style.top = p[1] + '%'; });
+    /* round a small box they stand off it, so there is room between them to take hold of it */
+    var min = st.phone ? 72 : 40, dx = Math.max(0, min - x.w * st.frame.s) / 2, dy = Math.max(0, min - h) / 2;
+    [[0, 0], [100, 0], [100, 100], [0, 100]].forEach(function (p, k) { g.children[k].style.left = 'calc(' + p[0] + '% + ' + (p[0] ? dx : -dx) + 'px)'; g.children[k].style.top = 'calc(' + p[1] + '% + ' + (p[1] ? dy : -dy) + 'px)'; });
     Object.assign(g.children[4].style, { left: '50%', top: h + Math.min(0, up) + 'px', height: '26px' }); Object.assign(g.children[5].style, { left: '50%', top: h + up + 'px' });
   }
   function button(cls, label, on) { var b = document.createElement('button'); b.className = cls; b.textContent = label; b.addEventListener('click', on); return b; }
@@ -266,17 +278,19 @@
         var p = button('pick', b.name, function () { pick({ box: b.id }); }); p.dataset.key = 'box ' + b.id; p.setAttribute('aria-pressed', String(on)); row.appendChild(p);
         if (off) { var k = button('plain', 'Bring back', function () { change({ do: 'move', boxes: [{ id: b.id, was: b.box, to: Md.back(G, st.layout, b) }] }); }); k.dataset.key = 'back ' + b.id; row.appendChild(k); }
         else {
-          var is = Md.state(b, st.asks, st.results, st.changes), t = st.watch && st.watch.split === b.id ? 'Splitting…' : is === 'none' ? 'No brief' : st.watch && st.watch.ids.indexOf(b.id) >= 0 && is !== 'built' ? 'Building…' : is === 'change' ? 'Change waiting' : is === 'old' ? 'Brief changed' : '';
+          var is = Md.state(b, st.asks, st.results, st.changes), t = st.watch && st.watch.split === b.id ? 'Splitting…' : is === 'none' ? 'No brief' : st.watch && st.watch.ids.indexOf(b.id) >= 0 && is !== 'built' ? 'Building…' : is === 'change' ? 'Change waiting' : is === 'old' ? 'Brief changed' : b.by !== undefined ? 'Piece' : '';
           if (t) { var s = document.createElement('span'); s.textContent = t; row.appendChild(s); }
         }
         box.appendChild(row);
       });
     });
     box.scrollTop = top;
+    /* what was just picked is in sight in the list */
+    var pickedRow = box.querySelector('.item.picked'), which = JSON.stringify(st.sel); if (box.dataset.sel !== which) { box.dataset.sel = which; if (pickedRow) { var r0 = box.getBoundingClientRect(), r1 = pickedRow.getBoundingClientRect(); box.scrollTop += r1.top < r0.top ? r1.top - r0.top : Math.max(0, r1.bottom - r0.bottom); } }
     if (had) Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) { if (b.dataset.key === had) b.focus(); });
     var sb = selBox(), gr = $('group');
     gr.textContent = st.grouping ? 'Cancel grouping' : selGroup() ? 'Ungroup' : sb && sb.group !== undefined ? 'Take out of group' : 'Group with…';
-    gr.disabled = !st.grouping && !selBoxes().length; $('split').hidden = !sb || st.grouping;
+    gr.disabled = !st.grouping && !selBoxes().length; $('split').hidden = !sb || st.grouping || sb.by !== undefined;
   }
   /* the pages: a number each, the one shown marked (pressed again it picks the page itself, for its brief); minus takes the one shown away, plus makes one more after the last */
   function pageRow() {
@@ -321,8 +335,15 @@
     $('briefLabel').textContent = b ? 'Brief' : s ? 'Brief for ' + s.name + ': what it is, and when it shows' : g ? 'Brief for the whole group' : 'Brief for page ' + (Md.pages(st.layout).indexOf(st.page) + 1);
     if (b || g) fill($('boxName'), (b || s || g).name);
     fill($('brief'), b ? b.brief : s ? s.brief || '' : g ? g.brief || '' : Md.pageBrief(st.layout, st.page)); if (b) images(b); else if (g && !s && g.from && g.from.images) images({ id: g.from.box, images: g.from.images }, true);
-    $('pushField').hidden = !st.pushing; var c = changing(); $('changeIt').hidden = !b || !Lk.own(st.results, b.id); $('changeField').hidden = !c; if (c) asked(c);
+    drawn(b); $('pushField').hidden = !st.pushing; var c = changing(); $('changeIt').hidden = !b || !Lk.own(st.results, b.id); $('changeField').hidden = !c; if (c) asked(c);
   }
+  /* drawn(b): which box draws this one: itself, or one it is a piece of. Asked only where another could */
+  function drawn(b) {
+    var all = b ? Md.drawers(st.layout, b) : [], box = $('by'), key = JSON.stringify([b && b.id, b && b.by, all.map(function (h) { return [h.id, h.name]; })]); $('byField').hidden = !all.length || st.mode !== 'fullscreen';
+    if (box.dataset.shows === key) return; box.dataset.shows = key; box.replaceChildren();
+    [{ id: '', name: 'Itself' }].concat(all).forEach(function (h) { var o = document.createElement('option'); o.value = h.id; o.textContent = h.name; box.appendChild(o); }); box.value = (b && b.by) || '';
+  }
+  $('by').addEventListener('change', function () { var b = selBox(), to = $('by').value; if (!b) return; take(true); if (change(Object.assign({ do: 'drawnby', id: b.id }, to ? { by: to } : {})) && to) say(b.name + ' is a piece of ' + Md.boxOf(st.layout, to).name + ' now. Press Send to have it built as one.'); });
   /* ---- Change this: what to have different in a built box, sent for that box alone. Its words are kept, box by box, till they are sent ---- */
   function changing() { var b = selBox(); return b && st.changing === b.id && !st.preview && !glance() && Lk.own(st.results, b.id) ? b : null; }
   function wordsOf(b) { return st.layout.id + '/' + b.id; }
@@ -443,7 +464,10 @@
     if (part === 'turn' && b) how = 'turn';
     else if (part !== undefined && b) { how = 'size'; k = Number(part); }
     else {
-      var hit = here().filter(function (x) { var h = G.hitBox(x.box, f, p[0], p[1]), q = h && h.part === 'corner' ? G.hitBox(x.box, f, p[0] + (h.corner === 0 || h.corner === 3 ? 9 : -9), p[1] + (h.corner < 2 ? 9 : -9)) : h; return !!q && q.part !== 'turn'; })[0];
+      var on = function (x) { var h = G.hitBox(x, f, p[0], p[1]), q = h && h.part === 'corner' ? G.hitBox(x, f, p[0] + (h.corner === 0 || h.corner === 3 ? 9 : -9), p[1] + (h.corner < 2 ? 9 : -9)) : h; return !!q && q.part !== 'turn'; };
+      /* a box smaller than a fingertip is taken from right beside it too, before a bigger one behind it */
+      var hit = here().filter(function (x) { return on(x.box); })[0], m = (st.phone ? 40 : 22) / f.s, near = here().filter(function (x) { var b = x.box; return (b.w < m || b.h < m) && on(Object.assign({}, b, { x: b.x - Math.max(0, m - b.w) / 2, y: b.y - Math.max(0, m - b.h) / 2, w: Math.max(b.w, m), h: Math.max(b.h, m) })); })[0];
+      if (near && (!hit || near.box.w * near.box.h < hit.box.w * hit.box.h)) hit = near;
       if (!hit) { if (!st.grouping) { st.sel = null; draw(); } return; }
       if (st.grouping) { pick({ box: hit.id }); return; }
       if (!(selGroup() && hit.group === st.sel.group)) { st.sel = { box: hit.id }; draw(); }
@@ -495,7 +519,8 @@
   $('remove').addEventListener('click', remove); $('forward').addEventListener('click', function () { order(-1); }); $('backward').addEventListener('click', function () { order(1); });
   $('undo').addEventListener('click', undo);
   document.addEventListener('keydown', function (ev) { if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z' && st.layout && !/^(INPUT|TEXTAREA)$/.test(ev.target.tagName)) { ev.preventDefault(); undo(); } });
-  $('add').addEventListener('click', function () { take(true); st.grouping = false; var op = Md.added(G, st.layout, st.failed.map(function (f) { return f.box; }).concat(Object.keys(st.results)), st.page, Md.statesOf(whole()).length ? whole().id : undefined, at0(whole())); if (change(op)) { st.sel = { box: op.box.id }; draw(); if (!st.phone) { $('boxName').focus(); $('boxName').select(); } } });
+  /* a box added while a piece is picked, or the box that draws it, is one more piece of it */
+  $('add').addEventListener('click', function () { take(true); st.grouping = false; var sb = selBox(), by = sb ? (sb.by !== undefined ? sb.by : Md.piecesOf(st.layout, sb.id).length ? sb.id : undefined) : undefined, op = Md.added(G, st.layout, st.failed.map(function (f) { return f.box; }).concat(Object.keys(st.results)), st.page, Md.statesOf(whole()).length || (by && whole()) ? whole().id : undefined, at0(whole()), by); if (change(op)) { st.sel = { box: op.box.id }; draw(); if (!st.phone) { $('boxName').focus(); $('boxName').select(); } } });
   ['x', 'y', 'w', 'h', 'turn'].forEach(function (k) {
     var e = $('n' + k);
     function set() { var b = selBox(); if (!b) return; var v = e.value.trim(), n = Number(v), to = Object.assign({}, b.box); if (v === String(b.box[k])) return;
@@ -566,14 +591,14 @@
       if (r.isError || st.open !== id || st.asked !== asked || st.saving || st.wait.length || st.typing || st.drag) return;
       var n = r.structuredContent, w = st.watch;
       if (n.rev !== st.rev) {
-        var was = st.layout, undo = st.undo, page = st.page, sel0 = st.sel, id0 = w && w.split, made = id0 && Md.boxOf(was, id0) && !Md.boxOf(n.layout, id0) ? n.layout.boxes.filter(function (b) { return !Md.boxOf(was, b.id); }) : [];
+        var was = st.layout, undo = st.undo, page = st.page, sel0 = st.sel, id0 = w && w.split, there = id0 && Md.boxOf(n.layout, id0), made = id0 && Md.boxOf(was, id0) ? n.layout.boxes.filter(function (b) { return !Md.boxOf(was, b.id) && (!there || b.by === id0); }) : [];
         show(n);
         if (made.length) {
           st.undo = undo.concat([{ was: was, to: n.layout, page: page }]); w.split = null; w.ids = w.ids.filter(function (i) { return i !== id0; }).concat(made.map(function (b) { return b.id; }));
-          if (sel0 && sel0.box === id0) st.sel = made[0].group === undefined ? { box: made[0].id } : { group: made[0].group };
+          if (!there && sel0 && sel0.box === id0) st.sel = made[0].group === undefined ? { box: made[0].id } : { group: made[0].group };
           var more = Md.pages(n.layout).length - Md.pages(was).length;
           /* with nothing built in it, nothing is being built now: he sends the new boxes when he likes them */
-          if (!Lk.own(st.results, id0)) { w.ids = w.ids.filter(function (i) { return !made.some(function (b) { return b.id === i; }); }); if (!w.ids.length) w = st.watch = null; } draw(); say(Md.boxOf(was, id0).name + ' is ' + made.length + ' boxes now' + (more ? ', on ' + (more + 1) + ' pages' : '') + '. Undo puts it back.');
+          if (!Lk.own(st.results, id0)) { w.ids = w.ids.filter(function (i) { return !made.some(function (b) { return b.id === i; }); }); if (!w.ids.length) w = st.watch = null; } draw(); say(there ? there.name + ' draws ' + made.length + (made.length === 1 ? ' piece now: ' : ' pieces now: ') + made.map(function (b) { return b.name; }).join(', ') + '. Undo takes them away.' : Md.boxOf(was, id0).name + ' is ' + made.length + ' boxes now' + (more ? ', on ' + (more + 1) + ' pages' : '') + '. Undo puts it back.');
         }
       } else if (Md.same(n.results, st.results) && Md.same(n.asks, st.asks)) return; else { take1(n); draw(); }
       if (w && !w.split && !Md.toBuild(st.layout, st.asks, st.results, st.changes).some(function (b) { return w.ids.indexOf(b.id) >= 0; })) { st.watch = null; draw(); say('Built: ' + (w.ids.length === 1 ? 'the box' : 'all ' + w.ids.length + ' boxes') + ' you sent.'); }

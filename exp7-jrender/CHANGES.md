@@ -1327,3 +1327,8 @@
 
 - `tests/layer-composer-mcp.mjs`: states made, named, briefed, filled, switched in Preview, taken away and undone; by a split too; and among the random changes.
 - `tests/layer-layouts.mjs`: an app's groups with states, what is shown, and what its boxes hear.
+
+## 2026-12-29 — exp7-composer-mcp 0.16.0: pieces, boxes that another box draws (tests)
+
+- `tests/layer-composer-mcp.mjs`: `add_pieces` and Drawn by, what they refuse, the page of a box with its pieces run in order, one that fails left out, sizing one
+  without starting over, Preview, the finished app; and pieces among the random changes.

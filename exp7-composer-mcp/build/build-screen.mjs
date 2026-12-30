@@ -1,7 +1,7 @@
 /* build-screen: dist/composer.html, the composer's screen as one self-contained file (the ui:// resource the server serves).
  * It holds, inline: the composer's own functions (screen/geometry.js, also copied to dist/composer-geometry.js for the server), the MCP Apps SDK's
  * App class (@modelcontextprotocol/ext-apps, its bundle with its dependencies, its exports set on globalThis.Exp7McpApps),
- * screen/model.js, screen/link.js and screen/screen.js. It loads nothing from the network and keeps nothing in the browser.
+ * screen/model.js, screen/link.js, screen/pieces.js and screen/screen.js. It loads nothing from the network and keeps nothing in the browser.
  *   node build/build-screen.mjs
  * Strict fail: a missing piece, a placeholder not found once, or an SDK bundle whose exports can't be read stops the build. */
 import fs from 'node:fs';
@@ -31,9 +31,10 @@ export function build() {
   const apps = appsScript(fs.readFileSync(bundleFile, 'utf8'));
   const model = fs.readFileSync(path.join(ROOT, 'screen/model.js'), 'utf8');
   const link = fs.readFileSync(path.join(ROOT, 'screen/link.js'), 'utf8');
+  const pieces = fs.readFileSync(path.join(ROOT, 'screen/pieces.js'), 'utf8');
   const screen = fs.readFileSync(path.join(ROOT, 'screen/screen.js'), 'utf8');
   let out = template;
-  for (const [mark, code] of [['/*@GEOMETRY@*/', geometry], ['/*@APPS@*/', apps], ['/*@MODEL@*/', model], ['/*@LINK@*/', link], ['/*@SCREEN@*/', screen]]) {
+  for (const [mark, code] of [['/*@GEOMETRY@*/', geometry], ['/*@APPS@*/', apps], ['/*@MODEL@*/', model], ['/*@LINK@*/', link], ['/*@PIECES@*/', pieces], ['/*@SCREEN@*/', screen]]) {
     if (out.split(mark).length !== 2) throw new Error('screen/composer.html must hold ' + mark + ' once');
     out = out.replace(mark, () => inline(code));
   }
@@ -46,5 +47,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   fs.writeFileSync(file, out);
   fs.copyFileSync(path.join(ROOT, 'screen/geometry.js'), path.join(ROOT, 'dist/composer-geometry.js'));
   fs.copyFileSync(path.join(ROOT, 'screen/model.js'), path.join(ROOT, 'dist/composer-model.js'));
+  fs.copyFileSync(path.join(ROOT, 'screen/pieces.js'), path.join(ROOT, 'dist/composer-pieces.js'));
   console.log('wrote dist/composer.html (' + out.length + ' bytes)');
 }
