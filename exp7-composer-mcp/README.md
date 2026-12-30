@@ -30,6 +30,7 @@ This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine
 | `screen/apps.js` | One app with another: what an app gives, and how another one takes it. |
 | `examples/todo`, `examples/day` | A to-do list, and a day's schedule made from it, with made-up tasks; each is a layout and what is built in its boxes. To open one, copy its `layout.json` to `<data folder>/day/` (or `todo`), then have the agent write the four files into their boxes. |
 | `examples/commander` | A score table and a card game with commanders: against three computer players, or two people on a wide screen. Card names and pictures are from Arcmage (CC BY-SA 4.0, `CREDITS.md`). The pictures are boxes of their own, out of sight, that send them to the game when it asks. `make/` is what they are made from. |
+| `examples/island` | A 3D island of blocks to dig and build on, and a creature that hatches there and lives off what is built. One box, WebGL 2, everything drawn by its own code. |
 | `screen/pieces.js` | Pieces: boxes that another box draws, put in its page. |
 | `build/build-screen.mjs` | Puts the screen, those functions and the MCP Apps SDK into one file, `dist/composer.html`. |
 

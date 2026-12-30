@@ -613,6 +613,11 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-30 10:15 CT, Claude (a 3D game made in the composer)
+
+- Matthew sent a new layout, a block building game with a pet to look after. `exp7-composer-mcp/examples/island` is what is in its one box: WebGL 2 with shadows, in a built box and on the platform, where its script runs in a worker. The canvas has to be in the page's own markup.
+- Its look (toy blocks, soft creature) is this game's own and a first go, not a theme for Exp7.
+
 ### 2026-12-30 08:35 CT, Claude (a card game made in the composer)
 
 - `exp7-composer-mcp/examples/commander` is the game Matthew asked for in the composer: four players at a table in the Commander format, one person or two. Real Magic cards may not be
