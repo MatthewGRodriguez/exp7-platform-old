@@ -7,6 +7,11 @@
  *   exp7.send(to, name, v)      to a box, or to every box of a group, on any page
  *   exp7.on(name, f)            f(v, from) when a box sends that here
  *   exp7.ask(what, x)           a promise of what Exp7 itself answers (planner.js): the answer, or { why } when there is none; it never fails
+ * One app with another (apps.js). The app that has the data gives, and the other one takes; it names it outright, exp7.app('todo'):
+ *   exp7.lend(key)              other apps may read that key of the shared data, and hear each change
+ *   exp7.offer(name, f)         other apps may ask for that: f(value, app) does it, and what it gives back, or a promise of it, is the answer
+ *   exp7.app(id).watch(key, f)  f(value) now, and at each change; f(undefined, why) when there is none to be had
+ *   exp7.app(id).ask(name, v)   a promise of the answer, or of { why }; it never fails
  *   exp7.box                    this box's id
  * A page out of sight (on another page, in another state) stops painting: what it asks to do at the next frame (requestAnimationFrame) waits till it is seen.
  * All else in it goes on, so it can be told what to show before it is shown.
@@ -21,7 +26,7 @@
   /* runtime(start): runs in the built page, before anything of its own; it can use nothing from outside itself. A key this page
    * has set and not heard back about (mine) keeps its own value till then, so an answer to an older set never undoes a newer one */
   function runtime(start) {
-    var data = start.data, watch = {}, on = {}, mine = {}, asks = {}, asked = 0, has = Object.prototype.hasOwnProperty;
+    var data = start.data, watch = {}, on = {}, mine = {}, asks = {}, asked = 0, offers = {}, looks = {}, looked = 0, has = Object.prototype.hasOwnProperty;
     function copy(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
     function get(k) { return has.call(data, k) ? copy(data[k]) : undefined; }
     function run(fs, args) { (fs || []).slice().forEach(function (f) { try { f.apply(null, args()); } catch (e) { console.error(e); } }); }
@@ -45,8 +50,14 @@
       else if (m.exp7 === 'set') { if (m.yours) mine[m.key]--; if (!mine[m.key]) put(m.key, m.there, m.value); }
       else if (m.exp7 === 'data') { Object.keys(data).concat(Object.keys(m.data)).forEach(function (k) { if (!mine[k]) put(k, has.call(m.data, k), m.data[k]); }); }
       else if (m.exp7 === 'answer' && has.call(asks, m.n)) { var give = asks[m.n]; delete asks[m.n]; give(copy(m.answer)); }
+      else if (m.exp7 === 'lent' && has.call(looks, m.n)) run([looks[m.n]], function () { return [copy(m.value), m.why]; });
+      else if (m.exp7 === 'do') {
+        new Promise(function (ok) { if (!has.call(offers, m.name)) throw new Error('it offers no ' + m.name); ok(offers[m.name](copy(m.value), m.app)); })
+          .then(function (v) { say({ exp7: 'done', n: m.n, value: copy(v) }); }).then(null, function (e) { console.error(e); say({ exp7: 'done', n: m.n, why: 'it could not be done: ' + String(e && e.message || e) }); });
+      }
       else if (m.exp7 === 'got' && has.call(on, m.name)) run(on[m.name], function () { return [copy(m.value), m.from]; });
     });
+    function question(m, x) { return new Promise(function (ok) { try { m.value = copy(x); } catch (e) { return ok({ why: 'what is asked is JSON' }); } m.n = ++asked; asks[m.n] = ok; say(m); }); }
     globalThis.exp7 = Object.freeze({
       box: start.box,
       page: function (id) { say({ exp7: 'page', page: id }); },
@@ -56,7 +67,13 @@
       watch: function (k, f) { listen(watch, k, f); run([f], function () { return [get(k)]; }); },
       send: function (to, name, v) { say({ exp7: 'send', to: to, name: name, value: copy(v) }); },
       on: function (name, f) { listen(on, name, f); },
-      ask: function (what, x) { return new Promise(function (ok) { var v; try { v = copy(x); } catch (e) { return ok({ why: 'what is asked is JSON' }); } asks[++asked] = ok; say({ exp7: 'ask', n: asked, what: String(what), value: v }); }); }
+      ask: function (what, x) { return question({ exp7: 'ask', what: String(what) }, x); },
+      lend: function (k) { say({ exp7: 'lend', key: String(k) }); },
+      offer: function (name, f) { offers[String(name)] = f; say({ exp7: 'offer', name: String(name) }); },
+      app: function (id) { id = String(id); return Object.freeze({
+        ask: function (name, v) { return question({ exp7: 'to', app: id, name: String(name) }, v); },
+        watch: function (k, f) { looks[++looked] = f; say({ exp7: 'look', app: id, key: String(k), n: looked }); }
+      }); }
     });
     say({ exp7: 'hello' });
   }

@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { model, pieces, type Geometry, type Box, type Board, type Part, type State } from './geometry.js';
+import { model, pieces, type Geometry, type Box, type Board, type Part, type State, apps } from './geometry.js';
 
 export const FORMAT = 'exp7-composer-layout/1';
 /* bound driven: one layout file is at most 1 MiB, as the composer's bridge holds a draft (BRIDGE.MAX_FILE) */
@@ -48,6 +48,8 @@ export interface Built { kind: Kind; file: string; ask: string }
  * changes asked for, those changes (changes) */
 /* results are those of the layout's boxes and of the boxes these were split from; taken: the ids of the other boxes there were, whose folders stay, so no new box gets one.
  * errors: what failed in the file built for a box when the composer ran it */
+/* what is in a finished app: its boxes, the pieces inside them, what was left out or is older than its brief, and the other apps it works with */
+export interface Finished { boxes: string[]; pieces: string[]; left: string[]; older: string[]; uses: string[] }
 export interface Read { layout: Layout; failed: Failed[]; rev: string; asks: Record<string, string>; results: Record<string, Built>; changes: Record<string, string[]>; errors: Record<string, string[]>; taken: string[] }
 export interface Version { at: number; boxes: number; pages: number; names: string[] }
 const ERRORS = 'exp7-composer-errors/1', KEEP_MS = 600000, KEEP = 200;
@@ -386,7 +388,13 @@ export class Layouts {
   /* finish(id) -> the layout as one file the platform runs as an app (exp7-layout-app/1), beside layout.json: its pages, and each box
    * that has a result with what is built in it. No brief, reference image or shared data goes in it. left: the boxes with nothing
    * built; pieces: the ones that are in the page of the box that draws them; older: the ones built from a brief that has changed since */
-  finish(id: string): Result<{ file: string; boxes: string[]; pieces: string[]; left: string[]; older: string[] }> {
+  finish(id: string): Result<{ file: string } & Finished> {
+    const a = this.app(id); if (!a.ok) return a; const { text, ...more } = a.value;
+    const f = this.folder(id); if (!f.ok) return f; const name = id + '.exp7-app.json', w = atomicWrite(f.value, name, text);
+    return w ? fail(w) : { ok: true, value: { file: path.join(f.value, name), ...more } };
+  }
+  /* app(id) -> that file's text, and what is in it, with nothing written. uses: the other apps its boxes name (screen/apps.js) */
+  app(id: string): Result<{ text: string } & Finished> {
     const l = this.read(id); if (!l.ok) return l; const { layout, asks, results } = l.value;
     const boxes: Record<string, unknown>[] = [], left: string[] = l.value.failed.map(f => f.box), older: string[] = [], inside: string[] = [], P = pieces();
     const of = (b: LayoutBox) => { const r = Object.hasOwn(results, b.id) ? this.readResult(id, b.id) : null; return r && r.ok ? r.value : null; }, isPiece = (r: { kind: Kind; content: string } | null) => !!r && r.kind === 'html' && P.source(r.content) !== null;
@@ -405,10 +413,11 @@ export class Layouts {
     if (!boxes.length) return fail('nothing is built in layout ' + id + ' yet');
     /* the groups with states, and those in order: the first is shown to begin with */
     const stated = (layout.groups || []).filter(g => g.states).map(g => ({ id: g.id, states: g.states!.map(s => s.id) }));
-    const text = JSON.stringify({ format: APP_FORMAT, id, name: layout.name, board: layout.board, ...(layout.pages ? { pages: layout.pages } : {}), ...(layout.shape ? { shape: layout.shape } : {}), ...(stated.length ? { groups: stated } : {}), boxes }, null, 1) + '\n';
+    const uses = [...new Set(boxes.flatMap(b => b.kind === 'html' ? apps().uses(b.content as string) : []))];
+    if (uses.includes(id)) return fail('not finished: a box of ' + id + ' asks its own app with exp7.app: its boxes share data as they are'); if (uses.length > apps().MOST) return fail('not finished: it works with ' + uses.length + ' other apps, and ' + apps().MOST + ' is the most');
+    const text = JSON.stringify({ format: APP_FORMAT, id, name: layout.name, board: layout.board, ...(layout.pages ? { pages: layout.pages } : {}), ...(layout.shape ? { shape: layout.shape } : {}), ...(stated.length ? { groups: stated } : {}), ...(uses.length ? { uses } : {}), boxes }, null, 1) + '\n';
     if (Buffer.byteLength(text) > MAX_APP) return fail('the app would be over ' + MAX_APP + ' bytes');
-    const f = this.folder(id); if (!f.ok) return f; const name = id + '.exp7-app.json', w = atomicWrite(f.value, name, text);
-    return w ? fail(w) : { ok: true, value: { file: path.join(f.value, name), boxes: boxes.map(b => b.id as string), pieces: inside, left, older } };
+    return { ok: true, value: { text, boxes: boxes.map(b => b.id as string), pieces: inside, left, older, uses } };
   }
 
   /* images(id, box, make) -> the folder of a box's reference images, checked to be plain folders inside the layout's */

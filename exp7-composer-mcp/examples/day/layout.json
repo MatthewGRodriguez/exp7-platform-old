@@ -18,7 +18,7 @@
     "turn": 0
    },
    "depth": 4,
-   "brief": "The title My day, and under it one line that says how many things are planned, when the last one ends, and how many do not fit. This box makes the plan with Exp7's planner whenever a task or the start of the day changes. Made-up tasks."
+   "brief": "The title My day, and under it one line that says how many things are planned, when the last one ends, and how many do not fit. This box makes the plan with Exp7's planner from what is left in the To do app (which owns it) and the day's own appointments, again whenever any of it or the start of the day changes. When there is no To do list to be had it says why and plans the rest."
   },
   {
    "id": "agenda",
@@ -31,7 +31,7 @@
     "turn": 0
    },
    "depth": 3,
-   "brief": "The day in order: each task with its start, name and length, longer ones taller, and the free time between them. A press keeps a task at its time whatever else changes; another lets it move. What has no room is listed at the end."
+   "brief": "The day in order: each task with its start, name and length, longer ones taller, and the free time between them. A press keeps a task at its time whatever else changes; another lets it move. What has no room is listed at the end. A thing from the To do app has a round mark: a press asks that app to mark it done, and it leaves the day."
   },
   {
    "id": "changes",

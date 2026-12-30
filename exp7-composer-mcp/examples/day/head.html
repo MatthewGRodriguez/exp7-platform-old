@@ -3,33 +3,33 @@ body{margin:0;font-family:system-ui,sans-serif;color:#14262e}h1{margin:0;font-si
 p{margin:14px 0 0;font-size:46px;line-height:1.35;color:#425a64}p.no{color:#a02b1a}</style>
 <h1>My day</h1><p id="s" role="status">Planning…</p>
 <script>
-/* This box makes the plan: when a task or the start of the day changes it asks Exp7's planner, and shares what it answers. The tasks are made up. */
+/* This box makes the plan. What there is to do is the To do app's: this one reads it, and plans again when it changes there. The day's own are made up. */
 const H = n => n * 4;                                       /* a slot is 15 minutes, from midnight */
-const TASKS = [
-  { id: 'report', name: 'Write the report', len: 8, in: [H(9), H(17)] }, { id: 'call', name: 'Team call', len: 2, pin: H(11) },
-  { id: 'lunch', name: 'Lunch', len: 3, in: [H(12), H(14)] }, { id: 'mail', name: 'Answer email', len: 2, in: [H(8), H(17)], skip: 2 },
-  { id: 'shop', name: 'Groceries', len: 3 }, { id: 'cook', name: 'Cook dinner', len: 3, in: [H(17), H(20)], after: ['shop'] },
-  { id: 'wash', name: 'Start the laundry', len: 1 }, { id: 'fold', name: 'Fold the laundry', len: 2, after: ['wash'] },
-  { id: 'run', name: 'Go for a run', len: 3, in: [H(16), H(19)], skip: 4 }, { id: 'read', name: 'Read', len: 4, in: [H(19), H(22)], skip: 1 }];
-const EXTRA = [{ id: 'dentist', name: 'Dentist', len: 5, pin: H(14) }, { id: 'sam', name: 'Call Sam', len: 2, in: [H(17), H(21)] }, { id: 'bike', name: 'Fix the bike', len: 8, skip: 3 }, { id: 'film', name: 'See a film', len: 10, in: [H(18), H(22)], skip: 5 }];
-if (!exp7.get('day.tasks')) exp7.set('day.tasks', TASKS.map(t => ({ ...t, on: true })).concat(EXTRA.map(t => ({ ...t, on: false, extra: true }))));
+const OWN = [{ id: 'day.call', name: 'Team call', len: 2, pin: H(11), on: true }, { id: 'day.lunch', name: 'Lunch', len: 3, in: [H(12), H(14)], on: true },
+  { id: 'day.dentist', name: 'Dentist', len: 5, pin: H(14), extra: true }, { id: 'day.sam', name: 'Call Sam', len: 2, in: [H(17), H(21)], extra: true }, { id: 'day.bike', name: 'Fix the bike', len: 8, skip: 3, extra: true }, { id: 'day.film', name: 'See a film', len: 10, in: [H(18), H(22)], skip: 5, extra: true }];
+if (!exp7.get('day.own')) exp7.set('day.own', OWN);
 if (exp7.get('day.start') === undefined) exp7.set('day.start', H(8));
-const s = document.getElementById('s'); let last = 0;
+const s = document.getElementById('s'); let last = 0, todo = [], none = null;
 const time = n => ((n >> 2) + 11) % 12 + 1 + ':' + String(n % 4 * 15).padStart(2, '0') + (n >= 48 ? ' PM' : ' AM');
+exp7.app('todo').watch('todo.items', (items, why) => {
+  none = why || null;
+  if (!why) todo = (items || []).filter(t => !t.done).map(t => ({ id: t.id, name: t.name, len: Math.ceil(t.min / 15), in: [H(t.from || 8), H(t.to || 22)], after: t.after, skip: t.must ? undefined : 2, todo: true }));
+  plan();
+});
 async function plan() {
-  const me = ++last, tasks = (exp7.get('day.tasks') || []).filter(t => t.on), start = exp7.get('day.start'), was = (exp7.get('day.plan') || {}).at || {}, jobs = {};
-  if (!tasks.length) return;
+  const me = ++last, tasks = (exp7.get('day.own') || []).filter(t => t.on).concat(todo), start = exp7.get('day.start'), was = (exp7.get('day.plan') || {}).at || {}, keep = exp7.get('day.keep') || {}, jobs = {};
+  if (!tasks.length) return exp7.set('day.plan', { at: {}, out: [], tasks: [] });
   for (const t of tasks) {
-    const j = jobs[t.id] = { length: t.len, uses: { me: 1 }, windows: [t.in || [H(8), H(22)]], after: (t.after || []).filter(k => tasks.some(o => o.id === k)) };
-    if (t.skip) j.skip = t.skip;
-    if (t.keep !== undefined) j.pin = t.keep; else if (t.pin !== undefined) j.pin = t.pin; else if (was[t.id]) j.was = { start: was[t.id][0] };
+    const j = jobs[t.id] = { length: t.len, uses: { me: 1 }, windows: [t.in || [H(8), H(22)]], after: tasks.some(o => o.id === t.after) ? [t.after] : [] };
+    if (t.pin !== undefined) j.pin = t.pin; else if (keep[t.id] !== undefined) j.pin = keep[t.id]; else if (was[t.id]) j.was = { start: was[t.id][0] };
+    if (t.skip && !tasks.some(o => o.after === t.id)) j.skip = t.skip;
   }
   const a = await exp7.ask('schedule', { slots: 96, free: { me: [[start, H(22), 1]] }, jobs, early: true });
   if (me !== last) return;                                  /* something changed since: a newer question is on its way */
-  if (a.why) { const no = tasks.filter(t => new RegExp('(for|,) ' + t.id + '\\b').test(a.why)).map(t => t.name); s.className = 'no'; s.textContent = no.length ? 'That can’t be done: no room for ' + no.join(', ') + '. The last plan stays.' : 'No plan: ' + a.why + '.'; return; }
+  if (a.why) { const no = tasks.filter(t => (a.why.split('no place for ')[1] || '').split(/, | and /).includes(t.id)).map(t => t.name); s.className = 'no'; s.textContent = no.length ? 'That can’t be done: no room for ' + no.join(', ') + '. The last plan stays.' : 'No plan: ' + a.why + '.'; return; }
   const at = {}, out = []; for (const t of tasks) { const p = a.jobs[t.id]; if (p.skipped) out.push(t.id); else at[t.id] = [p.start, p.end]; }
-  exp7.set('day.plan', { at, out }); const end = Math.max(...Object.values(at).map(p => p[1]));
-  s.className = ''; s.textContent = Object.keys(at).length + ' things, done by ' + time(end) + '.' + (out.length ? ' ' + out.length + (out.length > 1 ? ' don’t fit.' : ' doesn’t fit.') : ' All of it fits.');
+  exp7.set('day.plan', { at, out, tasks: tasks.map(t => ({ id: t.id, name: t.name, fixed: t.pin !== undefined, todo: t.todo === true })) }); const end = Math.max(...Object.values(at).map(p => p[1]));
+  s.className = none ? 'no' : ''; s.textContent = none ? 'Without your To do list: ' + none + '.' : Object.keys(at).length + ' things, done by ' + time(end) + '.' + (out.length ? ' ' + out.length + (out.length > 1 ? ' don’t fit.' : ' doesn’t fit.') : ' All of it fits.');
 }
-exp7.watch('day.tasks', plan); exp7.watch('day.start', plan);
+exp7.watch('day.own', plan); exp7.watch('day.keep', plan); exp7.watch('day.start', plan);
 </script>

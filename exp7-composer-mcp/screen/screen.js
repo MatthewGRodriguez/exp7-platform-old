@@ -6,14 +6,14 @@
  * the result the chat holds. Send waits for the save, then posts a message naming the boxes to build. */
 (function () {
   'use strict';
-  var G = globalThis.Exp7ComposerGeometry, Md = globalThis.Exp7ComposerModel, Lk = globalThis.Exp7ComposerLink, Pc = globalThis.Exp7ComposerPieces, M = globalThis.Exp7McpApps;
+  var G = globalThis.Exp7ComposerGeometry, Md = globalThis.Exp7ComposerModel, Lk = globalThis.Exp7ComposerLink, Pc = globalThis.Exp7ComposerPieces, Ap = globalThis.Exp7ComposerApps, M = globalThis.Exp7McpApps;
   var $ = function (id) { return document.getElementById(id); };
   /* bound driven: inline the composer is this tall; fullscreen it is the window. PANEL: the panel's width beside the artboard */
   var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600, ASK_MS = 3000, ASK_FOR = 30 * 60000, DATA_MS = 400, TAP = 'Tap the layout to edit it.', DRAG = 'Drag a box to move it. Changes save as you make them.';
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
     asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, pushing: false, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {}, at: {}, taken: [], fails: {} };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.19.0' }, {}, { autoResize: true });
+  var app = new M.App({ name: 'Exp7 composer', version: '0.20.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
@@ -108,7 +108,7 @@
   }
   /* show(read): a file read afresh, with nothing of ours waiting */
   function show(read) {
-    st.drag = null; st.wait = []; st.undo = []; st.gone = null; st.typing = null; take1(read); st.layout = read.layout; var other = st.open !== read.layout.id || !st.drawn; st.drawn = true; if (other) { st.sel = null; st.watch = null; st.page = ''; } st.open = read.layout.id;
+    st.drag = null; st.wait = []; st.undo = []; st.gone = null; st.typing = null; take1(read); st.layout = read.layout; var other = st.open !== read.layout.id || !st.drawn; st.drawn = true; if (other) { alone(); st.sel = null; st.watch = null; st.page = ''; } st.open = read.layout.id;
     turn(st.page); if ((other || st.sel) && !selBoxes().length) st.sel = first1();
     $('make').hidden = true; $('main').hidden = false; ['newIt', 'undo', 'preview', 'mode', 'send'].forEach(function (i) { $(i).hidden = false; });
     draw(); layouts(); say(leftOut() || (glance() ? TAP : DRAG), st.failed.length > 0);
@@ -234,11 +234,11 @@
       function (e) { storing = null; keys.forEach(function (k) { (st.dirty[id] = st.dirty[id] || {})[k] = true; }); say('The shared data is not saved yet: ' + e.message, true); });
     return storing;
   }
-  function changed(key) { var id = st.layout.id; if (st.shut[id]) return; (st.dirty[id] = st.dirty[id] || {})[key] = true; if (!storeAt) storeAt = setTimeout(store, DATA_MS); }
+  function changed(key, of) { var id = of || st.layout.id; if (st.shut[id]) return; (st.dirty[id] = st.dirty[id] || {})[key] = true; if (!storeAt) storeAt = setTimeout(store, DATA_MS); }
   function frames() { return Array.prototype.map.call($('stage').querySelectorAll('.result > iframe'), function (f) { return { id: f.closest('.box').dataset.id, win: f.contentWindow }; }); }
   window.addEventListener('message', function (ev) {
     var m = ev.data; if (!st.layout || !m || typeof m !== 'object' || typeof m.exp7 !== 'string') return;
-    var all = frames(), from = all.filter(function (f) { return f.win === ev.source; })[0]; if (!from) return;
+    var all = frames(), from = all.filter(function (f) { return f.win === ev.source; })[0]; if (!from) return besideSaid(ev.source, m);
     function no(why) { say(Md.boxOf(st.layout, from.id).name + ': ' + why + '.', true); }
     function post(f, x) { f.win.postMessage(x, '*'); }
     if (m.exp7 === 'failed') { var of = Md.boxOf(st.layout, m.of); failed(of && of.by === from.id ? of.id : from.id, String(m.why)); return; }
@@ -256,13 +256,45 @@
       if (!s) no(g ? 'there is no state ' + String(m.state) + ' of ' + g.name : 'there is no group ' + String(m.group) + ' in this layout'); else if (st.preview) { take(true); show1(g, s.id, from.id); draw(); }
     } else if (m.exp7 === 'ask') {
       /* the server has the platform's planner (src/planner.ts); what is asked and answered is the box's, and the agent sees none of it */
-      tool('ask_exp7', { what: String(m.what), value: m.value }).then(function (r) { return r.isError ? { why: text(r) } : r.structuredContent.answer; }, function () { return { why: 'the composer\'s server did not answer' }; })
-        .then(function (a) { post(from, { exp7: 'answer', n: m.n, answer: a }); });
+      askExp7(m, function (a) { post(from, a); });
+    } else if (m.exp7 === 'offer' || m.exp7 === 'lend') {
+      /* for other apps, when this one is beside them */
+    } else if (Ap.reach(m, st.layout.id, beside, function (a) { post(from, a); })) {
+      /* another app, below */
     } else if (m.exp7 === 'page') {
       if (Md.pages(st.layout).indexOf(m.page) < 0) no('there is no page ' + String(m.page) + ' in this layout');
       else if (st.preview && m.page !== st.page && Md.pageOf(Md.boxOf(st.layout, from.id)) === st.page) { take(true); st.gone = null; turn(m.page); draw(); }
     }
   });
+  function askExp7(m, reply) { tool('ask_exp7', { what: String(m.what), value: m.value }).then(function (r) { return r.isError ? { why: text(r) } : r.structuredContent.answer; }, function () { return { why: 'the composer\'s server did not answer' }; }).then(function (a) { reply({ exp7: 'answer', n: m.n, answer: a }); }); }
+  /* ---- another layout that this one works with (apps.js): it runs out of sight as the app it would be, with its own shared data, till another layout is opened ---- */
+  var others = { all: {}, run: [] };
+  function alone() { others = { all: {}, run: [] }; $('beside').textContent = ''; }
+  function beside(id) {
+    var L = st.layout, now = others; function no(why) { delete now.all[id]; return { why: why }; }
+    if (id === L.id) return Promise.resolve({ why: 'that is this app' });
+    if (!L.boxes.some(function (b) { var c = Lk.own(st.results, b.id) && st.results[b.id].kind === 'html' && builtFor(b); return !!c && Ap.uses(c).indexOf(id) >= 0; })) return Promise.resolve({ why: 'an app is named outright, as in exp7.app(\'todo\')' });
+    return now.all[id] || (now.all[id] = Promise.all([tool('read_app', { layout: id }), tool('read_data', { layout: id })]).then(function (r) {
+      if (others !== now) return no('another layout was opened'); if (r[0].isError) return no(text(r[0])); if (r[1].isError) return no('the shared data of ' + id + ' did not read: ' + text(r[1]));
+      if (!st.dirty[id]) st.data[id] = r[1].structuredContent.data; var app = r[0].structuredContent.app, g = { id: id, app: app, frames: [] };
+      g.desk = Ap.desk(function () { return st.data[id]; }, function (box, m) { g.frames.forEach(function (f) { if (f.b.id === box) f.el.contentWindow.postMessage(m, '*'); }); }); now.run.push(g);
+      app.boxes.forEach(function (b) { if (b.kind !== 'html') return; var m = document.createElement('iframe'); g.frames.push({ b: b, el: m }); m.setAttribute('sandbox', 'allow-scripts'); m.tabIndex = -1; m.title = app.name + ', ' + b.name; m.style.width = b.box.w + 'px'; m.style.height = b.box.h + 'px'; m.srcdoc = Lk.wrap(b.content, b.id, st.data[id]); $('beside').appendChild(m); });
+      return { desk: g.desk };
+    }).then(null, function (e) { return no(e.message); }));
+  }
+  function besideSaid(src, m) {
+    var g = others.run.filter(function (g) { return g.frames.some(function (f) { return f.el.contentWindow === src; }); })[0]; if (!g) return;
+    var from = g.frames.filter(function (f) { return f.el.contentWindow === src; })[0], d = st.data[g.id]; function post(f, x) { f.el.contentWindow.postMessage(x, '*'); }
+    function no(why) { say(g.app.name + ', ' + from.b.name + ': ' + why + '.', true); }
+    if (m.exp7 === 'hello') { post(from, { exp7: 'data', data: d }); post(from, { exp7: 'seen', seen: false }); (g.app.groups || []).forEach(function (x) { if (x.id === from.b.group) post(from, { exp7: 'got', name: 'state', value: x.states[0], from: from.b.id }); }); }
+    else if (m.exp7 === 'failed') no('it fails: ' + String(m.why));
+    else if (m.exp7 === 'set') {
+      var next = Lk.set(d, m), bad = typeof next === 'string'; if (bad) no(next + ', so it was not set'); else if (!Md.same(next, d)) { d = st.data[g.id] = next; changed(m.key, g.id); g.desk.moved(); }
+      var there = typeof m.key === 'string' && Lk.own(d, m.key); g.frames.forEach(function (f) { if (f === from || !bad) post(f, { exp7: 'set', key: m.key, there: there, value: there ? d[m.key] : undefined, yours: f === from }); });
+    } else if (m.exp7 === 'send') g.frames.forEach(function (f) { if (f.b.id === m.to || (typeof m.to === 'string' && f.b.group === m.to)) post(f, { exp7: 'got', name: m.name, value: m.value, from: from.b.id }); });
+    else if (m.exp7 === 'ask') askExp7(m, function (a) { post(from, a); });
+    else if (!g.desk.hear(from.b.id, m)) Ap.reach(m, g.id, function () { return Promise.resolve({ why: 'nothing here reaches another app' }); }, function (a) { post(from, a); });
+  }
   /* the picked box's handles: 4 corners, and a round one to turn it, inside its bottom edge (under it when the box is short) */
   function gizmo() {
     var b = st.preview || st.pushing || glance() ? undefined : selBox(), g = $('gizmo'); g.hidden = !b; if (!b) return;
