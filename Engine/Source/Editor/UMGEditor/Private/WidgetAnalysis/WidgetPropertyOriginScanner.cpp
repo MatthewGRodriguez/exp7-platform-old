@@ -51,6 +51,11 @@ namespace
 		return PropertyNameFilter.IsEmpty() || PropertyNameFilter == PropertyName.ToString();
 	}
 
+	bool PassesWidgetNameFilter(FName WidgetName, const FString& WidgetNameFilter)
+	{
+		return WidgetNameFilter.IsEmpty() || WidgetNameFilter == WidgetName.ToString();
+	}
+
 	void AddClassDefaultAndArchetypeOrigins(UWidget* Widget, const FProperty* Property, bool bIsNamedSlotContent,
 		bool bIncludeArchetypeEntry, TArray<FWidgetPropertyOverrideEntry>& OutOrigins)
 	{
@@ -177,7 +182,7 @@ namespace
 			{
 				Resolved.Add(VariantClass);
 			}
-			// Outside a package save, a variant class in an unmounted plugin may fail to load and is skipped.
+			// When finds are allowed, a variant class in an unmounted plugin may fail to load and is skipped.
 		}
 
 		return Resolved;
@@ -257,9 +262,10 @@ namespace
 		}
 	}
 
+	// Widgets the name filter excludes are skipped before their variant classes are resolved, which can raise a script error.
 	void ScanClassDefaultArchetypeAndVariantOrigins(const UWidgetBlueprint* WidgetBlueprint,
 		const TSet<TPair<FName, FName>>& GraphCoveredWidgetProperties, const FString& PropertyNameFilter,
-		TArray<FWidgetPropertyOverrideEntry>& OutOrigins)
+		const FString& WidgetNameFilter, TArray<FWidgetPropertyOverrideEntry>& OutOrigins)
 	{
 		const UWidgetTree* WidgetTree = WidgetBlueprint->WidgetTree;
 		TArray<UWidget*> AllWidgets;
@@ -269,7 +275,7 @@ namespace
 
 		for (UWidget* Widget : AllWidgets)
 		{
-			if (!Widget)
+			if (!Widget || !PassesWidgetNameFilter(Widget->GetFName(), WidgetNameFilter))
 			{
 				continue;
 			}
@@ -313,7 +319,7 @@ namespace
 }
 
 TArray<FWidgetPropertyOverrideEntry> FWidgetPropertyOriginScanner::ScanOrigins(const UWidgetBlueprint* WidgetBlueprint,
-	const TSet<TPair<FName, FName>>& GraphCoveredWidgetProperties, const FString& PropertyNameFilter)
+	const TSet<TPair<FName, FName>>& GraphCoveredWidgetProperties, const FString& PropertyNameFilter, const FString& WidgetNameFilter)
 {
 	TArray<FWidgetPropertyOverrideEntry> Origins;
 	if (!WidgetBlueprint || !WidgetBlueprint->WidgetTree)
@@ -330,7 +336,7 @@ TArray<FWidgetPropertyOverrideEntry> FWidgetPropertyOriginScanner::ScanOrigins(c
 		bReachedTreeOwner |= Blueprint == TreeOwner;
 		if (bReachedTreeOwner && Blueprint->WidgetTree)
 		{
-			ScanClassDefaultArchetypeAndVariantOrigins(Blueprint, GraphCoveredWidgetProperties, PropertyNameFilter, Origins);
+			ScanClassDefaultArchetypeAndVariantOrigins(Blueprint, GraphCoveredWidgetProperties, PropertyNameFilter, WidgetNameFilter, Origins);
 		}
 		ScanLegacyBindingOrigins(Blueprint, GraphCoveredWidgetProperties, PropertyNameFilter, Origins);
 	}

@@ -205,6 +205,7 @@ namespace
 		}
 
 		// Searching the conversion functions refreshes them, which finds packages and loads classes, so none is searched for during a save.
+		// Both entry points refuse during garbage collection; that message is kept for any other caller.
 		if (!UE::IsFindObjectAllowed())
 		{
 			Entry.Fixability = EWidgetConnectionFixability::Unknown;
@@ -439,6 +440,21 @@ namespace
 		return Narrowed;
 	}
 
+	// Mapping reads a Widget Blueprint's parent Views as well as its own, and PreSave may have changed any of them whose
+	// package is saving, on this thread or another. Returns the nearest one, or nullptr.
+	const UWidgetBlueprint* FindSavingWidgetBlueprintInChain(const UWidgetBlueprint* WidgetBlueprint)
+	{
+		for (const UWidgetBlueprint* Current = WidgetBlueprint; Current;
+			Current = Cast<UWidgetBlueprint>(UBlueprint::GetBlueprintFromClass(Current->ParentClass)))
+		{
+			if (UE::IsSavingPackage(Current->GetPackage()))
+			{
+				return Current;
+			}
+		}
+		return nullptr;
+	}
+
 	// Whether WidgetBlueprint's MVVM View has a ViewModelClass context, including one inherited from a parent Widget Blueprint
 	// as NarrowToViewModelClass does.
 	bool DeclaresViewModelClass(const UWidgetBlueprint* WidgetBlueprint, const UClass* ViewModelClass)
@@ -630,13 +646,21 @@ namespace
 				{
 					ReferencingWidgetBlueprint = Cast<UWidgetBlueprint>(Asset.GetAsset());
 				}
-				// PreSave may have changed a Widget Blueprint whose own package is saving, on this thread or another, and
-				// resolving its bindings can write fix-ups into it.
-				if (ReferencingWidgetBlueprint && UE::IsSavingPackage(ReferencingWidgetBlueprint->GetPackage()))
+				// Resolving a binding can also write fix-ups into the Widget Blueprint that declares it.
+				if (const UWidgetBlueprint* SavingBlueprint = ReferencingWidgetBlueprint ? FindSavingWidgetBlueprintInChain(ReferencingWidgetBlueprint) : nullptr)
 				{
-					UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-						TEXT("GetViewModelConnectionMap: Widget Blueprint %s cannot be read while its package is saving; retry when the save finishes"),
-						*Asset.GetSoftObjectPath().ToString()));
+					if (SavingBlueprint == ReferencingWidgetBlueprint)
+					{
+						UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+							TEXT("GetViewModelConnectionMap: Widget Blueprint %s cannot be read while its package is saving; retry when the save finishes"),
+							*Asset.GetSoftObjectPath().ToString()));
+					}
+					else
+					{
+						UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+							TEXT("GetViewModelConnectionMap: Widget Blueprint %s cannot be read while the package of its ancestor %s is saving; retry when the save finishes"),
+							*Asset.GetSoftObjectPath().ToString(), *SavingBlueprint->GetPathName()));
+					}
 					OutWidgets.SetNum(WidgetCountBeforeMapping);
 					return true;
 				}
