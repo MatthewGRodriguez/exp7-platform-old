@@ -259,6 +259,14 @@
       var next = op.on ? has.concat([op.name]) : has.filter(function (n) { return n !== op.name; });
       return put(G, L, op.id, function (x) { return next.length ? Object.assign({}, x, { images: next }) : without(x, 'images'); });
     },
+    /* groupimage { group, name, on, from }: a reference image on or off a group, for all its boxes together. from: off the ones of the box it was made of */
+    groupimage: function (G, L, op) {
+      var g = groupOf(L, op.group); if (!g) return 'that group is gone';
+      var own = g.images || [], old = (g.from && g.from.images) || [], has = op.from ? old : own, off = has.filter(function (n) { return n !== op.name; });
+      if (op.on) { if (own.concat(old).indexOf(op.name) >= 0) return L; if (own.length + old.length >= IMAGES) return 'a group has at most ' + IMAGES + ' reference images'; off = own.concat([op.name]); } else if (off.length === has.length) return L;
+      var next = op.from ? Object.assign({}, g, { from: off.length ? Object.assign({}, g.from, { images: off }) : without(g.from, 'images') }) : off.length ? Object.assign({}, g, { images: off }) : without(g, 'images');
+      return Object.assign({}, L, { groups: L.groups.map(function (x) { return x === g ? next : x; }) });
+    },
     /* ask { id, at, text }: one more change asked for, the at-th (0 first). unask { id, at, text }: that one taken back */
     ask: function (G, L, op) {
       var b = boxOf(L, op.id); if (!b) return 'that box is gone';
