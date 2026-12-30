@@ -26,8 +26,12 @@ export const GEOMETRY_FILE = fileURLToPath(new URL('./composer-geometry.js', imp
 /* loadGeometry() -> the functions, or a thrown error saying the build is missing (the server does not start without them) */
 export async function loadGeometry(): Promise<Geometry> {
   if (!fs.existsSync(GEOMETRY_FILE)) throw new Error(GEOMETRY_FILE + ' is missing: run npm run build');
-  await import(new URL('./composer-geometry.js', import.meta.url).href);
+  await import(new URL('./composer-geometry.js', import.meta.url).href); await import(new URL('./composer-model.js', import.meta.url).href);
   const G = (globalThis as { Exp7ComposerGeometry?: Geometry }).Exp7ComposerGeometry;
   if (!G) throw new Error(GEOMETRY_FILE + ' did not set Exp7ComposerGeometry: run npm run build');
   return G;
 }
+/* what the server uses of the screen's own model (screen/model.js, copied to dist/composer-model.js): the one change the agent can make to a layout */
+export interface Part { name: string; box: { x: number; y: number; w: number; h: number }; brief: string }
+export interface Model { split(l: unknown, b: unknown, boxes: Part[], taken: string[]): { do: string; id: string; boxes: { id: string }[] }; run(G: Geometry, l: unknown, op: unknown): unknown }
+export function model(): Model { const m = (globalThis as { Exp7ComposerModel?: Model }).Exp7ComposerModel; if (!m) throw new Error('composer-model.js is missing: run npm run build'); return m; }

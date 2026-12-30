@@ -45,5 +45,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const out = build(), file = path.join(ROOT, 'dist/composer.html');
   fs.writeFileSync(file, out);
   fs.copyFileSync(path.join(ROOT, 'screen/geometry.js'), path.join(ROOT, 'dist/composer-geometry.js'));
+  fs.copyFileSync(path.join(ROOT, 'screen/model.js'), path.join(ROOT, 'dist/composer-model.js'));
   console.log('wrote dist/composer.html (' + out.length + ' bytes)');
 }

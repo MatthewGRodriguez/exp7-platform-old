@@ -93,6 +93,11 @@ export async function layerLayouts(load, file) {
     C.ok('fill on the artboard\'s own size is the artboard', r(p.bar) === '0,0,600,100' && r(p.main) === '0,100,600,1100' && r(p.foot) === '0,1200,600,100' && r(p.right) === '450,150,100,50');
     C.ok('a wider, lower window: bars keep their height, what is between them takes the rest, a side box keeps its side', r(q.bar) === '0,0,1000,100' && r(q.main) === '0,100,1000,600' && r(q.foot) === '0,700,1000,100' && r(q.left) === '50,150,100,50' && r(q.right) === '850,150,100,50');
     C.ok('a notch: the bar is taller by it, the foot too, and what is between starts lower', r(n.bar) === '0,0,600,160' && r(n.main) === '0,160,600,1010' && r(n.foot) === '0,1170,600,130' && r(n.left) === '50,210,100,50');
+    /* 1.8.227: a low window, for a person's app: boxes down the middle get their share of the height; bars and what is between them stay as they were */
+    const sq = [h.fill(1000, 800, 0.5, z), h.fill(1000, 800, 0.5, z, true)].map(o => JSON.stringify(o)); C.ok('squeezed, a page of bars and what is between them is as it was', sq[0] === sq[1]);
+    const mids = app({ boxes: [b('title', 100, 400, 1000, 200), b('list', 100, 700, 1000, 700), b('buy', 300, 1500, 600, 200), b('back', 0, 0, 1200, 2600)] }); delete mids.pages; const m = A.host(Object.assign(mk('div'), { ownerDocument: doc }), read(mids), {}, { changed() {}, said() {}, turned() {} });
+    const loose = m.fill(1000, 520, 0.5, z), low = m.fill(1000, 520, 0.5, z, true), tall = m.fill(600, 1300, 0.5, z, true); const over = o => o.title.top + o.title.height > o.list.top + 0.01 || o.list.top + o.list.height > o.buy.top + 0.01 || o.list.height < 1;
+    C.ok('boxes down the middle of a low window stay apart, in order, each at its share of the height', over(loose) && !over(low) && Math.abs(low.list.height - 140) < 0.01 && Math.abs(low.title.top - 80) < 0.01 && r(low.back) === '0,0,1000,520' && r(tall.list) === '50,350,500,350', JSON.stringify(low));
     const tiny = h.fill(100, 100, 0.5, z); C.ok('no box is ever less than nothing', Object.keys(tiny).every(k => tiny[k].width >= 0 && tiny[k].height >= 0)); }
   return C;
 }

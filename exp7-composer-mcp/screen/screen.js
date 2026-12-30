@@ -9,11 +9,11 @@
   var G = globalThis.Exp7ComposerGeometry, Md = globalThis.Exp7ComposerModel, Lk = globalThis.Exp7ComposerLink, M = globalThis.Exp7McpApps;
   var $ = function (id) { return document.getElementById(id); };
   /* bound driven: inline the composer is this tall; fullscreen it is the window. PANEL: the panel's width beside the artboard */
-  var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, SIDE = 8, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600, ASK_MS = 3000, ASK_FOR = 30 * 60000, DATA_MS = 400, TAP = 'Tap the layout to edit it.', DRAG = 'Drag a box to move it. Changes save as you make them.';
+  var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600, ASK_MS = 3000, ASK_FOR = 30 * 60000, DATA_MS = 400, TAP = 'Tap the layout to edit it.', DRAG = 'Drag a box to move it. Changes save as you make them.';
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
-    asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, pushing: false, split: null, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {} };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.12.0' }, {}, { autoResize: true });
+    asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, pushing: false, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {} };
+  var app = new M.App({ name: 'Exp7 composer', version: '0.13.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
@@ -58,7 +58,7 @@
     var notes = st.notes; st.notes = [];
     if (notes.length) { st.sendNext = st.pushNext = false; say('Not saved: ' + notes.join('; ') + '. This is the layout as it is now.', true); return; }
     if (st.pushNext) { st.pushNext = false; push(); return; }
-    if (st.sendNext) { var only = st.sendNext; st.sendNext = false; send(only === true ? undefined : only); return; }
+    if (st.sendNext) { var only = st.sendNext; st.sendNext = false; if (typeof only === 'object') splitIt(only.split); else send(only === true ? undefined : only); return; }
     var none = Md.noBrief(st.layout), n = none.length === 1 ? called(none[0]) + ' still needs a brief.' : none.length ? none.length + ' boxes still need a brief.' : '';
     say(['Saved.', n, leftOut()].filter(Boolean).join(' '), st.failed.length > 0);
   }
@@ -111,7 +111,7 @@
     var beside = Math.min(W - 220 - 32, (midH - 32) * ratio), under = Math.min(W - 32, (midH - 104 - 32) * ratio), sheet = st.phone && full && (typing || W - 220 < 120 || under > beside), stacked = !sheet && !(st.phone && full) && (W < 440 || (ratio > 0.8 && W < WIDE));
     C.toggle('touch', st.phone); C.toggle('glance', look);
     document.documentElement.style.overflow = full ? 'hidden' : '';
-    var inPanel = st.phone && full, app0 = $('app'); app0.className = (full ? 'full' : '') + (sheet ? ' sheet' : inPanel ? ' side' : '') + (sheet && (st.up || typing) ? ' up' : '') + (typing ? ' typing' : '') + (inPanel ? ' phone' : '') + (changing() || st.pushing || splitting() ? ' changing' : '') + (splitting() ? ' splitting' : '');
+    var inPanel = st.phone && full, app0 = $('app'); app0.className = (full ? 'full' : '') + (sheet ? ' sheet' : inPanel ? ' side' : '') + (sheet && (st.up || typing) ? ' up' : '') + (typing ? ' typing' : '') + (inPanel ? ' phone' : '') + (changing() || st.pushing ? ' changing' : '');
     app0.style.height = ((stacked || look) && !full ? 'auto' : H + n.top + (keys ? 0 : n.bottom) + 'px'); app0.style.padding = full ? n.top + 'px ' + n.right + 'px ' + (keys ? 0 : n.bottom) + 'px ' + n.left + 'px' : '';
     app0.style.transform = keys && v.offsetTop ? 'translateY(' + v.offsetTop + 'px)' : '';
     $('main').className = stacked ? 'stacked' : ''; $('main').style.flexDirection = sheet ? 'column' : '';
@@ -124,7 +124,7 @@
     $('left').style.width = left + 'px'; $('stage').style.flex = stacked || look ? 'none' : ''; $('stage').style.height = stacked || look ? Math.round(Math.min(look ? 420 : 480, (left - 32) / ratio + 32)) + 'px' : '';
   }
   function draw() {
-    if (!st.layout) return; if (!splitting()) st.split = null;
+    if (!st.layout) return;
     /* what the panel holds gives it its height on a phone, so it is filled before the artboard is measured */
     shape(); edit();
     var L = st.layout, stage = $('stage'), f = st.frame = Md.boardFrame(G, L, stage.clientWidth, stage.clientHeight), a = G.boardRect(L.board);
@@ -141,14 +141,7 @@
       e.className = 'box' + (Md.pageOf(b) === st.page ? '' : ' away') + (picked.indexOf(b.id) >= 0 ? ' picked' : ''); e.style.zIndex = i + 1; e.firstChild.textContent = b.name; at(e, shown(b)); result(e, b);
     });
     Object.keys(old).forEach(function (k) { old[k].remove(); });
-    cuts(); gizmo(); list(); pageRow(); numbers();
-  }
-  /* cuts(): the boxes a split would make, drawn on the box while it is asked how many */
-  function cuts() {
-    var b = splitting(), old = $('stage').querySelector('.cuts'); if (old) old.remove(); if (!b) return;
-    var d = document.createElement('div'), x = b.box, e = Array.prototype.filter.call($('stage').querySelectorAll('.box'), function (e) { return e.dataset.id === b.id; })[0]; d.className = 'cuts';
-    Md.parts(G, Object.assign({}, x, { x: 0, y: 0, turn: 0 }), st.split.across, st.split.down).forEach(function (p) { var i = document.createElement('i'); Object.assign(i.style, { left: p.x / x.w * 100 + '%', top: p.y / x.h * 100 + '%', width: p.w / x.w * 100 + '%', height: p.h / x.h * 100 + '%' }); d.appendChild(i); });
-    e.appendChild(d);
+    gizmo(); list(); pageRow(); numbers();
   }
   /* shown(b): where the box is, or where the drag has it */
   function shown(b) { var d = st.drag && st.drag.boxes.filter(function (x) { return x.id === b.id; })[0]; return d ? d.to : b.box; }
@@ -250,7 +243,7 @@
         var p = button('pick', b.name, function () { pick({ box: b.id }); }); p.dataset.key = 'box ' + b.id; p.setAttribute('aria-pressed', String(on)); row.appendChild(p);
         if (off) { var k = button('plain', 'Bring back', function () { change({ do: 'move', boxes: [{ id: b.id, was: b.box, to: Md.back(G, st.layout, b) }] }); }); k.dataset.key = 'back ' + b.id; row.appendChild(k); }
         else {
-          var is = Md.state(b, st.asks, st.results, st.changes), t = is === 'none' ? 'No brief' : st.watch && st.watch.ids.indexOf(b.id) >= 0 && is !== 'built' ? 'Building…' : is === 'change' ? 'Change waiting' : is === 'old' ? 'Brief changed' : '';
+          var is = Md.state(b, st.asks, st.results, st.changes), t = st.watch && st.watch.split === b.id ? 'Splitting…' : is === 'none' ? 'No brief' : st.watch && st.watch.ids.indexOf(b.id) >= 0 && is !== 'built' ? 'Building…' : is === 'change' ? 'Change waiting' : is === 'old' ? 'Brief changed' : '';
           if (t) { var s = document.createElement('span'); s.textContent = t; row.appendChild(s); }
         }
         box.appendChild(row);
@@ -284,7 +277,7 @@
     $('briefLabel').textContent = b ? 'Brief' : g ? 'Brief for the whole group' : 'Brief for page ' + (Md.pages(st.layout).indexOf(st.page) + 1);
     if (b || g) fill($('boxName'), (b || g).name);
     fill($('brief'), b ? b.brief : g ? g.brief || '' : Md.pageBrief(st.layout, st.page)); if (b) images(b); else if (g && g.from && g.from.images) images({ id: g.from.box, images: g.from.images }, true);
-    $('pushField').hidden = !st.pushing; asking(); var c = changing(); $('changeIt').hidden = !b || !Lk.own(st.results, b.id); $('changeField').hidden = !c; if (c) asked(c);
+    $('pushField').hidden = !st.pushing; var c = changing(); $('changeIt').hidden = !b || !Lk.own(st.results, b.id); $('changeField').hidden = !c; if (c) asked(c);
   }
   /* ---- Change this: what to have different in a built box, sent for that box alone. Its words are kept, box by box, till they are sent ---- */
   function changing() { var b = selBox(); return b && st.changing === b.id && !st.preview && !glance() && Lk.own(st.results, b.id) ? b : null; }
@@ -319,26 +312,17 @@
     if (!st.picking) return; var e = ev.target.closest('.box'), b = e && Md.boxOf(st.layout, e.dataset.id); if (!b) return;
     ev.stopImmediatePropagation(); if (Lk.own(st.results, b.id)) begin(b, true); else say('Nothing is built in ' + b.name + ' yet.', true);
   });
-  /* ---- Split into boxes: the picked box becomes a group of boxes that fill its place. It asks how many each way, and shows the cuts ---- */
-  function splitting() { var b = selBox(); return b && st.split && st.split.id === b.id && !st.preview && !glance() ? b : null; }
-  /* room(b): how many it can be at most, each way and in all */
-  function room(b) { return { across: Math.min(SIDE, Math.floor(b.box.w / 20)), down: Math.min(SIDE, Math.floor(b.box.h / 20)), all: G.MAX - st.layout.boxes.length + 1 }; }
-  function asking() {
-    var b = splitting(); $('splitField').hidden = !b; if (!b) return; var s = st.split, m = room(b), n = s.across * s.down;
-    ['across', 'down'].forEach(function (k) { $(k).textContent = s[k]; $(k + 'Less').disabled = s[k] < 2; $(k + 'More').disabled = s[k] >= m[k] || n / s[k] * (s[k] + 1) > m.all; });
-    $('splitGo').disabled = n < 2; $('splitGo').textContent = n < 2 ? 'Split' : 'Split into ' + n;
-    $('splitNote').textContent = b.group !== undefined ? 'The new boxes stay in its group.' : b.name + ' becomes a group' + (b.brief.trim() || b.changes ? ', and its brief is for the whole group' : '') + '. Each new box gets a brief of its own.' + (Lk.own(st.results, b.id) ? ' What is built is not shown any more, but it is kept for building the new boxes from.' : '');
-  }
+  /* ---- Split into boxes: the agent makes a group of boxes of what is in the picked one. Nothing is asked here: one press, and the message goes ---- */
   $('split').addEventListener('click', function () {
-    take(true); var b = selBox(); if (!b) return; var m = room(b), wide = b.box.w > b.box.h; st.changing = null; st.pushing = false; st.grouping = false; st.up = true;
-    st.split = { id: b.id, across: wide && m.across > 1 ? 2 : 1, down: !wide && m.down > 1 ? 2 : 1 }; draw(); $('panel').scrollTop = 0; say('How many boxes should ' + b.name + ' be?');
+    take(true); var b = selBox(); if (!b) return; if (!b.brief.trim() && !Lk.own(st.results, b.id)) { say('There is nothing in ' + b.name + ' to split yet: give it a brief first.', true); return; }
+    if (st.saving || st.wait.length) st.sendNext = { split: b.id }; else splitIt(b.id);
   });
-  ['across', 'down'].forEach(function (k) { [['Less', -1], ['More', 1]].forEach(function (p) { $(k + p[0]).addEventListener('click', function () { if (splitting()) { st.split[k] += p[1]; draw(); } }); }); });
-  $('splitNo').addEventListener('click', function () { st.split = null; st.up = false; draw(); say('Nothing was split.'); });
-  $('splitGo').addEventListener('click', function () {
-    var b = splitting(); if (!b) return; var s = st.split, op = Md.split(st.layout, b, s.across, s.down, st.failed.map(function (f) { return f.box; }).concat(Object.keys(st.results))), into = b.group;
-    if (!change(op)) return; st.split = null; st.sel = into === undefined ? { group: op.group.id } : { box: op.ids[0] }; draw();
-  });
+  function splitIt(id) {
+    var b = Md.boxOf(st.layout, id); if (!b) return;
+    app.sendMessage({ role: 'user', content: [{ type: 'text', text: Md.splitText(st.layout, b, st.results) }] }).then(function (r) {
+      if (r && r.isError) { say('The host did not take the message.', true); return; } watch([id], id); say('Splitting ' + b.name + ' by what is in it. You can go on meanwhile.');
+    }, function (e) { say('The host did not take the message: ' + e.message, true); });
+  }
   /* ---- Push app: the layout as it is built, put in the person's app repo, from Preview. It asks once, with the name it will have there ---- */
   $('appName').maxLength = G.NAME;
   function shut() { st.pushing = false; st.up = false; st.preview = true; if (document.activeElement === $('appName')) $('appName').blur(); draw(); }
@@ -374,7 +358,7 @@
       if (change({ do: 'group', ids: gid !== undefined ? from : from.concat([sel.box]), group: into })) st.sel = { group: into.id };
       draw(); return;
     }
-    st.sel = sel; st.pushing = false; st.split = null; draw();
+    st.sel = sel; st.pushing = false; draw();
   }
   $('group').addEventListener('click', function () {
     take(); var b = selBox();
@@ -525,10 +509,11 @@
       say(r && r.isError ? 'The host did not take the message.' : 'Sent.' + (none.length ? ' Skipped, with no brief: ' + none.map(called).join(', ') + '.' : ''), !!(r && r.isError));
     }, function (e) { say('The host did not take the message: ' + e.message, true); });
   }
+  /* split: the box that is being split; when it is gone, the boxes made of it are the ones waited for, and Undo has it back */
   /* watch(ids): ask what is built until every box sent is (these, and the ones sent before that are not yet), for half an hour at most. look(): once. What changed elsewhere in the
    * layout shows too, when nothing of ours waits */
-  function watch(ids) {
-    var before = st.watch ? st.watch.ids.filter(function (id) { return ids.indexOf(id) < 0 && Md.toBuild(st.layout, st.asks, st.results, st.changes).some(function (b) { return b.id === id; }); }) : [], w = st.watch = { ids: before.concat(ids), until: Date.now() + ASK_FOR }; draw();
+  function watch(ids, split) {
+    var before = st.watch ? st.watch.ids.filter(function (id) { return ids.indexOf(id) < 0 && Md.toBuild(st.layout, st.asks, st.results, st.changes).some(function (b) { return b.id === id; }); }) : [], w = st.watch = { ids: before.concat(ids), until: Date.now() + ASK_FOR, split: split || (st.watch && st.watch.split) }; draw();
     (function again() { setTimeout(function () { if (st.watch !== w) return; if (Date.now() > w.until) { st.watch = null; draw(); return; } look().then(again); }, ASK_MS); })();
   }
   function look() {
@@ -536,8 +521,17 @@
     return tool('read_layout', { layout: id }).then(function (r) {
       if (r.isError || st.open !== id || st.asked !== asked || st.saving || st.wait.length || st.typing || st.drag) return;
       var n = r.structuredContent, w = st.watch;
-      if (n.rev !== st.rev) show(n); else if (Md.same(n.results, st.results) && Md.same(n.asks, st.asks)) return; else { take1(n); draw(); }
-      if (w && !Md.toBuild(st.layout, st.asks, st.results, st.changes).some(function (b) { return w.ids.indexOf(b.id) >= 0; })) { st.watch = null; draw(); say('Built: ' + (w.ids.length === 1 ? 'the box' : 'all ' + w.ids.length + ' boxes') + ' you sent.'); }
+      if (n.rev !== st.rev) {
+        var was = st.layout, undo = st.undo, page = st.page, sel0 = st.sel, id0 = w && w.split, made = id0 && Md.boxOf(was, id0) && !Md.boxOf(n.layout, id0) ? n.layout.boxes.filter(function (b) { return !Md.boxOf(was, b.id); }) : [];
+        show(n);
+        if (made.length) {
+          st.undo = undo.concat([{ was: was, to: n.layout, page: page }]); w.split = null; w.ids = w.ids.filter(function (i) { return i !== id0; }).concat(made.map(function (b) { return b.id; }));
+          if (sel0 && sel0.box === id0) st.sel = { group: made[0].group };
+          /* with nothing built in it, nothing is being built now: he sends the new boxes when he likes them */
+          if (!Lk.own(st.results, id0)) { w.ids = w.ids.filter(function (i) { return !made.some(function (b) { return b.id === i; }); }); if (!w.ids.length) w = st.watch = null; } draw(); say(Md.boxOf(was, id0).name + ' is ' + made.length + ' boxes now. Undo puts it back.');
+        }
+      } else if (Md.same(n.results, st.results) && Md.same(n.asks, st.asks)) return; else { take1(n); draw(); }
+      if (w && !w.split && !Md.toBuild(st.layout, st.asks, st.results, st.changes).some(function (b) { return w.ids.indexOf(b.id) >= 0; })) { st.watch = null; draw(); say('Built: ' + (w.ids.length === 1 ? 'the box' : 'all ' + w.ids.length + ' boxes') + ' you sent.'); }
     }, function () { /* the next look finds out */ });
   }
   document.addEventListener('visibilitychange', function () { if (document.hidden) store(); else if (st.layout) { look(); if (st.data[st.layout.id]) pull(st.layout.id); } });

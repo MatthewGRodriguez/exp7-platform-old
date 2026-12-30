@@ -1,14 +1,15 @@
 {
   "format": "exp7-platform-release/1",
-  "version": "1.8.226",
+  "version": "1.8.227",
   "file": "exp7-platform/exp7-platform-lean.html",
-  "sha256": "35295c223db401250a8876968ee3ae79837f7bd806a3d22396f692690244e472",
+  "sha256": "be9202245e29ce622a07f25b197063dafa59cfed59f6b48338e3098e8a174950",
   "paused": {
     "file": "exp7-platform/exp7-paused-apps.json",
     "sha256": "108a0e444ff63bec3dba8ab4d6a0f459684fa02697c310616a1fa209dc21c0dd"
   },
   "minLauncherMajor": 1,
   "contains": {
+    "1.8.227": "An app of many boxes in a low window (2026-12-29), language 15, no Rust change. A window lower than the artboard, as the Shortcuts app's is, made boxes one under another down the middle run into each other or vanish. On a page where that would happen each box now has its share of the height, and things are a little smaller; a page of bars with a list between them, and an app of one box, are as they were. For the composer's Split into boxes. The paused file is unchanged.",
     "1.8.226": "A drag in an app no longer moves the sheet it is shown in (2026-12-29), language 15, no Rust change. Matthew: \"the shortcut slides down with vertical movement that slide down could close the shortcut\". The Shortcuts app shows the platform in a sheet, and iOS moves a sheet with any drag down that nothing in the page takes, and closes it. A drag in an app is now taken once it is more than 8 pixels, unless it scrolls something, is in a field or is a pinch. A press that wobbles less still counts. The sheet's own title bar, and the platform's bar, still move it. The paused file is unchanged.",
     "1.8.225": "Your own apps fill the window (2026-12-29), language 15, no Rust change. Matthew: \"fill the window really should be default\". An app pushed from the composer has all of the window under the platform's bar, on a phone and a computer, those pushed before too: a box that covers the artboard covers the window, and each edge of any other keeps its distance from the artboard's edge it is nearer to. An app that should keep its artboard's shape says so in its file (the composer's Keep its shape, asked when it is pushed). Page numbers are not shown when the app turns its own pages, and what the backup says is in the account menu, and under the app only when it needs you. The paused file is unchanged.",
     "1.8.224": "Your own apps run in the Shortcuts app (2026-12-29), language 15, no Rust change. Matthew, with the first app pushed from the composer: \"I have to press the back button it says no apps then game after, it needs to work not in a browser\". The Shortcuts app's web view runs no script in a frame that loads something, so a person's app, which runs sealed, was a picture there. An app now runs apart, the same in every window: its code in a worker, which has no page, no way to this one or to the GitHub key, no network and no storage, on a page of its own made there; what it draws is drawn in its frame, which holds no script and nothing that runs, loads, sends or leads away, whatever the worker asks. Sound, computed styles and WebGL on a canvas made later are not there for an app. The Apps list reads the composer's apps first and says it is loading until it knows them, instead of \"No apps yet\"; with none, it says to press Push app in the composer. The paused file is unchanged.",

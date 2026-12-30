@@ -11585,15 +11585,26 @@ window.x7 = window.x7 || function (t) {
       },
       /* fill(w, h, s, safe): the artboard as a window of w x h pixels, s pixels a unit: each edge of a box keeps its distance from
        * the artboard's edge it is nearer to, so a box as wide as the artboard is as wide as the window. An edge on the artboard's own
-       * is on the window's; any other keeps clear of safe { top, right, bottom, left }, what a notch covers. -> each box's rect by id */
-      fill: function (w, h, s, safe) {
+       * is on the window's; any other keeps clear of safe { top, right, bottom, left }, what a notch covers. squeeze: see below. -> each box's rect by id */
+      fill: function (w, h, s, safe, squeeze) {
         var at = {};
-        function edge(u, whole, size, near, far) { return u * 2 <= whole ? (u > 0 ? near : 0) + u * s : size - (u < whole ? far : 0) - (whole - u) * s; }
+        function edge(u, whole, size, near, far, s) { return u * 2 <= whole ? (u > 0 ? near : 0) + u * s : size - (u < whole ? far : 0) - (whole - u) * s; }
+        function across(b, s) { var l = edge(b.x, a[2], w, safe.left, safe.right, s), r = edge(b.x + b.w, a[2], w, safe.left, safe.right, s); return { left: l, width: Math.max(0, r - l) }; }
+        function kept(b) { var t = edge(b.y, a[3], h, safe.top, safe.bottom, s), e = edge(b.y + b.h, a[3], h, safe.top, safe.bottom, s); return Object.assign(across(b, s), { top: t, height: Math.max(0, e - t) }); }
+        /* squeeze (1.8.227, a person's app): in a window lower than the artboard, boxes one under another down the middle would run into each other
+         * or vanish by that rule. A page where they do has every box at its share of the height instead, and things a little smaller, 0.7 at the
+         * least; a page where they do not (a bar, what scrolls, a foot) stays as it is */
+        var part = h / (a[3] * s), small = s * Math.max(0.7, Math.sqrt(part)), tight = {};
+        function meet(p, q, r) { return p.left < q.left + q.width - r && q.left < p.left + p.width - r && p.top < q.top + q.height - r && q.top < p.top + p.height - r; }
+        function drawn(b) { return { left: b.x, top: b.y, width: b.w, height: b.h }; }
+        if (squeeze && part < 1) app.pages.forEach(function (n) {
+          var bs = els.map(function (x) { return x.b; }).filter(function (b) { return pageOf(b) === n; }), ps = bs.map(function (b) { return kept(b.box); });
+          tight[n] = bs.some(function (b, i) { return ps[i].height < b.box.h * s * part / 2 || bs.some(function (c, j) { return j < i && !meet(drawn(b.box), drawn(c.box), 0.5) && meet(ps[i], ps[j], 0.5); }); });
+        });
         els.forEach(function (x) {
-          var b = x.b.box, l = edge(b.x, a[2], w, safe.left, safe.right), r = edge(b.x + b.w, a[2], w, safe.left, safe.right), t = edge(b.y, a[3], h, safe.top, safe.bottom), e = edge(b.y + b.h, a[3], h, safe.top, safe.bottom);
-          var p = at[x.b.id] = { left: l, top: t, width: Math.max(0, r - l), height: Math.max(0, e - t) };
+          var b = x.b.box, now = tight[pageOf(x.b)] ? small : s, p = at[x.b.id] = now === s ? kept(b) : Object.assign(across(b, now), { top: b.y * h / a[3], height: b.h * h / a[3] });
           Object.assign(x.el.style, { left: p.left + 'px', top: p.top + 'px', width: p.width + 'px', height: p.height + 'px', transform: b.turn ? 'rotate(' + b.turn + 'deg)' : '' });
-          Object.assign(x.el.firstChild.style, { position: 'absolute', left: 0, top: 0, width: p.width / s + 'px', height: p.height / s + 'px', transform: 'scale(' + s + ')' });
+          Object.assign(x.el.firstChild.style, { position: 'absolute', left: 0, top: 0, width: p.width / now + 'px', height: p.height / now + 'px', transform: 'scale(' + now + ')' });
         });
         return at;
       },
@@ -12879,7 +12890,7 @@ function layoutSaid(t){const e=slotEl("user").querySelector(".layoutSaid");if(e&
    its full width on a phone, scrolling; whole in a window */
 function layoutFit(){const r=LA.run,h=slotEl("user");if(!r||!r.host||!h)return;const page=h.querySelector(".layoutPage"),board=h.querySelector(".layoutBoard");if(!page)return;page.classList.toggle("is-fill",!r.app.keep);const W=h.clientWidth,H=h.clientHeight;if(!(W>0&&H>0))return;
  if(r.app.keep){const b=window.Exp7Composer.boardRect(r.app.board);r.host.fit(W<=500?W:Math.max(240,Math.min(W-32,(H-200)*b[2]/b[3])));return}
- const tall=Math.max(120,H-h.querySelector(".layoutUnder").offsetHeight);board.style.width=W+"px";board.style.height=tall+"px";r.host.fill(W,tall,window.Exp7LayoutApps.unit(r.app.board,W),{top:0,right:0,bottom:0,left:0})}
+ const tall=Math.max(120,H-h.querySelector(".layoutUnder").offsetHeight);board.style.width=W+"px";board.style.height=tall+"px";r.host.fill(W,tall,window.Exp7LayoutApps.unit(r.app.board,W),{top:0,right:0,bottom:0,left:0},true)}
 /* what is not the app's own: a number for each page that has a box, unless its boxes turn the pages themselves; and what its backup says, with what can be
    done about it. That is under the app when it needs the person, and in the account menu when it does not, so an app has the window to itself */
 function layoutUnder(){const r=LA.run,h=slotEl("user"),n=h&&h.querySelector(".layoutPages"),k=h&&h.querySelector(".layoutBackup"),calm=$("layoutBackupStat");if(!r||!r.host||!n||!k)return;
@@ -13074,7 +13085,7 @@ function wireChrome(){
 function layoutReservedChrome(){if(VIEWER){document.documentElement.style.setProperty("--bar-h","0px");$("appShell").style.top="0px";return}platFit()}
 
 // ===== packages / direct mount =====
-const SHELL_VERSION="1.8.226",SHELL_MAJOR=1;
+const SHELL_VERSION="1.8.227",SHELL_MAJOR=1;
 /* 1.8.201 (Matthew, 2026-12-20: "Paused blocks out"): the paused apps' packages (the old Exp7 demo, apppkg, and Budget's page,
    budgetpkg) and Budget's own scripts and data (atlas, eval, budget-rules, runtime-factory, exp7-views, views-host, budget-flows,
    art-budget-journal, screens-budget, journal-views) are not in this file. They are in exp7-platform/exp7-paused-apps.json, which
