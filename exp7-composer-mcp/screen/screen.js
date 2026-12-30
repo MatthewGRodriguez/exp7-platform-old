@@ -13,7 +13,7 @@
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
     asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, pushing: false, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {} };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.13.0' }, {}, { autoResize: true });
+  var app = new M.App({ name: 'Exp7 composer', version: '0.14.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
@@ -526,9 +526,10 @@
         show(n);
         if (made.length) {
           st.undo = undo.concat([{ was: was, to: n.layout, page: page }]); w.split = null; w.ids = w.ids.filter(function (i) { return i !== id0; }).concat(made.map(function (b) { return b.id; }));
-          if (sel0 && sel0.box === id0) st.sel = { group: made[0].group };
+          if (sel0 && sel0.box === id0) st.sel = made[0].group === undefined ? { box: made[0].id } : { group: made[0].group };
+          var more = Md.pages(n.layout).length - Md.pages(was).length;
           /* with nothing built in it, nothing is being built now: he sends the new boxes when he likes them */
-          if (!Lk.own(st.results, id0)) { w.ids = w.ids.filter(function (i) { return !made.some(function (b) { return b.id === i; }); }); if (!w.ids.length) w = st.watch = null; } draw(); say(Md.boxOf(was, id0).name + ' is ' + made.length + ' boxes now. Undo puts it back.');
+          if (!Lk.own(st.results, id0)) { w.ids = w.ids.filter(function (i) { return !made.some(function (b) { return b.id === i; }); }); if (!w.ids.length) w = st.watch = null; } draw(); say(Md.boxOf(was, id0).name + ' is ' + made.length + ' boxes now' + (more ? ', on ' + (more + 1) + ' pages' : '') + '. Undo puts it back.');
         }
       } else if (Md.same(n.results, st.results) && Md.same(n.asks, st.asks)) return; else { take1(n); draw(); }
       if (w && !w.split && !Md.toBuild(st.layout, st.asks, st.results, st.changes).some(function (b) { return w.ids.indexOf(b.id) >= 0; })) { st.watch = null; draw(); say('Built: ' + (w.ids.length === 1 ? 'the box' : 'all ' + w.ids.length + ' boxes') + ' you sent.'); }

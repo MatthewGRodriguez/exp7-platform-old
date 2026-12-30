@@ -77,7 +77,7 @@ A group and a page can have a brief for all their boxes together: a group's is `
 { "<page id>": "..." }`. They are part of what their boxes ask for, so changing one marks those boxes "Brief changed".
 
 A group made by splitting a box also has `"from": { "box": "<box id>", "images": [names] }` (`images` only when that box had them); when that box
-was in a group already, its boxes join that group and have the `from` themselves. That box is
+was in a group already, its boxes join that group and have the `from` themselves, as does a box alone on a page of a state. That box is
 not in the layout any more; its folder stays, so what was built for it and its reference images still read by its id. A composer older than
 0.13.0 refuses a layout with these.
 
@@ -210,7 +210,8 @@ You need Node 22 or newer (`node --version`) and the fork on your Mac with `exp7
 10. **Push app:** in Preview, press it, give the app its name, **Push to platform**. It is in Apps at the platform's next sync.
 
 11. **Split into boxes:** pick a box and press it. The agent looks at what is in the box (or at its brief, when nothing is built) and makes a group of
-    boxes of it, one for each part, named, placed and briefed (`split_box`); what was built is built again in the new boxes. Undo brings the box back.
+    boxes of it, one for each part, named, placed and briefed (`split_box`); what was built is built again in the new boxes. A state that takes the box's place
+    (a game that is over, a settings screen) gets a page of its own, whose brief says when it shows. Undo takes it all back.
 
 A built box shows what is behind it where its page has no background, on the artboard as on the platform; the artboard is white.
 
