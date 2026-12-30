@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><style>
+/*base.css*/
+/*act.css*/
+.over{height:100%;background:#0b1013f2;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:2.6rem;padding:4rem;overflow-y:auto}.r{display:flex;gap:2rem;flex-wrap:wrap;justify-content:center}h1{margin:0;font:700 9.6rem/1.02 Palatino,'Palatino Linotype','Iowan Old Style',serif}.note{margin:0;font-size:4.4rem;line-height:1.25;color:#cfd8d8;text-align:center;max-width:105rem}.none{height:100%}
+</style><body><div id="v"></div>
+<script>
+/*view.js*/
+const act = (a, t, main) => '<button class="p act' + (main ? '' : ' q') + '"' + p(a) + '>' + t + '</button>';
+function paint() { size(1300); sides(s => s.open ? '<div class="over"><h1>Menu</h1><div class="r">' + act('shut', 'Back to the game', 1) + act('speed', s.fast ? 'Others play slower' : 'Others play faster') + '</div><div class="r">' + act('fresh', 'Leave this game') + act('thanks', 'Credits') + act('score', 'Score table') + '</div><p class="note">Your game is kept from the start of each of your turns. ★ is commander damage: 21 from one commander and a player is out.</p></div>' : '<div class="p none"' + p('shut') + '></div>'); }
+</script></body></html>

@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><style>
+/*base.css*/
+/*card.css*/
+/*face.css*/
+.hand{height:100%;display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;padding:14px 18px 0;align-items:flex-start}.card.ok{box-shadow:0 0 0 6px #8fe0b0}.card.dim{filter:brightness(.6)}.card.back{background:repeating-linear-gradient(45deg,#26343a 0 18px,#1b2529 18px 36px);border:10px solid #0b1013;box-shadow:inset 0 0 0 5px #4d6068;border-radius:20px}
+</style><body><div id="v"></div>
+<script>
+/*view.js*/
+/*pics.js*/
+/*face.js*/
+/* your hand, side by side; it slides when it is wider than the window. Green can be played now. Face down, only how many there are is known here */
+function paint() {
+  const z = ((innerHeight * 0.84 - 28) / 366).toFixed(2); if (el('v').children.length !== S.sides.length) sides(() => '<div class="hand"></div>');
+  S.sides.forEach((s, i) => { el('v').children[i].children[0].innerHTML = s.down ? ('<button class="p card back"' + p('peek') + ' aria-label="A card, face down" style="zoom:' + z + '"></button>').repeat(s.down) : s.cards.map(c => '<button class="p card frame' + (c.ok ? ' ok' : c.dim ? ' dim' : '') + '"' + p('hand', c.id) + ' style="zoom:' + z + ';--c:' + c.c + '">' + face(c) + '</button>').join(''); });
+}
+</script></body></html>

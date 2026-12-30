@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%;overflow:hidden;color:#eef0ea;font-family:'Avenir Next Condensed','Roboto Condensed','Arial Narrow',sans-serif;font-weight:500;user-select:none;-webkit-user-select:none}
+button{all:unset;box-sizing:border-box;cursor:pointer;text-align:center}button:focus-visible{outline:6px solid #fff;outline-offset:-6px}
+#v{height:100%;display:flex}.side{position:relative;flex:1 1 0;min-width:0;height:100%;overflow:hidden}.side+.side{border-left:10px solid #000}
+.pickc{width:100%;height:100%;display:grid;gap:1.6rem;padding:1rem 3rem;overflow-y:auto;align-content:safe center;justify-content:center}.lead{display:grid;grid-template-columns:20rem 1fr;border-radius:2.8rem;border:.7rem solid var(--c);overflow:hidden;text-align:left;background:#141b1f;align-items:stretch;min-height:19rem}.im{display:block;min-height:17.6rem;background:#5c676b center 20%/cover no-repeat}.lead>span:last-child{padding:1rem 2.6rem;font-size:3.8rem;line-height:1.15;color:#cfd8d8;align-self:center}.lead b{display:block;font-size:5.2rem;color:#fff}.lead:active{background:#26343a}
+</style><body><div id="v"></div>
+<script>
+/* what the rules send is shown, and what is pressed goes back to them: { w: whose side, n: the question it was an answer to, a: what, v: on what } */
+const RULES = 'box11', el = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'); let S = null;
+const size = (h, w) => { document.documentElement.style.fontSize = (10 * Math.min(innerHeight / h, innerWidth / (w || 1200) / (S.sides ? S.sides.length : 1))).toFixed(3) + 'px'; }, seen = () => S && innerWidth > 0 && innerHeight > 0;
+const p = (a, v) => ' data-a="' + a + '"' + (v === undefined ? '' : ' data-v="' + v + '"'), sides = f => { el('v').innerHTML = S.sides.map((s, i) => '<div class="side" data-w="' + i + '">' + f(s, i) + '</div>').join(''); };
+exp7.on('show', v => { S = v; if (seen()) paint(); }); addEventListener('resize', () => { if (seen()) paint(); });
+(function hello(n) { if (S) return; exp7.send(RULES, 'ready'); if (n < 60) setTimeout(hello, 250, n + 1); })(0);
+document.addEventListener('click', e => { const b = e.target.closest('.p'); if (!b || !S) return; const w = +((b.closest('.side') || { dataset: {} }).dataset.w || 0), a = b.dataset.a; if (a === 'score') exp7.page('page1'); exp7.send(RULES, 'press', { w, n: S.sides && S.sides[w] ? S.sides[w].n : 0, a, v: b.dataset.v }); });
+/* the pictures: the rules have them all, and send the ones asked for; till one is here a card shows its colour */
+const asked = new Set(), im = k => { if (!asked.has(k)) { asked.add(k); need.push(k); if (need.length === 1) setTimeout(() => exp7.send(RULES, 'want', need.splice(0)), 0); } return '<span class="im p' + k + '"></span>'; }, need = [];
+exp7.on('pics', some => { const e = document.createElement('style'); e.textContent = Object.entries(some).filter(([k, v]) => /^[A-Z]\d+$/.test(k) && /^[A-Za-z0-9+/=]+$/.test(v)).map(([k, v]) => '.p' + k + '{background-image:url(data:image/webp;base64,' + v + ')}').join('\n'); document.head.appendChild(e); });
+/* the commanders to choose from; a press picks one */
+function paint() { const n = S.leads.length, at = c => Math.min(innerHeight / (Math.ceil(n / c) * 212 + 20), innerWidth / (c * 1040 + 60), 1.15), c = at(2) > at(1) ? 2 : 1; document.documentElement.style.fontSize = (10 * Math.max(at(c), 0.5)).toFixed(3) + 'px';
+  el('v').innerHTML = '<div class="pickc" style="grid-template-columns:repeat(' + c + ',minmax(0,108rem))">' + S.leads.map(l => '<button class="p lead"' + p('lead', l.k) + ' style="--c:' + l.c + '">' + im(l.p) + '<span><b>' + esc(l.n) + '</b>' + esc(l.t) + '</span></button>').join('') + '</div>'; }
+</script></body></html>

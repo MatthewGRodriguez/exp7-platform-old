@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><style>
+/*base.css*/
+/*act.css*/
+/*card.css*/
+/*face.css*/
+.side{container-type:size}.over{height:100%;background:#0b1013f2;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:2.6rem;padding:4rem;overflow-y:auto}.big{width:min(780px,88cqw,55cqh);aspect-ratio:.716;font-size:min(56px,6.3cqw,3.95cqh);flex:none}.big .bar{font-family:Palatino,'Palatino Linotype','Iowan Old Style',serif;font-size:1em;padding:.18em .45em}.big .bar.k{font-size:.74em;font-weight:600}.big .pic{height:41%}.big .txt{font-size:.8em;line-height:1.18}.big .txt p{margin:0 0 .45em}.big .txt small{font-size:.86em;color:#5a6262;font-style:italic}.big .plate{font-size:1.45em}.by{position:absolute;left:1.1em;bottom:.5em;font-size:.4em;color:#454c4c;z-index:1;max-width:66%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.r{display:flex;gap:2rem;flex-wrap:wrap;justify-content:center;align-items:center}h1{margin:0;font:700 9.6rem/1.02 Palatino,'Palatino Linotype','Iowan Old Style',serif}.note{margin:0;font-size:4.4rem;line-height:1.25;color:#cfd8d8;text-align:center}.grid{display:flex;flex-wrap:wrap;gap:16px;justify-content:center}.none{height:100%}
+</style><body><div id="v"></div>
+<script>
+/*view.js*/
+/*pics.js*/
+/*face.js*/
+/* one card as large as fits, with Play it when it can be played, or a graveyard. When two play it is on the side of the one who looks; a press on the other side puts it away */
+function paint() {
+  size(1500); sides(s => s.card ? '<div class="over"><div class="big frame" style="--c:' + s.card.c + '">' + face(s.card) + '</div>' + (s.more ? '<p class="note">' + esc(s.more) + '</p>' : '') + '<div class="r">' + (s.play ? '<button class="p act"' + p('play') + '>Play it</button>' : s.why ? '<p class="note">' + esc(s.why) + '</p>' : '') + '<button class="p act q"' + p('shut') + '>Back</button></div></div>'
+    : s.grave ? '<div class="over"><h1>Graveyard</h1><p class="note">' + esc(s.of) + ', the last one first</p><div class="grid">' + s.grave.map(c => '<div class="card frame" style="--c:' + c.c + '">' + face(c) + '</div>').join('') + '</div><div class="r"><button class="p act q"' + p('shut') + '>Back</button></div></div>' : '<div class="p none"' + p('shut') + '></div>');
+}
+</script></body></html>
