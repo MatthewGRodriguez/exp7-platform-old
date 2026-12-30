@@ -13,7 +13,7 @@
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
     asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, pushing: false, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {}, at: {}, taken: [], fails: {} };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.18.0' }, {}, { autoResize: true });
+  var app = new M.App({ name: 'Exp7 composer', version: '0.19.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
@@ -254,6 +254,10 @@
     } else if (m.exp7 === 'show') {
       var g = Md.groupOf(st.layout, m.group), s = Md.stateOf(g, m.state);
       if (!s) no(g ? 'there is no state ' + String(m.state) + ' of ' + g.name : 'there is no group ' + String(m.group) + ' in this layout'); else if (st.preview) { take(true); show1(g, s.id, from.id); draw(); }
+    } else if (m.exp7 === 'ask') {
+      /* the server has the platform's planner (src/planner.ts); what is asked and answered is the box's, and the agent sees none of it */
+      tool('ask_exp7', { what: String(m.what), value: m.value }).then(function (r) { return r.isError ? { why: text(r) } : r.structuredContent.answer; }, function () { return { why: 'the composer\'s server did not answer' }; })
+        .then(function (a) { post(from, { exp7: 'answer', n: m.n, answer: a }); });
     } else if (m.exp7 === 'page') {
       if (Md.pages(st.layout).indexOf(m.page) < 0) no('there is no page ' + String(m.page) + ' in this layout');
       else if (st.preview && m.page !== st.page && Md.pageOf(Md.boxOf(st.layout, from.id)) === st.page) { take(true); st.gone = null; turn(m.page); draw(); }

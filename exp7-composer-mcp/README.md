@@ -26,6 +26,8 @@ This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine
 | `screen/model.js` | What can be done to a layout, with no page: every change is an op that works or says why it can't. |
 | `screen/geometry.js` | The composer's box and artboard functions: what a box may be and how a drag moves, scales and turns it. |
 | `screen/link.js` | `exp7`, what a built page can do outside itself. |
+| `screen/planner.js`, `src/planner.ts` | What Exp7 itself answers a built box (`exp7.ask`): the platform's planner, run by the server with the language out of the platform's lean file. |
+| `examples/day` | A day's schedule with made-up tasks: a layout and what is built in its boxes. To open it, copy `layout.json` to `<data folder>/day/`, then have the agent write the four files into their boxes. |
 | `screen/pieces.js` | Pieces: boxes that another box draws, put in its page. |
 | `build/build-screen.mjs` | Puts the screen, those functions and the MCP Apps SDK into one file, `dist/composer.html`. |
 
@@ -49,6 +51,7 @@ Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 w
 | `list_layouts` | the screen only (`visibility: ["app"]`) | The layouts, for the tabs. |
 | `read_data`, `save_data` | the screen only | What the built boxes share. A save sets the keys that changed and leaves the others. |
 | `list_versions`, `read_version` | the screen only | The layout as it was earlier (Earlier versions). |
+| `ask_exp7` | the screen only | Answers `exp7.ask` of a built box. The agent sees neither what was asked nor the answer. |
 | `save_errors` | the screen only | What failed in a built box when the composer ran it; `read_layout` gives it to the agent. |
 | `create_layout` | the screen only (`visibility: ["app"]`) | Makes a new layout: phone portrait artboard, one box. |
 | `save_layout` | the screen only (`visibility: ["app"]`) | Saves the whole layout, only if every check passes and the file is still the one the screen read (`rev`, the sha256 of its bytes, which every read gives). |
@@ -154,7 +157,19 @@ A built html page has `exp7` (`screen/link.js`), its one way to anything outside
 | `exp7.watch(key, f)` | `f(value)` now, and each time any box changes it. |
 | `exp7.send(to, name, value)` | To a box, or every box of a group, on any page. |
 | `exp7.on(name, f)` | `f(value, from)` when a box sends that here. |
+| `exp7.ask('schedule', x)` | A promise of when each job happens (Schedules, below), or of `{ why }`. |
 | `exp7.pieces()`, `exp7.piece(x)` | A box's pieces, and what a piece gives (Pieces, below). |
+
+**Schedules.** `exp7.ask('schedule', { slots, jobs, free, early, effort })` is the platform's own planner (`FindSchedule`, in `docs/circuit-language.md`), the same in
+the composer and on the platform (1.8.230). Time is whole slots; what a slot is, is the box's affair. `screen/planner.js` says what each field is. A small one:
+
+```js
+const a = await exp7.ask('schedule', { slots: 96, free: { me: [[32, 88, 1]] }, early: true, jobs: {
+  lunch: { length: 3, uses: { me: 1 }, windows: [[48, 56]] }, call: { length: 2, uses: { me: 1 }, pin: 44 }, read: { length: 4, uses: { me: 1 }, skip: 1 } } });
+if (a.why) say(a.why); else show(a.jobs);      // { lunch: { start: 48, end: 51, choice: 0 }, ... } or { skipped: true }
+```
+
+It is a search: when it finds none, that proves nothing, and it says which jobs had no place. Up to 200 jobs, 5000 slots, 16 choices of one job, 50 of `free`.
 
 Every built box runs from when the composer opens, and keeps running, out of sight, while another page or state is shown, but for painting:
 `requestAnimationFrame` waits till it is seen (platform 1.8.229). It starts
