@@ -3,83 +3,347 @@
  "id": "commander",
  "name": "Commander",
  "board": {
-  "w": 9,
-  "h": 19.5
+  "h": 19.5,
+  "w": 9
  },
- "pages": [
-  "page1",
-  "page2"
- ],
  "boxes": [
   {
-   "id": "game",
-   "name": "Game",
+   "id": "box4",
+   "name": "Tool bar in the game",
    "page": "page2",
    "box": {
     "x": 0,
     "y": 0,
     "w": 1200,
-    "h": 2600,
+    "h": 300,
+    "turn": 0
+   },
+   "depth": 20,
+   "brief": "The same tool bar as on the first page, with Game lit: a button to view the game or the life totals."
+  },
+  {
+   "id": "box3",
+   "name": "Tool bar",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1200,
+    "h": 300,
+    "turn": 0
+   },
+   "depth": 19,
+   "brief": "Gives a button to view the game or the life totals",
+   "page": "page1"
+  },
+  {
+   "id": "box12",
+   "name": "Players",
+   "box": {
+    "x": 0,
+    "y": 300,
+    "w": 1200,
+    "h": 520,
+    "turn": 0
+   },
+   "depth": 18,
+   "brief": "The title Commander, who won the last game, and one player or two; with two, whether two computer players join. Two need a wide window, and it says so when it is too narrow. Under it, what to do now.",
+   "group": "group1",
+   "page": "page2",
+   "state": "state2"
+  },
+  {
+   "id": "box13",
+   "name": "Commanders",
+   "box": {
+    "x": 0,
+    "y": 820,
+    "w": 1200,
+    "h": 1400,
+    "turn": 0
+   },
+   "depth": 17,
+   "brief": "The five commanders to choose from, one of each colour: picture, name, strength and what it does. A press picks the one that leads your deck. Two across when the window is wide.",
+   "group": "group1",
+   "page": "page2",
+   "state": "state2"
+  },
+  {
+   "id": "box14",
+   "name": "New game buttons",
+   "box": {
+    "x": 0,
+    "y": 2220,
+    "w": 1200,
+    "h": 380,
+    "turn": 0
+   },
+   "depth": 16,
+   "brief": "Go on with your game, when one is kept, Score table, and Credits.",
+   "group": "group1",
+   "page": "page2",
+   "state": "state2"
+  },
+  {
+   "id": "box15",
+   "name": "New game background",
+   "box": {
+    "x": 0,
+    "y": 300,
+    "w": 1200,
+    "h": 2300,
+    "turn": 0
+   },
+   "depth": 15,
+   "brief": "Plain dark blue-black that covers the table while a commander is chosen.",
+   "group": "group1",
+   "page": "page2",
+   "state": "state2"
+  },
+  {
+   "id": "box16",
+   "name": "Card up close",
+   "box": {
+    "x": 0,
+    "y": 300,
+    "w": 1200,
+    "h": 2300,
+    "turn": 0
+   },
+   "depth": 14,
+   "brief": "One card as large as fits over the darkened table: name, cost, picture, kind, what it does in full, strength, and the artist. Play it when it can be played, else why not, and Back. For a graveyard, all its cards, the last one first. When two play in one window it is on the side of the one who looks.",
+   "group": "group1",
+   "page": "page2",
+   "state": "state3"
+  },
+  {
+   "id": "box17",
+   "name": "Menu",
+   "box": {
+    "x": 0,
+    "y": 300,
+    "w": 1200,
+    "h": 2300,
+    "turn": 0
+   },
+   "depth": 13,
+   "brief": "Over the darkened table: Back to the game, Others play faster or slower, Leave this game, Credits, Score table, and a line on how the game is kept.",
+   "group": "group1",
+   "page": "page2",
+   "state": "state4"
+  },
+  {
+   "id": "box18",
+   "name": "Credits",
+   "box": {
+    "x": 0,
+    "y": 300,
+    "w": 1200,
+    "h": 2300,
+    "turn": 0
+   },
+   "depth": 12,
+   "brief": "That the names and pictures are Arcmage's, their licence, what was changed, and every artist by name.",
+   "group": "group1",
+   "page": "page2",
+   "state": "state5"
+  },
+  {
+   "id": "box5",
+   "name": "Opponents",
+   "box": {
+    "x": 0,
+    "y": 300,
+    "w": 1200,
+    "h": 260,
+    "turn": 0
+   },
+   "depth": 11,
+   "brief": "The other players in a row, each in the colour of their deck: name, life in large figures, how many creatures they have on the table, how many cards in hand, and the most damage one commander has done to them (★). An arrow marks whose turn it is. A press shows that player's table below; the one shown has a light edge.",
+   "group": "group1",
+   "page": "page2"
+  },
+  {
+   "id": "box6",
+   "name": "Their table",
+   "box": {
+    "x": 0,
+    "y": 560,
+    "w": 1200,
+    "h": 520,
+    "turn": 0
+   },
+   "depth": 10,
+   "brief": "The table of the opponent who is picked, as in the real game: creatures nearest the middle, behind them artifacts, lands, the command zone, the deck and the graveyard. Tapped cards are turned. Everything is made as large as fits. A press on a card shows it up close, or picks it when a target or an attacker to block is asked for.",
+   "group": "group1",
+   "page": "page2"
+  },
+  {
+   "id": "box7",
+   "name": "Message",
+   "box": {
+    "x": 0,
+    "y": 1080,
+    "w": 1200,
+    "h": 250,
+    "turn": 0
+   },
+   "depth": 9,
+   "brief": "What the game asks of you, or what just happened, with the round, whose turn it is and the part of the turn under it, and the answers as yellow and dark buttons: Keep, To attack, All, Attack, No blocks, End turn.",
+   "group": "group1",
+   "page": "page2"
+  },
+  {
+   "id": "box8",
+   "name": "Your table",
+   "box": {
+    "x": 0,
+    "y": 1330,
+    "w": 1200,
+    "h": 520,
+    "turn": 0
+   },
+   "depth": 8,
+   "brief": "Your own side of the table: creatures in front, nearest the middle, behind them artifacts, lands, the command zone, the deck and the graveyard. Tapped cards are turned. Green edges can attack or block now, orange ones will. A press picks a creature to attack or block, or shows a card up close.",
+   "group": "group1",
+   "page": "page2"
+  },
+  {
+   "id": "box9",
+   "name": "You",
+   "box": {
+    "x": 0,
+    "y": 1850,
+    "w": 1200,
+    "h": 210,
+    "turn": 0
+   },
+   "depth": 7,
+   "brief": "Your life in large figures, how much mana you have left of all you have, the damage commanders have done to you, and Menu. When two play in one window there is Show hand too.",
+   "group": "group1",
+   "page": "page2"
+  },
+  {
+   "id": "box10",
+   "name": "Hand",
+   "box": {
+    "x": 0,
+    "y": 2060,
+    "w": 1200,
+    "h": 540,
+    "turn": 0
+   },
+   "depth": 6,
+   "brief": "The cards in your hand, side by side, sliding when there are more than fit. The ones you can play now have a green edge. A press shows the card up close, with Play it. When two play in one window they lie face down till Show hand is pressed.",
+   "group": "group1",
+   "page": "page2"
+  },
+  {
+   "id": "box11",
+   "name": "Rules and background",
+   "box": {
+    "x": 0,
+    "y": 300,
+    "w": 1200,
+    "h": 2300,
     "turn": 0
    },
    "depth": 5,
-   "brief": "A card game with commanders, for one player against three computer players or for two on a wide screen, each with a side of their own. Every card shows as it lies on a real table, lands too. The names and pictures are from Arcmage; Credits says by whom."
+   "brief": "Dark green-grey felt behind everything, and the whole game: the cards, the rules of the Commander format, the computer players, saving, and which state is shown. It tells every other box what to show, hears what is pressed in them, and hands them the pictures from the Pictures boxes.",
+   "group": "group1",
+   "page": "page2"
   },
   {
-   "id": "pics3",
    "name": "Pictures 3",
-   "page": "page2",
+   "brief": "Pictures for the cards, out of sight behind the game. The game asks for them when it starts.",
    "box": {
-    "x": 800,
-    "y": 0,
-    "w": 400,
+    "turn": 0,
     "h": 240,
-    "turn": 0
+    "w": 400,
+    "y": 0,
+    "x": 800
    },
    "depth": 4,
-   "brief": "Pictures for the cards, out of sight behind the game. The game asks for them when it starts."
+   "page": "page2",
+   "id": "pics3"
   },
   {
    "id": "pics2",
    "name": "Pictures 2",
-   "page": "page2",
    "box": {
-    "x": 400,
+    "turn": 0,
     "y": 0,
     "w": 400,
     "h": 240,
-    "turn": 0
+    "x": 400
    },
+   "page": "page2",
    "depth": 3,
    "brief": "Pictures for the cards, out of sight behind the game. The game asks for them when it starts."
   },
   {
    "id": "pics1",
-   "name": "Pictures 1",
-   "page": "page2",
    "box": {
-    "x": 0,
+    "turn": 0,
     "y": 0,
     "w": 400,
     "h": 240,
-    "turn": 0
+    "x": 0
    },
+   "brief": "Pictures for the cards, out of sight behind the game. The game asks for them when it starts.",
+   "page": "page2",
    "depth": 2,
-   "brief": "Pictures for the cards, out of sight behind the game. The game asks for them when it starts."
+   "name": "Pictures 1"
   },
   {
-   "id": "table",
-   "name": "Table",
-   "page": "page1",
+   "id": "box1",
    "box": {
     "x": 0,
-    "y": 0,
+    "y": 300,
     "w": 1200,
-    "h": 2600,
+    "h": 2300,
     "turn": 0
    },
+   "brief": "A score table for a game with real cards: life, commander damage, poison, dice, and a button that opens the game.",
+   "page": "page1",
    "depth": 1,
-   "brief": "A score table for a game with real cards: life, commander damage, poison, dice, and a button that opens the game."
+   "name": "Score table"
   }
+ ],
+ "groups": [
+  {
+   "id": "group1",
+   "name": "Commander game",
+   "brief": "A card game with commanders: one player against three computer players, or two on a wide window, each with a side of their own.",
+   "states": [
+    {
+     "id": "state1",
+     "name": "Playing"
+    },
+    {
+     "id": "state2",
+     "name": "New game",
+     "brief": "Before a game, after one is over, or when you leave one. Choosing a commander, or going on with a kept game, brings the game."
+    },
+    {
+     "id": "state3",
+     "name": "Card up close",
+     "brief": "A press on a card, a command zone or a graveyard brings it; Back, or playing the card, puts it away."
+    },
+    {
+     "id": "state4",
+     "name": "Menu",
+     "brief": "Menu brings it, Back to the game puts it away."
+    },
+    {
+     "id": "state5",
+     "name": "Credits",
+     "brief": "Credits, in the menu or on New game, brings it; Back goes where you were."
+    }
+   ]
+  }
+ ],
+ "pages": [
+  "page1",
+  "page2"
  ]
 }

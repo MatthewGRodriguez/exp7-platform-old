@@ -1,5 +1,5 @@
-/* Computer players against each other, with the rules out of game.html: node sim.mjs 300. Says how often each colour wins (even is right), and any error. */
-import fs from 'node:fs';const g=fs.readFileSync(new URL('../game.html',import.meta.url),'utf8'),src=g.slice(g.indexOf('const KIND ='),g.indexOf("/* ---- the table ---- */"));const {Game,Bot,POOL,DEF,HEAD,rules,words}=new Function(src+';return {Game,Bot,POOL,DEF,HEAD,rules,words}')();
+/* Computer players against each other, with the rules out of box11.html: node sim.mjs 300. Says how often each colour wins (even is right), and any error. */
+import fs from 'node:fs';const g=fs.readFileSync(new URL('../box11.html',import.meta.url),'utf8'),src=g.slice(g.indexOf('const KIND ='),g.indexOf("/* ---- the game runs here"));const {Game,Bot,POOL,DEF,HEAD,rules,words}=new Function(src+';return {Game,Bot,POOL,DEF,HEAD,rules,words}')();
 for(const c in POOL)console.log(c,POOL[c].length,new Set(POOL[c]).size,POOL[c].filter(n=>DEF[n].t==='creature').length);
 globalThis.st=0;for(const n in DEF)for(const r of rules(DEF[n]))if(/undefined|NaN/.test(r))console.log('BAD',n,r);
 const rng=s=>()=>(s=(s*48271)%2147483647)/2147483647;const win={},turns=[],why={};let errs=0,t0=Date.now();const N=+process.argv[2]||300;

@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%;overflow:hidden;color:#eef0ea;font-family:'Avenir Next Condensed','Roboto Condensed','Arial Narrow',sans-serif;font-weight:500;user-select:none;-webkit-user-select:none}
+button{all:unset;box-sizing:border-box;cursor:pointer;text-align:center}button:focus-visible{outline:6px solid #fff;outline-offset:-6px}
+#v{height:100%;display:flex}.side{position:relative;flex:1 1 0;min-width:0;height:100%;overflow:hidden}.side+.side{border-left:10px solid #000}
+.me{height:100%;display:flex;align-items:center;gap:2rem;padding:.8rem 1.8rem}.lf{font:700 10.4rem/1 Palatino,'Palatino Linotype','Iowan Old Style',serif;min-width:12rem}.me p{margin:0;flex:1;font-size:3.8rem;line-height:1.15;color:#cfd8d8}.me p b{color:#fff}.sm{height:13.4rem;min-width:13.4rem;padding:0 1.8rem;border-radius:2.4rem;background:#2c383e;font-size:3.8rem;display:flex;align-items:center;justify-content:center}.sm:active{filter:brightness(1.2)}
+</style><body><div id="v"></div>
+<script>
+/* what the rules send is shown, and what is pressed goes back to them: { w: whose side, n: the question it was an answer to, a: what, v: on what } */
+const RULES = 'box11', el = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'); let S = null;
+const size = (h, w) => { document.documentElement.style.fontSize = (10 * Math.min(innerHeight / h, innerWidth / (w || 1200) / (S.sides ? S.sides.length : 1))).toFixed(3) + 'px'; }, seen = () => S && innerWidth > 0 && innerHeight > 0;
+const p = (a, v) => ' data-a="' + a + '"' + (v === undefined ? '' : ' data-v="' + v + '"'), sides = f => { el('v').innerHTML = S.sides.map((s, i) => '<div class="side" data-w="' + i + '">' + f(s, i) + '</div>').join(''); };
+exp7.on('show', v => { S = v; if (seen()) paint(); }); addEventListener('resize', () => { if (seen()) paint(); });
+(function hello(n) { if (S) return; exp7.send(RULES, 'ready'); if (n < 60) setTimeout(hello, 250, n + 1); })(0);
+document.addEventListener('click', e => { const b = e.target.closest('.p'); if (!b || !S) return; const w = +((b.closest('.side') || { dataset: {} }).dataset.w || 0), a = b.dataset.a; if (a === 'score') exp7.page('page1'); exp7.send(RULES, 'press', { w, n: S.sides && S.sides[w] ? S.sides[w].n : 0, a, v: b.dataset.v }); });
+/* your life, your mana, and what commanders have done to you. Show hand is there when two play in one window */
+function paint() { size(160); sides(s => '<div class="me"><span class="lf">' + (s.out ? 'out' : s.life) + '</span><p><b>' + s.mana + ' mana</b> of ' + s.of + (s.hits.length ? '<br>' + esc(s.hits.map(h => '★' + h[0] + ' from ' + h[1]).join(', ')) : '') + '</p>' + (s.hand === undefined ? '' : '<button class="p sm"' + p('peek') + '>' + (s.hand ? 'Hide hand' : 'Show hand') + '</button>') + '<button class="p sm"' + p('menu') + '>Menu</button></div>'); }
+</script></body></html>

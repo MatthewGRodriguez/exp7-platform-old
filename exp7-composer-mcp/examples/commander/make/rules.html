@@ -1,0 +1,115 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;overflow:hidden;background:#10161a}#felt{height:100%;background:radial-gradient(120% 50% at 50% 45%,#26343a,#10161a 75%)}
+</style><body><div id="felt"></div>
+<script>
+/*ENGINE*/
+/* ---- the game runs here, behind the boxes that show it. Each of them gets what it has to show (put), and sends what is pressed in it (press) ---- */
+const PARTS = /*PARTS*/, GROUP = '%group%', STATE = /*STATES*/, wait = ms => new Promise(r => setTimeout(r, ms)), NAMES = { creature: 'Creature', instant: 'Instant', spell: 'Spell', artifact: 'Artifact', land: 'Land' };
+let G = null, said = '', speed = exp7.get('cmd.speed') || 1, screen = [], pair = false, asks = 0, up = null, mode = 'fresh', back = 'fresh', shows = '';
+/* put(part, v): what that box shows now; sent when it is another than before, and again when a box starts and asks (ready) */
+const last = {}; function put(part, v) { const s = JSON.stringify(v); if (last[part] === s) return; last[part] = s; exp7.send(PARTS[part], 'show', v); }
+exp7.on('ready', (v, from) => { const k = Object.keys(PARTS).find(k => PARTS[k] === from); if (k && last[k]) exp7.send(from, 'show', JSON.parse(last[k])); });
+/* the state of the group that is shown: the game, choosing for a new one, the credits, or what one player opened over the game */
+function state() { const s = mode !== 'game' ? mode : up ? up.kind === 'menu' ? 'menu' : 'close' : 'game'; if (s !== shows) { shows = s; exp7.show(GROUP, STATE[s]); } }
+/* the pictures are in boxes of their own (pics1 and on), which send them when asked. They are kept here, and a box gets the ones it wants */
+const got = new Set(), pics = {}, due = {}; exp7.on('all', n => got.add(n));
+exp7.on('want', (keys, from) => { const out = {}; for (const k of keys) { if (pics[k]) out[k] = pics[k]; else (due[k] = due[k] || new Set()).add(from); } if (Object.keys(out).length) exp7.send(from, 'pics', out); });
+exp7.on('pics', some => { const to = {}; for (const [k, v] of Object.entries(some)) { pics[k] = v; for (const f of due[k] || []) (to[f] = to[f] || {})[k] = v; delete due[k]; } for (const f in to) exp7.send(f, 'pics', to[f]); });
+(function want(n) { for (const i of [1, 2, 3]) if (!got.has(i)) exp7.send('pics' + i, 'want'); if (got.size < 3 && n < 12) setTimeout(want, 1500, n + 1); })(0);
+/* ---- a card as the boxes get it ---- */
+const hue = d => d.c === 'A' ? '#9aa7a8' : KIND[d.c][1], picOf = d => PIC[d.n] || TOKPIC[d.n], madeBy = d => (PEOPLE[BY[picOf(d)]] || '').split('|').join(', ');
+const kindOf = c => { const d = G.def(c); return cap((c.cmd ? 'Commander, ' : c.tk ? 'Token, ' : '') + (d.t === 'creature' ? (d.art ? 'colorless creature' : 'creature') : d.t === 'land' ? 'basic land, ' + KIND[d.c][0].toLowerCase() : NAMES[d.t].toLowerCase())); }, MEANS = { flying: 'only creatures with flying or reach can block it', reach: 'it can block creatures with flying', trample: 'damage beyond what its blockers can take goes on to the player', haste: 'it can attack the turn it comes', vigilance: 'attacking does not tap it', lifelink: 'the damage it deals is life for you', deathtouch: 'any damage it deals to a creature destroys it', 'first strike': 'it deals its damage in a fight first', menace: 'it takes two creatures or more to block it' };
+function face(c, big) { const d = G.def(c), on = G.find(c.id); return { id: c.id, n: d.n, p: picOf(d), c: hue(d), cost: d.t === 'land' || c.tk ? null : G.cost(c), kind: kindOf(c), ...(big ? { keys: d.k.map(k => [cap(k), MEANS[k]]), text: rules({ ...d, k: [] }), by: madeBy(d) } : { text: rules(d) }), pt: d.t === 'creature' ? on ? G.pow(c) + '/' + G.left(c) : d.pw + '/' + d.th : '' }; }
+/* Screen(who): what one player is asked, sees and presses */
+function Screen(who) {
+let view = who ? 0 : 1, ask = null, chosen = new Map(), held = 0, shown = false; const over = () => up && up.who === who ? up : null;
+const canPlay = c => ask && (ask.kind === 'main' && G.playable(c) || (ask.kind === 'quick' || ask.kind === 'respond') && G.playable(c, true)), now = () => ask ? ask.no : 0;
+function mini(c) {
+  const here = !!G.find(c.id), d = G.def(c), it = G.isC(c), pick = here && ask && ask.kind === 'target' && ask.legal.cards.some(x => x.id === c.id), go = chosen.has(c.id), can = here && ask && (ask.kind === 'attack' && c.ctl === who && G.canAttack(c) && !go || ask.kind === 'block' && c.ctl === who && ask.at.some(a => G.canBlock(c, a)) && !go || ask.kind === 'block' && held && c.atk === who && G.canBlock(G.find(held), c));
+  const to = c.atk !== undefined ? c.atk : ask && ask.kind === 'attack' && go ? chosen.get(c.id) : undefined, on = c.on || (ask && ask.kind === 'block' && go ? chosen.get(c.id) : 0);
+  return { id: c.id, n: d.n, p: picOf(d), c: hue(d), tap: c.tap, l: it ? d.k.map(cap).join(', ') || 'Creature' : NAMES[d.t], pt: it ? G.pow(c) + '/' + G.left(c) : '', hurt: c.hurt, to: to === undefined ? '' : to === who ? 'you' : G.players[to].name, on: on && G.find(on) ? G.def(G.find(on)).n : '',
+    f: [c.tap && 'tap', it && c.sick && !G.has(c, 'haste') && G.active === c.ctl && 'sick', go && 'go', can && 'can', pick && 'pick', held === c.id && 'held', c.cmd && 'cmd'].filter(Boolean).join(' ') };
+}
+function table(i) {
+  const p = G.players[i], f = p.field, t = c => G.def(c).t, land = f.filter(c => t(c) === 'land'), lead = p.zone[0], top = p.grave[p.grave.length - 1];
+  return { n: now(), i, mine: i === who, crew: f.filter(G.isC).map(mini), arts: f.filter(c => t(c) === 'artifact').map(mini), lands: [land.filter(c => !c.tap), land.filter(c => c.tap)].filter(l => l.length).map(l => l.map(mini)), zone: lead ? mini(lead) : null, can: !!(lead && i === who && canPlay(lead)), deck: p.lib.length, grave: top ? mini(top) : null, dead: p.grave.length };
+}
+/* sees(): what each box shows this player */
+function sees() {
+  const P = G.players, me = P[who], T = ask && ask.kind === 'target' ? ask.legal.players : [], n = now(), m = G.mana(who), PH = { start: 'start of turn', main: 'first main phase', combat: 'combat', second: 'second main phase', end: 'end of turn' };
+  if (me.out && exp7.get('cmd.save')) exp7.set('cmd.save'); const down = pair && !shown && !me.out, u = over(), c = u && u.kind === 'card' ? u.c : null, cost = c && c.cmd ? 2 * P[c.own].casts : 0, idle = c && !G.find(c.id), d = c && G.def(c);
+  return {
+    foes: { n, foes: P.filter(p => p.i !== who).map(p => ({ i: p.i, n: p.name, c: KIND[p.c][1], life: p.life, field: G.creatures(p.i).length, hand: p.hand.length, cmd: Object.values(p.from).reduce((n, x) => Math.max(n, x), 0), sel: view === p.i, turn: G.active === p.i, out: !!p.out, pick: T.includes(p.i) })) },
+    theirs: P[view].out ? { n, out: P[view].name + ' ' + P[view].out + '.' } : table(view),
+    say: { n, ask: ask ? ask.say() : '', said, when: 'Round ' + G.turn + ', ' + (G.active === who ? 'your turn' : P[G.active].name) + ', ' + PH[G.phase || 'start'], acts: ask && ask.acts ? ask.acts() : me.out ? [['over', 'New game']] : [] },
+    mine: me.out ? { n, out: 'You are out. ' + me.name + ' ' + me.out + '. The others play on; watch, or start again.' } : table(who),
+    you: { n, life: me.life, out: !!me.out, mana: m.lands + m.rocks, of: me.field.reduce((n, c) => n + G.def(c).rock + (G.def(c).t === 'land'), 0), hits: Object.entries(me.from).map(([k, x]) => { const c = P.flatMap(p => [...p.zone, ...p.field]).find(c => c.id === +k); return c ? [x, P[c.own].name] : null; }).filter(Boolean), ...(pair && !me.out ? { hand: shown } : {}) },
+    hand: down ? { n, down: me.hand.length } : { n, cards: me.hand.map(c => ({ ...face(c), ok: !!(canPlay(c) || ask && ask.kind === 'discard'), dim: !!(ask && ask.kind !== 'hand') })) },
+    close: c ? { n, card: face(c, true), more: cost ? 'Costs ' + cost + ' more now: 2 for each time you have cast it.' : '', play: !!(idle && canPlay(c)), why: idle && ask && c.own === who && !canPlay(c) ? d.t === 'land' && me.landed && ask.kind === 'main' ? 'You have played a land this turn.' : !G.canPay(c) && d.t !== 'land' ? 'You need more mana.' : 'Not now.' : '' }
+      : u && u.kind === 'grave' ? { n, of: P[u.i].name, grave: P[u.i].grave.slice().reverse().map(c => face(c)) } : { n },
+    menu: { n, open: !!u && u.kind === 'menu', fast: speed !== 1 }
+  };
+}
+/* wants(x): a question to the person; answer(v) gives it. Each has a number, and what was pressed for an older one is let go */
+function wants(x) { return new Promise(ok => { ask = x; ask.ok = ok; ask.no = ++asks; drawAll(); }); }
+function answer(v) { const a = ask; if (!a) return; if (a.kind !== 'target') shown = a.kind === 'main' && v ? shown : false; ask = null; chosen = new Map(); held = 0; shut(); drawAll(); a.ok(v); }
+function shut() { if (over()) up = null; } function open(x) { up = { who, ...x }; drawAll(); } const look = c => open({ kind: 'card', c });
+const Me = {
+  main: () => wants({ kind: 'main', say: () => G.phase === 'main' ? 'Play cards, then attack.' : 'Play more, or end your turn.', acts: () => [['done', G.phase === 'main' ? (G.creatures(who).some(G.canAttack) ? 'To attack' : 'Go on') : 'End turn']] }),
+  attack: () => { if (G.players[view].out || view === who) view = G.alive().find(p => p.i !== who).i; return wants({ kind: 'attack', say: () => 'Press the creatures that attack ' + G.players[view].name + '.', acts: () => [['all', 'All', 1], ['go', chosen.size ? 'Attack' : 'No attack']] }); },
+  block: at => { view = at[0].ctl; return wants({ kind: 'block', at, say: () => held ? 'Now press the attacker it blocks.' : 'You are attacked for ' + at.reduce((n, a) => n + G.pow(a), 0) + '. Press a creature of yours to block with it.', acts: () => [['go', chosen.size ? 'Block' : 'No blocks']] }); },
+  quick: when => wants({ kind: 'quick', say: () => (G.active === who ? 'Your attack' : 'You are attacked') + (when === 'blocked' ? ', blocks are set' : '') + '. Play an instant?', acts: () => [['done', 'Go on']] }),
+  respond: async it => { if (!G.players[who].hand.some(c => G.playable(c, true) && G.def(c).ops.some(o => verb(o) === 'counter')) && !G.aims(it, who)) return null; view = it.i === who ? view : it.i; return wants({ kind: 'respond', say: () => G.players[it.i].name + ' casts ' + G.def(it.c).n + '. Answer with an instant?', acts: () => [['read', 'Read it', 1], ['done', 'Let it happen']], it }); },
+  target: (o, legal, src, may) => { const f = legal.cards.find(c => c.ctl !== who), foe = legal.cards.filter(c => c.ctl !== who); if (!legal.cards.some(c => c.ctl === view || c.ctl === who) && f) view = f.ctl; return wants({ kind: 'target', legal, say: () => G.def(src).n + ': ' + words(o) + '. Choose' + (new Set(foe.map(c => c.ctl)).size > 1 || legal.players.length ? '; the players above show their creatures.' : '.'), acts: () => [...(legal.players.includes(view) ? [['face', 'Hit ' + G.players[view].name]] : []), ['none', may ? 'Cancel' : 'Skip', 1]] }); },
+  discard: () => wants({ kind: 'discard', say: () => 'You hold more than seven cards. Press one to let go.' })
+};
+/* press(a, v, n): a press in one of the boxes; n is the question that was shown there */
+const press = {
+  shut: () => { shut(); drawAll(); }, menu: () => open({ kind: 'menu' }), speed: () => { speed = speed === 1 ? 2.5 : 1; exp7.set('cmd.speed', speed); drawAll(); }, fresh: () => start(), over: () => start(), score: () => { shut(); drawAll(); }, thanks: () => thanks(),
+  peek: () => { shown = !shown; drawAll(); }, see: v => { if (G.players[+v] && +v !== who) { view = +v; drawAll(); } }, read: () => ask && ask.it && look(ask.it.c), zone: v => { const c = G.players[+v] && G.players[+v].zone[0]; if (c) look(c); }, grave: v => { if (G.players[+v] && G.players[+v].grave.length) open({ kind: 'grave', i: +v }); },
+  done: () => ask && ['main', 'quick', 'respond'].includes(ask.kind) && answer(null), none: () => ask && ask.kind === 'target' && answer(null), face: () => ask && ask.kind === 'target' && ask.legal.players.includes(view) && answer({ player: view }), keep: () => ask && ask.kind === 'hand' && answer('keep'), new: () => ask && ask.kind === 'hand' && answer('new'),
+  all: () => { if (!ask || ask.kind !== 'attack') return; for (const c of G.creatures(who)) if (G.canAttack(c)) chosen.set(c.id, view); drawAll(); }, go: () => ask && (ask.kind === 'attack' || ask.kind === 'block') && answer([...chosen].map(([id, v]) => ask.kind === 'attack' ? { id, to: v } : { id, on: v })),
+  play: () => { const u = over(); if (u && u.kind === 'card' && canPlay(u.c)) answer(u.c.id); }, hand: v => { const c = G.players[who].hand.find(c => c.id === +v); if (!c) return; if (ask && ask.kind === 'discard') answer(c.id); else look(c); },
+  card: v => {
+    const id = +v, c = G.find(id); if (!c) return; if (ask && ask.kind === 'target' && ask.legal.cards.some(x => x.id === id)) return answer({ card: id });
+    if (ask && ask.kind === 'attack' && c.ctl === who && G.canAttack(c)) { if (chosen.has(id) && chosen.get(id) === view) chosen.delete(id); else chosen.set(id, view); return drawAll(); }
+    if (ask && ask.kind === 'block') { if (c.ctl === who && ask.at.some(a => G.canBlock(c, a))) { if (chosen.has(id)) { chosen.delete(id); held = 0; } else { const one = ask.at.filter(a => G.canBlock(c, a)); if (ask.at.length === 1) chosen.set(id, one[0].id); else held = held === id ? 0 : id; } return drawAll(); } if (held && c.atk === who && G.canBlock(G.find(held), c)) { chosen.set(held, id); held = 0; return drawAll(); } }
+    look(c);
+  }
+}, ANY = ['shut', 'menu', 'speed', 'fresh', 'over', 'score', 'thanks', 'peek', 'see', 'zone', 'grave'];
+return { sees, ask: Me, press: (a, v, n) => { if (Object.prototype.hasOwnProperty.call(press, a) && (ANY.includes(a) || n === now())) press[a](v); }, stop: () => { ask = null; shut(); }, see: i => { if (i !== who && !G.players[i].out && (!ask || ask.kind === 'respond')) view = i; }, hand: again => { shown = !pair; return wants({ kind: 'hand', say: () => 'Your first hand.' + (again ? ' You may take a new one once.' : ''), acts: () => [...(again ? [['new', 'New hand', 1]] : []), ['keep', 'Keep']] }); } };
+}
+/* drawAll(): every box gets what it shows, a side for each person */
+function drawAll() { if (G && screen.length) { const all = screen.map(s => s.sees()); for (const k of Object.keys(all[0])) put(k, { sides: all.map(a => a[k]) }); } state(); }
+/* ---- a new game ---- */
+let picks = [], two = false, bots = true, won = '', wide = false, narrow = false;
+function start(text) {
+  G = null; for (const s of screen) s.stop(); up = null; mode = 'fresh'; if (!wide) two = false; if (typeof text === 'string') won = text; const s = exp7.get('cmd.save'), can = !!(s && s.v === 3 && ((s.humans || [0]).length < 2 || wide)), who = two ? (picks.length ? 'Right side: choose who leads your deck.' : 'Left side: choose who leads your deck.') : 'Choose who leads your deck.';
+  put('players', { won, two, bots, narrow, hint: (two ? 'The screen splits in the middle. Hands stay face down till you show yours. ' : 'You against three computer players. ') + who });
+  put('leads', { leads: Object.keys(HEAD).filter(c => !picks.includes(c)).map(c => { const d = DEF[HEAD[c]]; return { k: c, n: d.n, c: KIND[c][1], p: picOf(d), t: KIND[c][0] + ', ' + d.pw + '/' + d.th + '. ' + rules(d).join(' ') }; }) }); put('go', { can }); state();
+}
+/* whose work this is, as its licence asks */
+function thanks() { back = mode === 'game' ? 'game' : 'fresh'; up = null; mode = 'thanks'; state(); }
+put('thanks', { people: [...PEOPLE.reduce((m, p) => { const [a, f] = p.split('|'); return m.set(a, [...(m.get(a) || []), f]); }, new Map())].map(([a, f]) => a + ' (' + f.join('; ') + ')').join(', ') });
+exp7.on('wide', v => { if (wide === !!v) return; wide = !!v; narrow = false; if (mode === 'fresh') start(); });
+const fresh = {
+  lead: v => { if (!HEAD[v] || picks.includes(v)) return; picks.push(v); if (picks.length < (two ? 2 : 1)) return start(''); const p = picks; picks = []; won = ''; begin(p); },
+  one: () => { picks = []; narrow = false; two = false; start(''); }, two: () => { picks = []; narrow = !wide; two = wide; start(''); }, bots: () => { bots = true; start(); }, duel: () => { bots = false; start(); }, resume: () => resume(), thanks: () => thanks(), score: () => {}
+};
+exp7.on('press', m => { if (mode === 'thanks') { if (m.a === 'back') { mode = back; drawAll(); } return; } if (mode === 'fresh') { if (Object.prototype.hasOwnProperty.call(fresh, m.a)) fresh[m.a](m.v); return; } if (!G || !screen[m.w]) return; if (up && up.who !== m.w && m.a === 'shut') { up = null; return drawAll(); } screen[m.w].press(m.a, m.v, m.n); });
+/* ---- the game itself ---- */
+function wire(g, humans) {
+  const run = g; g.humans = humans; pair = humans.length > 1; screen = humans.map(i => Screen(i)); g.players.forEach((p, i) => { g.ask[i] = humans.includes(i) ? screen[i].ask : Bot(g, i); }); up = null; mode = 'game';
+  g.keep = () => exp7.set('cmd.save', { v: 3, humans, leads: g.players.map(p => p.c), players: g.players, turn: g.turn, active: g.active, first: g.first, next: g.next() });
+  g.step = async (what, text) => { if (G !== run) return new Promise(() => {}); if (text) said = text; if (what === 'cast') for (const s of screen) s.see(g.active); drawAll(); if (text) await wait((what === 'land' ? 260 : what === 'cast' || what === 'attack' || what === 'stop' ? 900 : 650) / speed); else if (what === 'damage') await wait(300 / speed); };
+}
+async function play(g, resume) { drawAll(); const w = await g.play(resume); if (G !== g) return; exp7.set('cmd.save'); drawAll(); await wait(900); if (G !== g) return; start(w >= 0 ? (w === 0 && !pair ? 'You win' : g.players[w].name + ' wins') + ', in round ' + g.turn + '.' : 'Nobody is left.'); }
+async function begin(mine) {
+  const rest = Object.keys(HEAD).filter(k => !mine.includes(k)); for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+  const all = mine.length > 1 && !bots ? mine : [...mine, ...rest].slice(0, 4), g = Game(all, Math.random), humans = mine.map((_, i) => i); g.first = Math.floor(Math.random() * all.length); const again = p => { p.lib.push(...p.hand.splice(0)); g.shuffle(p.lib); g.draw(p.i, 7); };
+  g.players.forEach((p, i) => { g.draw(i, 7); const n = p.hand.filter(x => g.def(x).t === 'land').length; if (i >= humans.length && (n < 2 || n > 5)) again(p); }); G = g; g.turn = 1; g.active = g.first; said = ''; wire(g, humans); drawAll();
+  await Promise.all(humans.map(async i => { if (await screen[i].hand(true) === 'new') { again(g.players[i]); await screen[i].hand(false); } })); if (G !== g) return; g.turn = 0; play(g, false);
+}
+function resume() { const s = exp7.get('cmd.save'); if (!s || s.v !== 3) return start(); const g = Game(s.leads, Math.random); g.players.forEach((p, i) => { for (const k in p) delete p[k]; Object.assign(p, s.players[i]); }); Object.assign(g, { turn: s.turn, active: s.active, first: s.first }); g.bump(s.next); G = g; said = ''; wire(g, s.humans || [0]); play(g, true); }
+start();
+</script></body></html>

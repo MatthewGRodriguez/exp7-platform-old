@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%;overflow:hidden;color:#eef0ea;font-family:'Avenir Next Condensed','Roboto Condensed','Arial Narrow',sans-serif;font-weight:500;user-select:none;-webkit-user-select:none}
+button{all:unset;box-sizing:border-box;cursor:pointer;text-align:center}button:focus-visible{outline:6px solid #fff;outline-offset:-6px}
+#v{height:100%;display:flex}.side{position:relative;flex:1 1 0;min-width:0;height:100%;overflow:hidden}.side+.side{border-left:10px solid #000}
+.act{height:14rem;min-width:22rem;padding:0 3rem;border-radius:2.6rem;background:#ffd24a;color:#10161a;font-size:4.8rem;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex:none}.act.q{background:#2c383e;color:#eef0ea}.act:active,.sm:active{filter:brightness(1.2)}
+.r{width:100%;height:100%;display:flex;gap:2rem;flex-wrap:wrap;justify-content:center;align-content:flex-start;padding:2rem 2rem 0}
+</style><body><div id="v"></div>
+<script>
+/* what the rules send is shown, and what is pressed goes back to them: { w: whose side, n: the question it was an answer to, a: what, v: on what } */
+const RULES = 'box11', el = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'); let S = null;
+const size = (h, w) => { document.documentElement.style.fontSize = (10 * Math.min(innerHeight / h, innerWidth / (w || 1200) / (S.sides ? S.sides.length : 1))).toFixed(3) + 'px'; }, seen = () => S && innerWidth > 0 && innerHeight > 0;
+const p = (a, v) => ' data-a="' + a + '"' + (v === undefined ? '' : ' data-v="' + v + '"'), sides = f => { el('v').innerHTML = S.sides.map((s, i) => '<div class="side" data-w="' + i + '">' + f(s, i) + '</div>').join(''); };
+exp7.on('show', v => { S = v; if (seen()) paint(); }); addEventListener('resize', () => { if (seen()) paint(); });
+(function hello(n) { if (S) return; exp7.send(RULES, 'ready'); if (n < 60) setTimeout(hello, 250, n + 1); })(0);
+document.addEventListener('click', e => { const b = e.target.closest('.p'); if (!b || !S) return; const w = +((b.closest('.side') || { dataset: {} }).dataset.w || 0), a = b.dataset.a; if (a === 'score') exp7.page('page1'); exp7.send(RULES, 'press', { w, n: S.sides && S.sides[w] ? S.sides[w].n : 0, a, v: b.dataset.v }); });
+function paint() { size(260); el('v').innerHTML = '<div class="r">' + (S.can ? '<button class="p act"' + p('resume') + '>Go on with your game</button>' : '') + '<button class="p act q"' + p('score') + '>Score table</button><button class="p act q"' + p('thanks') + '>Credits</button></div>'; }
+</script></body></html>
