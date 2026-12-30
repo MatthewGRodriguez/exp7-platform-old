@@ -27,7 +27,8 @@ This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine
 | `screen/geometry.js` | The composer's box and artboard functions: what a box may be and how a drag moves, scales and turns it. |
 | `screen/link.js` | `exp7`, what a built page can do outside itself. |
 | `screen/planner.js`, `src/planner.ts` | What Exp7 itself answers a built box (`exp7.ask`): the platform's planner, run by the server with the language out of the platform's lean file. |
-| `examples/day` | A day's schedule with made-up tasks: a layout and what is built in its boxes. To open it, copy `layout.json` to `<data folder>/day/`, then have the agent write the four files into their boxes. |
+| `screen/apps.js` | One app with another: what an app gives, and how another one takes it. |
+| `examples/todo`, `examples/day` | A to-do list, and a day's schedule made from it, with made-up tasks; each is a layout and what is built in its boxes. To open one, copy its `layout.json` to `<data folder>/day/` (or `todo`), then have the agent write the four files into their boxes. |
 | `screen/pieces.js` | Pieces: boxes that another box draws, put in its page. |
 | `build/build-screen.mjs` | Puts the screen, those functions and the MCP Apps SDK into one file, `dist/composer.html`. |
 
@@ -51,6 +52,7 @@ Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 w
 | `list_layouts` | the screen only (`visibility: ["app"]`) | The layouts, for the tabs. |
 | `read_data`, `save_data` | the screen only | What the built boxes share. A save sets the keys that changed and leaves the others. |
 | `list_versions`, `read_version` | the screen only | The layout as it was earlier (Earlier versions). |
+| `read_app` | the screen only | A layout as the app it would be pushed as, for another one that works with it. |
 | `ask_exp7` | the screen only | Answers `exp7.ask` of a built box. The agent sees neither what was asked nor the answer. |
 | `save_errors` | the screen only | What failed in a built box when the composer ran it; `read_layout` gives it to the agent. |
 | `create_layout` | the screen only (`visibility: ["app"]`) | Makes a new layout: phone portrait artboard, one box. |
@@ -158,7 +160,21 @@ A built html page has `exp7` (`screen/link.js`), its one way to anything outside
 | `exp7.send(to, name, value)` | To a box, or every box of a group, on any page. |
 | `exp7.on(name, f)` | `f(value, from)` when a box sends that here. |
 | `exp7.ask('schedule', x)` | A promise of when each job happens (Schedules, below), or of `{ why }`. |
+| `exp7.lend(key)`, `exp7.offer(name, f)` | What this app gives others: a key they may read, and a thing they may ask for. |
+| `exp7.app(id).watch(key, f)`, `exp7.app(id).ask(name, v)` | What another app gives (One app with another, below). |
 | `exp7.pieces()`, `exp7.piece(x)` | A box's pieces, and what a piece gives (Pieces, below). |
+
+**One app with another** (platform 1.8.231; Matthew's rule: one app owns each part of the data, the others change it only through what the owner shares, an app lists what it
+uses, and nobody is asked to allow it). The owner gives and the other takes:
+
+```js
+exp7.lend('todo.items'); exp7.offer('mark', ({ id, done }) => { /* check it, change it, or throw */ return { id, done }; });          // in To do
+exp7.app('todo').watch('todo.items', (items, why) => { ... }); const a = await exp7.app('todo').ask('mark', { id: 'run', done: true }); if (a.why) say(a.why);   // in My day
+```
+
+The owner runs out of sight beside the app that works with it, so its own code does each change, and its data is saved as when it is open. `finish_layout` lists the apps that the
+boxes name (`uses`, 4 at the most); any other is refused. An app beside another one reaches no third. On the platform an app that has no data on this computer yet is not started
+that way: open it once first, so a backup that is waiting is not written over.
 
 **Schedules.** `exp7.ask('schedule', { slots, jobs, free, early, effort })` is the platform's own planner (`FindSchedule`, in `docs/circuit-language.md`), the same in
 the composer and on the platform (1.8.230). Time is whole slots; what a slot is, is the box's affair. `screen/planner.js` says what each field is. A small one:

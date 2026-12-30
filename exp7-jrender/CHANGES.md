@@ -1338,6 +1338,11 @@
 - `tests/layer-composer-mcp.mjs`: one `split_box` with all four, the box going or staying, in a group with states or without, split again, what it refuses, and
   among the random changes. `add_pieces` of 0.16.0 is part of it now.
 
+## 2026-12-30 — exp7-platform 1.8.231 and exp7-composer-mcp 0.20.0: one app with another (tests)
+
+- `tests/layer-layouts.mjs`: what an app lends and offers, to another and in the host; what is not given, not listed or fails is answered with why; `uses` in a file.
+- `tests/layer-composer-mcp.mjs`: `uses` of a finished app, `read_app`, and a layout beside another one in the screen, its data saved as its own.
+
 ## 2026-12-30 — exp7-platform 1.8.230 and exp7-composer-mcp 0.19.0: boxes ask the planner (tests)
 
 - `tests/layer-layouts.mjs`: the planner's answers hold what was asked, on 150 made-up questions; what is no question is refused; the host answers a box, and no other; `planner.js` word for word.

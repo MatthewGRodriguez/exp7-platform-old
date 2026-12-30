@@ -1,7 +1,7 @@
 /* build-screen: dist/composer.html, the composer's screen as one self-contained file (the ui:// resource the server serves).
  * It holds, inline: the composer's own functions (screen/geometry.js, also copied to dist/composer-geometry.js for the server), the MCP Apps SDK's
  * App class (@modelcontextprotocol/ext-apps, its bundle with its dependencies, its exports set on globalThis.Exp7McpApps),
- * screen/model.js, screen/link.js, screen/pieces.js and screen/screen.js. It loads nothing from the network and keeps nothing in the browser.
+ * screen/model.js, screen/link.js, screen/apps.js, screen/pieces.js and screen/screen.js. It loads nothing from the network and keeps nothing in the browser.
  *   node build/build-screen.mjs
  * And dist/planner/: the platform's circuit language, out of its lean file, as it is there (language.js: its blocks exp7-perf, design-fail and circuit-lang;
  * circuit.wasm, decoded), with screen/planner.js, for the server to answer exp7.ask as the platform does (src/planner.ts).
@@ -33,10 +33,11 @@ export function build() {
   const apps = appsScript(fs.readFileSync(bundleFile, 'utf8'));
   const model = fs.readFileSync(path.join(ROOT, 'screen/model.js'), 'utf8');
   const link = fs.readFileSync(path.join(ROOT, 'screen/link.js'), 'utf8');
+  const others = fs.readFileSync(path.join(ROOT, 'screen/apps.js'), 'utf8');
   const pieces = fs.readFileSync(path.join(ROOT, 'screen/pieces.js'), 'utf8');
   const screen = fs.readFileSync(path.join(ROOT, 'screen/screen.js'), 'utf8');
   let out = template;
-  for (const [mark, code] of [['/*@GEOMETRY@*/', geometry], ['/*@APPS@*/', apps], ['/*@MODEL@*/', model], ['/*@LINK@*/', link], ['/*@PIECES@*/', pieces], ['/*@SCREEN@*/', screen]]) {
+  for (const [mark, code] of [['/*@GEOMETRY@*/', geometry], ['/*@APPS@*/', apps], ['/*@MODEL@*/', model], ['/*@LINK@*/', link], ['/*@APPS2@*/', others], ['/*@PIECES@*/', pieces], ['/*@SCREEN@*/', screen]]) {
     if (out.split(mark).length !== 2) throw new Error('screen/composer.html must hold ' + mark + ' once');
     out = out.replace(mark, () => inline(code));
   }
@@ -59,6 +60,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   fs.copyFileSync(path.join(ROOT, 'screen/geometry.js'), path.join(ROOT, 'dist/composer-geometry.js'));
   fs.copyFileSync(path.join(ROOT, 'screen/model.js'), path.join(ROOT, 'dist/composer-model.js'));
   fs.copyFileSync(path.join(ROOT, 'screen/pieces.js'), path.join(ROOT, 'dist/composer-pieces.js'));
+  fs.copyFileSync(path.join(ROOT, 'screen/apps.js'), path.join(ROOT, 'dist/composer-apps.js'));
   const lang = language(); fs.mkdirSync(path.join(ROOT, 'dist/planner'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'dist/planner/language.js'), lang.js); fs.writeFileSync(path.join(ROOT, 'dist/planner/circuit.wasm'), lang.wasm);
   fs.copyFileSync(path.join(ROOT, 'screen/planner.js'), path.join(ROOT, 'dist/planner/planner.js'));

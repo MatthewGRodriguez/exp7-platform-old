@@ -613,6 +613,13 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-30 02:12 CT, Claude (exp7-platform 1.8.231, exp7-composer-mcp 0.20.0: one app with another)
+
+- One app owns its data; others read what it lends and ask for what it offers (`exp7.lend`, `exp7.offer`, `exp7.app`). `examples/todo` owns a list, `examples/day` plans the day from it
+  and marks things done there. The owner's own code does each change, running out of sight beside the other.
+- Mended in the platform: an app that read a text field only on a press got it empty.
+- **Next, agreed:** Budget in the composer, from here.
+
 ### 2026-12-30 01:47 CT, Claude (exp7-platform 1.8.230, exp7-composer-mcp 0.19.0: boxes ask the planner)
 
 - What is built in a box can ask the platform's planner: `exp7.ask('schedule', ...)`, the same answer in the composer and on the platform. `exp7-composer-mcp/examples/day` is a whole

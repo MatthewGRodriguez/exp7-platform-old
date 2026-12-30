@@ -46,6 +46,7 @@
   /* clip, not hidden: what gets the focus in a shrunk page can't scroll the box or the stage out of place */
   #stage { position: relative; flex: 1; min-height: 0; overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; }
   /* the artboard is white, as an app's is on the platform, and a built box shows what is under it where its page has no background */
+  #beside { position: absolute; width: 1px; height: 1px; overflow: hidden; visibility: hidden; }
   #board { position: absolute; background: #fff; box-shadow: 0 0 0 1px var(--edge); }
   .box { position: absolute; border: 1px solid var(--boxedge); background: var(--box); padding: 6px 8px; font-size: 12px; line-height: 16px; overflow: clip; cursor: grab; }
   .box.picked { border: 2px solid var(--blue); padding: 5px 7px; background: var(--pick); color: var(--pickink); font-weight: 600; }
@@ -163,6 +164,7 @@
   </div>
   <div id="main" hidden>
     <div id="left">
+      <div id="beside" aria-hidden="true" inert></div>
       <div id="stage" tabindex="0" role="group" aria-label="Artboard. Arrow keys move the picked box."><div id="board"></div><div id="gizmo" hidden></div></div>
       <div id="place" hidden>
         <div id="numbers">
@@ -227,7 +229,8 @@
 <script>/*@GEOMETRY@*/</script>
 <script>/*@APPS@*/</script>
 <script>/*@MODEL@*/</script>
-<script>/*@LINK@*/</script>
+<script>/*@LINK@*/
+/*@APPS2@*/</script>
 <script>/*@PIECES@*/</script>
 <script>/*@SCREEN@*/</script>
 </body>

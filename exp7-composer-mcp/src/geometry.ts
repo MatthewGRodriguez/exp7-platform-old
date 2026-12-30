@@ -26,7 +26,7 @@ export const GEOMETRY_FILE = fileURLToPath(new URL('./composer-geometry.js', imp
 /* loadGeometry() -> the functions, or a thrown error saying the build is missing (the server does not start without them) */
 export async function loadGeometry(): Promise<Geometry> {
   if (!fs.existsSync(GEOMETRY_FILE)) throw new Error(GEOMETRY_FILE + ' is missing: run npm run build');
-  await import(new URL('./composer-geometry.js', import.meta.url).href); await import(new URL('./composer-model.js', import.meta.url).href); await import(new URL('./composer-pieces.js', import.meta.url).href);
+  await import(new URL('./composer-geometry.js', import.meta.url).href); await import(new URL('./composer-model.js', import.meta.url).href); await import(new URL('./composer-pieces.js', import.meta.url).href); await import(new URL('./composer-apps.js', import.meta.url).href);
   const G = (globalThis as { Exp7ComposerGeometry?: Geometry }).Exp7ComposerGeometry;
   if (!G) throw new Error(GEOMETRY_FILE + ' did not set Exp7ComposerGeometry: run npm run build');
   return G;
@@ -40,3 +40,6 @@ export function model(): Model { const m = (globalThis as { Exp7ComposerModel?: 
 interface Placed { id: string; box: Box }
 export interface Pieces { source(html: string): string | null; draws(html: string): boolean; place(h: Placed, b: Placed): unknown; page(html: string, id: string, list: { place: unknown; html: string }[]): string }
 export function pieces(): Pieces { const p = (globalThis as { Exp7ComposerPieces?: Pieces }).Exp7ComposerPieces; if (!p) throw new Error('composer-pieces.js is missing: run npm run build'); return p; }
+/* and of screen/apps.js: the other apps a built page works with */
+export interface Apps { uses(content: string): string[]; MOST: number }
+export function apps(): Apps { const a = (globalThis as { Exp7ComposerApps?: Apps }).Exp7ComposerApps; if (!a) throw new Error('composer-apps.js is missing: run npm run build'); return a; }

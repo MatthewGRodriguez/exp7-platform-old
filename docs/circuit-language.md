@@ -2633,6 +2633,10 @@ It has no circuit: its boxes are built pages, and they share data through `exp7`
 - **The planner (1.8.230).** `exp7.ask('schedule', { slots, jobs, free, early, effort, seed })` from any box is answered by the shell with `FindSchedule` (`Exp7Planner`, block
   `layout-planner`, the composer's `screen/planner.js` word for word, where each field is explained): each job's `start`, `end` and `choice`, or `skipped`, or `{ why }`. It checks the
   whole question first, 200 jobs, 5000 slots, 16 choices and 50 of `free` at most, and answers one question at a time. The composer's server answers the same with the language out of this file.
+- **One app with another (1.8.231).** An app's file may list other apps (`uses`, 1 to 4 ids). A box reaches one of these, and no other, with `exp7.app(id)`: `watch(key, f)` for a key the
+  other app lends (`exp7.lend`), `ask(name, value)` for what it offers (`exp7.offer`). The first time, the shell runs that app out of sight beside the open one (`layoutOther`), with its own
+  data, kept and sent as when it is open (`layoutRuns`); leaving the open app stops it, and the next app reads its data after it is kept (`LA.left`). It is not started when it has no
+  data on this computer, and it reaches no third app. What can't be done is answered with `{ why }`. The code between them is the composer's `screen/apps.js`, word for word.
 - **A low window (1.8.227).** In a window lower than the artboard, that rule makes boxes one under another down the middle meet or vanish. On a page
   where two boxes that are apart on the artboard would meet, or one would have less than half its share of the height, every box has its share of
   the height instead (`y` and `h` by the window's height over the artboard's), and a unit is smaller, 0.7 of what it was at the least.
