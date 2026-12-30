@@ -25,6 +25,8 @@ This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine
 | `screen/composer.html`, `screen/screen.js` | The screen: plain HTML, the artboard on the left and one panel on the right (the mockup Matthew approved, 2026-12-28). |
 | `screen/model.js` | What can be done to a layout, with no page: every change is an op that works or says why it can't. |
 | `screen/geometry.js` | The composer's box and artboard functions: what a box may be and how a drag moves, scales and turns it. |
+| `screen/link.js` | `exp7`, what a built page can do outside itself. |
+| `screen/pieces.js` | Pieces: boxes that another box draws, put in its page. |
 | `build/build-screen.mjs` | Puts the screen, those functions and the MCP Apps SDK into one file, `dist/composer.html`. |
 
 Built with `@modelcontextprotocol/server` 2.6.0 (the 2026-07-28 MCP spec) and `@modelcontextprotocol/ext-apps` 2.2.0. It uses
@@ -40,6 +42,7 @@ Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 w
 | `read_layout` | the agent and the screen | The layout's artboard and boxes, and each box that failed to read with why. |
 | `read_image` | the agent and the screen | One reference image of a box. |
 | `write_result` | the agent | Puts one self-contained file in one box: html, svg, png, jpg or webp, up to 1 MiB. |
+| `add_pieces` | the agent | Gives a box pieces to draw: boxes in front of it, each with a name, a place, a size and a brief. The box stays. |
 | `read_result` | the agent and the screen | What is built for a box. |
 | `push_app` | the agent, the screen | Finishes the layout and puts it in the app repo, where the platform lists it. Only there when the server was started with one. |
 | `finish_layout` | the agent | Writes the layout as one file the platform runs as an app, with no brief, picture or shared data. |
@@ -84,6 +87,9 @@ not in the layout any more; its folder stays, so what was built for it and its r
 A group can have states: `"states": [{ "id", "name", "brief" }]` in its entry (`brief` only when there is one), 2 or more, and each of its boxes then has
 `"state": "<state id>"`, or none when it is in every state. One is shown at a time, the first to begin with. A state's brief is part of what its boxes ask
 for. A composer older than 0.15.0 refuses a layout with states.
+
+A box that another box draws has `"by": "<box id>"`: a box on the same page that is drawn by none itself. It is part of what the box asks for, and no part of
+what the one that draws it does. A composer older than 0.16.0 leaves out such a box.
 
 A box in a group also has `"group": "<group id>"`, and the layout then has `"groups": [{ "id", "name" }]`; a box with reference
 images has `"images": [names]`. With none, those fields are not there. Removing an image or a box leaves its image files, so Undo
@@ -143,6 +149,27 @@ This is for a layout while it is being built. On the platform, the same `exp7.se
 platform 1.8.219: `finish_layout` writes `<layout id>.exp7-app.json` beside the layout, and Add an app from the composer, in the
 platform's account menu, puts it in the data repo (`docs/circuit-language.md`, "Layout apps").
 A call that can't be done changes nothing, and the status line says why.
+
+### Pieces
+
+Things that move and touch each other (the firefly, the pollen and the rain of a game) have to run as one, or what is in front trails what is behind. So the
+playing field stays one box, and they are **pieces** of it (Matthew, 2026-12-29: "Pieces is next"): boxes with a brief, a size and a look of their own that the field
+draws inside its page. The agent makes them with `add_pieces` when it is asked to split such a box; **Drawn by**, in the panel, makes any box a piece of another on its
+page, or a box by itself again; and **Add box** with a piece picked adds one more. While he edits, a piece shows in its own box. In Preview, and on the platform, it
+is seen only where it is drawn. Moving or sizing one tells the box that draws it, which goes on running: rain drawn wider falls wider.
+
+What is built for a piece is one script and nothing beside it (`screen/pieces.js`):
+
+```html
+<script>
+exp7.piece({ look(c, w, h, t, o) { /* draw it round 0, 0, w wide and h high, at t seconds; o is the one drawn, or nothing in its own box */ } });
+</script>
+```
+
+The box that draws it has `exp7.pieces()`: `{ id, name, x, y, w, h, turn, state, def }` each, the front one first, with its middle in that box's own pixels and `def` the
+object its script gave; and `exp7.on('pieces', f)` when one is moved or sized. What else is in the object is between the two: how it starts, moves and is touched. A piece
+whose script fails is left out of the list. `finish_layout` puts the pieces in the page of the box that draws them, so the platform runs such an app as any other and needs
+nothing new for it.
 
 ### Rules it keeps
 

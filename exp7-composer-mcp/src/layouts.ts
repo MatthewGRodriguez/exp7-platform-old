@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { model, type Geometry, type Box, type Board, type Part, type State } from './geometry.js';
+import { model, pieces, type Geometry, type Box, type Board, type Part, type Piece, type State } from './geometry.js';
 
 export const FORMAT = 'exp7-composer-layout/1';
 /* bound driven: one layout file is at most 1 MiB, as the composer's bridge holds a draft (BRIDGE.MAX_FILE) */
@@ -28,7 +28,8 @@ export const CHANGES = 12, CHANGE = 500;
 export const IMAGES = 6, MAX_IMAGE = 1048576, IMAGE = /^[0-9a-f]{16}\.(png|jpg|webp)$/;
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
-export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string; group?: string; images?: string[]; page?: string; changes?: string[]; from?: From; state?: string }
+export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string; group?: string; images?: string[]; page?: string; changes?: string[]; from?: From; state?: string; by?: string }
+/* by: the box that draws this one, inside its page (screen/pieces.js): a piece of it */
 /* a group's states, one shown at a time: a box of the group is in one of them, or in every one */
 export interface GroupState { id: string; name: string; brief?: string }
 /* from: the box a group, or a box in a group, was made of by splitting it, which is not in the layout any more; its folder stays, with its reference images (named here) and what was built */
@@ -54,10 +55,10 @@ type Checked = Pick<Read, 'layout' | 'failed'> & { passed: unknown[] };
 const RESULT = /^result-[0-9a-f]{16}\.(html|svg|png|jpg|webp)$/, ASK = /^[0-9a-f]{12}$/;
 
 /* askOf(b, l) -> a name for what a box asks for: its brief, its reference images, the briefs of its group, its state and its page when
- * they have one, and the changes asked for when there are any. Its name, place and size are not in it */
+ * they have one, that another box draws it, and the changes asked for when there are any. Its name, place and size are not in it */
 export function askOf(b: LayoutBox, l: Layout): string {
   const of = l.groups?.find(x => x.id === b.group), g = of?.brief || '', s = of?.states?.find(x => x.id === b.state)?.brief?.trim() || '', p = (b.page !== undefined && l.briefs && Object.hasOwn(l.briefs, b.page) ? l.briefs[b.page] : '') || '';
-  return createHash('sha256').update(JSON.stringify([b.brief.trim(), b.images || [], ...(g || p ? [g.trim(), p.trim()] : []), ...(s ? [{ state: s }] : []), ...(b.changes?.length ? [{ changes: b.changes }] : [])])).digest('hex').slice(0, 12);
+  return createHash('sha256').update(JSON.stringify([b.brief.trim(), b.images || [], ...(g || p ? [g.trim(), p.trim()] : []), ...(s ? [{ state: s }] : []), ...(b.by !== undefined ? [{ by: b.by }] : []), ...(b.changes?.length ? [{ changes: b.changes }] : [])])).digest('hex').slice(0, 12);
 }
 /* waiting(b, l, ask) -> the changes asked for since the result with this ask was built, when they are all that sets it apart from what the
  * box asks for now; null when it is built from that already, or when more than changes is new (its brief, an image, a change taken back) */
@@ -146,7 +147,8 @@ export class Layouts {
   /* boxWhy(b, groups, pages) -> null when b is { id, name, box, depth, brief }, with a group of these and images or without, on
    * one of these pages (with none when the layout has none), and passes the composer's own box check */
   boxWhy(b: unknown, groups: Map<string, Group>, pages: string[] | undefined): string | null {
-    if (!exactKeys(b, ['id', 'name', 'box', 'depth', 'brief'], ['group', 'images', 'page', 'changes', 'from', 'state'])) return 'a box is exactly { id, name, box, depth, brief }, and group, images, page, changes, from and state when it has them';
+    if (!exactKeys(b, ['id', 'name', 'box', 'depth', 'brief'], ['group', 'images', 'page', 'changes', 'from', 'state', 'by'])) return 'a box is exactly { id, name, box, depth, brief }, and group, images, page, changes, from, state and by when it has them';
+    if ('by' in b && this.idWhy(b.by, 'a box')) return 'a box is by a box, by its id';
     if ('from' in b && !this.isFrom(b.from)) return 'a box\'s from is exactly { box }, and images when that box had them';
     if ('changes' in b && !(Array.isArray(b.changes) && b.changes.length > 0 && b.changes.length <= CHANGES && b.changes.every(c => typeof c === 'string' && c.trim().length > 0 && c.length <= CHANGE))) return 'a box\'s changes are 1 to ' + CHANGES + ' texts of 1 to ' + CHANGE + ' characters';
     if (pages ? !(typeof b.page === 'string' && pages.includes(b.page)) : 'page' in b) return 'its page is not one of the layout\'s pages';
@@ -177,6 +179,9 @@ export class Layouts {
       const why = this.boxWhy(b, groups, pages) || (seen.has(bid) ? 'box ' + bid + ' is in the layout twice' : null) || (g !== undefined && pageOfGroup.has(g) && pageOfGroup.get(g) !== p ? 'its group is on another page' : null);
       if (why) failed.push({ box: bid, why }); else { boxes.push(b as LayoutBox); seen.add(bid); if (g !== undefined) pageOfGroup.set(g, p); }
     });
+    /* a piece is by a box on its page that passed and is no piece itself */
+    const stray = boxes.filter(b => b.by !== undefined && !boxes.some(h => h.id === b.by && h.by === undefined && h.page === b.page));
+    stray.forEach(b => { failed.push({ box: b.id, why: 'the box that draws it, ' + b.by + ', is not one on its page that shows itself' }); boxes.splice(boxes.indexOf(b), 1); });
     /* depths across the boxes that passed, by the composer's rule (highest first, 1 to K, no overlap on one depth) */
     const passed: unknown[] = boxes.slice();
     /* a box that failed leaves no gap in them: the ones that passed close up, in the order they have */
@@ -240,6 +245,17 @@ export class Layouts {
     });
   }
 
+  /* addPieces(id, box, list) -> the layout with these pieces for that box to draw (the model's pieces), and their ids */
+  addPieces(id: string, box: string, list: Piece[]): Result<{ read: Read; ids: string[] }> {
+    const f = this.folder(id); if (!f.ok) return f;
+    return alone(f.value, () => {
+      const l = this.read(id); if (!l.ok) return l; const L = l.value.layout, h = L.boxes.find(x => x.id === box); if (!h) return fail('layout ' + id + ' has no box ' + box);
+      const M = model(), op = M.addPieces(L, h, list, [...l.value.failed.map(x => x.box), ...Object.keys(l.value.results)]), next = M.run(this.G, L, op);
+      if (typeof next === 'string') return fail('no pieces added: ' + next);
+      const w = this.writeNow(next, id, l.value.rev); return w.ok ? { ok: true, value: { read: w.value, ids: op.boxes.map(x => x.id) } } : w;
+    });
+  }
+
   /* create(id, name, box) -> a new layout folder holding a phone portrait artboard and one box (step 1 proves the host with
    * one box). An id already taken is refused: nothing is written over. */
   create(id: string, name: string, first: LayoutBox): Result<Read> {
@@ -280,7 +296,8 @@ export class Layouts {
    * before stay. */
   writeResult(id: string, box: string, ask: string, kind: Kind, content: string): Result<Built> {
     const l = this.read(id); if (!l.ok) return l;
-    if (!l.value.layout.boxes.some(b => b.id === box)) return fail('layout ' + id + ' has no box ' + box);
+    const b = l.value.layout.boxes.find(x => x.id === box); if (!b) return fail('layout ' + id + ' has no box ' + box);
+    if (b.by !== undefined && (kind !== 'html' || pieces().source(content) === null)) return fail('box ' + box + ' is a piece that box ' + b.by + ' draws, so its result is html: one <script> that calls exp7.piece({ look(c, w, h, t, o) { ... } }), and nothing beside it');
     if (!ASK.test(ask)) return fail('ask is the box\'s value in asks, from read_layout');
     const bytes = Buffer.from(content, kind === 'html' || kind === 'svg' ? 'utf8' : 'base64');
     if (bytes.length > MAX_RESULT) return fail('a result is at most ' + MAX_RESULT + ' bytes');
@@ -328,15 +345,19 @@ export class Layouts {
 
   /* finish(id) -> the layout as one file the platform runs as an app (exp7-layout-app/1), beside layout.json: its pages, and each box
    * that has a result with what is built in it. No brief, reference image or shared data goes in it. left: the boxes with nothing
-   * built; older: the ones built from a brief that has changed since */
-  finish(id: string): Result<{ file: string; boxes: string[]; left: string[]; older: string[] }> {
+   * built; pieces: the ones that are in the page of the box that draws them; older: the ones built from a brief that has changed since */
+  finish(id: string): Result<{ file: string; boxes: string[]; pieces: string[]; left: string[]; older: string[] }> {
     const l = this.read(id); if (!l.ok) return l; const { layout, asks, results } = l.value;
-    const boxes: Record<string, unknown>[] = [], left: string[] = l.value.failed.map(f => f.box), older: string[] = [];
+    const boxes: Record<string, unknown>[] = [], left: string[] = l.value.failed.map(f => f.box), older: string[] = [], inside: string[] = [], P = pieces();
+    const of = (b: LayoutBox) => { const r = Object.hasOwn(results, b.id) ? this.readResult(id, b.id) : null; return r && r.ok ? r.value : null; }, isPiece = (r: { kind: Kind; content: string } | null) => !!r && r.kind === 'html' && P.source(r.content) !== null;
     for (const b of layout.boxes) {
-      const r = Object.hasOwn(results, b.id) ? this.readResult(id, b.id) : null;
-      if (!r || !r.ok) { left.push(b.id); continue; }
-      if (r.value.ask !== asks[b.id]) older.push(b.id);
-      boxes.push({ id: b.id, name: b.name, box: b.box, depth: b.depth, ...(b.group !== undefined ? { group: b.group } : {}), ...(b.page !== undefined ? { page: b.page } : {}), ...(b.state !== undefined ? { state: b.state } : {}), kind: r.value.kind, content: r.value.content });
+      const r = of(b), h = b.by === undefined ? undefined : layout.boxes.find(x => x.id === b.by)!;
+      /* a piece is in the page of the box that draws it, so it is left out when there is none of that */
+      if (!r || (h && isPiece(r) && of(h)?.kind !== 'html')) { left.push(b.id); continue; }
+      if (h && isPiece(r)) { inside.push(b.id); if (r.ask !== asks[b.id]) older.push(b.id); continue; }
+      if (r.ask !== asks[b.id]) older.push(b.id);
+      const its = layout.boxes.filter(x => x.by === b.id).flatMap(x => { const c = of(x); return c && isPiece(c) ? [{ place: P.place(b, x), html: c.content }] : []; });
+      boxes.push({ id: b.id, name: b.name, box: b.box, depth: b.depth, ...(b.group !== undefined ? { group: b.group } : {}), ...(b.page !== undefined ? { page: b.page } : {}), ...(b.state !== undefined ? { state: b.state } : {}), kind: r.kind, content: r.kind === 'html' ? P.page(r.content, b.id, its) : r.content });
     }
     if (!boxes.length) return fail('nothing is built in layout ' + id + ' yet');
     /* the groups with states, and those in order: the first is shown to begin with */
@@ -344,7 +365,7 @@ export class Layouts {
     const text = JSON.stringify({ format: APP_FORMAT, id, name: layout.name, board: layout.board, ...(layout.pages ? { pages: layout.pages } : {}), ...(layout.shape ? { shape: layout.shape } : {}), ...(stated.length ? { groups: stated } : {}), boxes }, null, 1) + '\n';
     if (Buffer.byteLength(text) > MAX_APP) return fail('the app would be over ' + MAX_APP + ' bytes');
     const f = this.folder(id); if (!f.ok) return f; const name = id + '.exp7-app.json', w = atomicWrite(f.value, name, text);
-    return w ? fail(w) : { ok: true, value: { file: path.join(f.value, name), boxes: boxes.map(b => b.id as string), left, older } };
+    return w ? fail(w) : { ok: true, value: { file: path.join(f.value, name), boxes: boxes.map(b => b.id as string), pieces: inside, left, older } };
   }
 
   /* images(id, box, make) -> the folder of a box's reference images, checked to be plain folders inside the layout's */

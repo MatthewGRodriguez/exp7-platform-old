@@ -25,13 +25,18 @@
   function paged(L, more) { return Object.assign({}, L, { pages: ['page1'].concat(more), boxes: L.boxes.map(function (b) { return Object.assign({}, b, { page: 'page1' }); }) }); }
   function pageBrief(L, p) { return L.briefs && Object.prototype.hasOwnProperty.call(L.briefs, p) ? L.briefs[p] : ''; }
   function briefed(L, all) { var out = without(L, 'briefs'); if (Object.keys(all).length) out.briefs = all; return out; }
+  /* pieces (screen/pieces.js): a box by another one (by, its id) is drawn by it, inside its page. That one is on the same page, and by none itself. piecesOf(L, id): the
+   * pieces of box id, front first. drawers(L, b): the boxes that could draw b, which draws none itself */
+  function piecesOf(L, id) { return L.boxes.filter(function (b) { return b.by === id; }); }
+  function drawers(L, b) { return piecesOf(L, b.id).length ? [] : on(L, pageOf(b)).filter(function (h) { return h.id !== b.id && h.by === undefined; }); }
   function without(o, k) { var c = Object.assign({}, o); delete c[k]; return c; }
 
-  /* built(G, L, boxes, groups): the layout with these boxes and groups. A group of fewer than 2 goes, one with states when it has none; a box is in no state its group has not. Depths stay when the
+  /* built(G, L, boxes, groups): the layout with these boxes and groups. A group of fewer than 2 goes, one with states when it has none; a box is in no state its group has not, and by no box that can't draw it. Depths stay when the
    * composer takes them; else each box gets its own, in the order listed. */
   function built(G, L, boxes, groups) {
     var used = (groups || []).filter(function (g) { return boxes.filter(function (b) { return b.group === g.id; }).length > (statesOf(g).length ? 0 : 1); });
     boxes = boxes.map(function (b) { var g = used.filter(function (g) { return g.id === b.group; })[0]; if (b.group !== undefined && !g) b = without(b, 'group'); return b.state === undefined || stateOf(g, b.state) ? b : without(b, 'state'); });
+    boxes = boxes.map(function (b) { return b.by === undefined || boxes.some(function (h) { return h.id === b.by && h.by === undefined && pageOf(h) === pageOf(b); }) ? b : without(b, 'by'); });
     var out = without(Object.assign({}, L, { boxes: boxes }), 'groups');
     if (used.length) out.groups = used;
     if (boxes.length && G.depthWhy(boxes) !== null) out.boxes = boxes.map(function (b, i) { return Object.assign({}, b, { depth: boxes.length - i }); });
@@ -98,7 +103,7 @@
     add: function (G, L, op) {
       if (boxOf(L, op.box.id)) return same(without(boxOf(L, op.box.id), 'depth'), without(op.box, 'depth')) ? L : 'there is another box ' + op.box.id;
       if (pages(L).indexOf(pageOf(op.box)) < 0) return 'the page of ' + op.box.name + ' is gone';
-      if (op.box.group !== undefined && !stateOf(groupOf(L, op.box.group), op.box.state)) return 'the state of ' + op.box.name + ' is gone';
+      if (op.box.group !== undefined && (!groupOf(L, op.box.group) || (op.box.state !== undefined && !stateOf(groupOf(L, op.box.group), op.box.state)))) return 'the state of ' + op.box.name + ' is gone';
       if (L.boxes.length >= G.MAX) return 'a layout holds at most ' + G.MAX + ' boxes';
       /* a box of a group goes in front of the group's, where they are */
       var at = op.box.group === undefined ? 0 : L.boxes.findIndex(function (b) { return b.group === op.box.group; }), out = L.boxes.slice(); out.splice(at, 0, op.box);
@@ -145,6 +150,7 @@
      * it: it is on each new group, and on a new box that is in none of these. In a group they join that group (a group holds no group) */
     split: function (G, L, op) {
       var b = boxOf(L, op.id), all = op.boxes.concat.apply(op.boxes, op.states.concat(op.own).map(function (s) { return s.boxes; })), why = null, ids = L.boxes.map(function (x) { return x.id; }); if (!b) return 'there is no box ' + op.id;
+      if (b.by !== undefined) return b.name + ' is a piece of ' + boxOf(L, b.by).name + ', and stays one box'; if (piecesOf(L, b.id).length) return b.name + ' draws its pieces, so it stays one box: give it more pieces instead';
       if (all.length < 2 || !op.boxes.length) return 'a box is split into 2 boxes or more, one at least on its own page';
       if (L.boxes.length - 1 + all.length > G.MAX) return 'a layout holds at most ' + G.MAX + ' boxes';
       if (pages(L).length + op.states.length > G.MAX) return 'a layout has at most ' + G.MAX + ' pages';
@@ -184,6 +190,31 @@
       var at = L.boxes.indexOf(b), out = L.boxes.slice(0, at).concat(made, L.boxes.slice(at + 1));
       if (op.states.length) { var n = L.pages.indexOf(b.page) + 1; L = Object.assign({}, L, { pages: L.pages.slice(0, n).concat(op.states.map(function (s) { return s.page; }), L.pages.slice(n)) }); }
       return built(G, briefed(L, briefs), newDepths(out), groups);
+    },
+    /* pieces { id, boxes: [{ id, name, box: { x, y, w, h }, brief, state }] }: the box stays, and draws these too: boxes right in front of it, in its group when it has
+     * one, each in a state of it or in every one. Placed as split's are */
+    pieces: function (G, L, op) {
+      var h = boxOf(L, op.id), why = null, ids = L.boxes.map(function (x) { return x.id; }); if (!h) return 'there is no box ' + op.id;
+      if (h.by !== undefined) return h.name + ' is a piece itself, so it draws none'; if (!op.boxes.length) return 'there is no piece';
+      if (L.boxes.length + op.boxes.length > G.MAX) return 'a layout holds at most ' + G.MAX + ' boxes';
+      op.boxes.forEach(function (p, i) {
+        var x = p.box, is = 'piece ' + (i + 1) + (p.name ? ' (' + p.name + ')' : ''); if (why) return;
+        if (ids.indexOf(p.id) >= 0) why = 'there is another box ' + p.id;
+        else if (!p.name.trim() || p.name.length > G.NAME) why = is + ': a name is 1 to ' + G.NAME + ' characters';
+        else if (!p.brief.trim() || p.brief.length > G.BRIEF) why = is + ': a brief is 1 to ' + G.BRIEF + ' characters';
+        else if (!(x.w >= 1 && x.h >= 1 && x.x >= 0 && x.y >= 0 && x.x + x.w <= h.box.w + 0.01 && x.y + x.h <= h.box.h + 0.01)) why = is + ' is not inside the box, which is ' + h.box.w + ' x ' + h.box.h;
+        else if (p.state !== undefined && !stateOf(groupOf(L, h.group), p.state)) why = is + ': its group has no state ' + p.state;
+        ids.push(p.id);
+      });
+      if (why) return why;
+      var made = op.boxes.map(function (p) { return Object.assign({ id: p.id, name: p.name, box: placed(G, h.box, p.box), depth: 1, brief: p.brief, by: h.id }, h.group === undefined ? {} : { group: h.group }, h.page === undefined ? {} : { page: h.page }, p.state === undefined ? {} : { state: p.state }); }), at = L.boxes.indexOf(h);
+      return built(G, L, newDepths(L.boxes.slice(0, at).concat(made, L.boxes.slice(at))), L.groups);
+    },
+    /* drawnby { id, by }: the box a piece of that one, or, with no by, a box that shows itself */
+    drawnby: function (G, L, op) {
+      var b = boxOf(L, op.id); if (!b) return 'that box is gone'; if (b.by === op.by) return L;
+      if (op.by !== undefined && !drawers(L, b).some(function (h) { return h.id === op.by; })) return boxOf(L, op.by) ? 'that box can\'t draw ' + b.name : 'that box is gone';
+      return put(G, L, op.id, function (x) { return op.by === undefined ? without(x, 'by') : Object.assign({}, x, { by: op.by }); });
     },
     /* ungroup { group }, leave { id }: out of the group, standing where they stand (a box that leaves goes in front of it) */
     ungroup: function (G, L, op) { return groupOf(L, op.group) ? built(G, L, L.boxes.map(function (b) { return b.group === op.group ? without(without(b, 'group'), 'state') : b; }), L.groups) : L; },
@@ -288,17 +319,22 @@
     var own = states.filter(function (s) { return s.of === 'group'; }), away = states.filter(function (s) { return s.of !== 'group'; });
     return { do: 'split', id: b.id, boxes: named(boxes), group: { id: next('group', gs), name: b.name }, first: { id: 'state1', name: first || 'State 1' }, own: own.map(function (s, i) { return { id: 'state' + (i + 2), name: s.name, brief: s.brief, boxes: named(s.boxes) }; }), states: away.map(function (s) { return { page: next('page', ps), brief: s.brief, group: { id: next('group', gs), name: s.name }, boxes: named(s.boxes) }; }) };
   }
+  /* addPieces(L, h, list, taken): the op that gives box h these pieces, with ids that are free */
+  function addPieces(L, h, list, taken) {
+    var used = L.boxes.map(function (x) { return x.id; }).concat(taken);
+    return { do: 'pieces', id: h.id, boxes: list.map(function (p) { var id = 'box' + free('box', used); used.push(id); return Object.assign({ id: id, name: p.name, box: p.box, brief: p.brief }, p.state === undefined ? {} : { state: p.state }); }) };
+  }
   function free(prefix, taken) { for (var n = 1; ; n++) if (taken.indexOf(prefix + n) < 0) return n; }
   /* newPage(L): an id for one more page (page1 is the page a layout without pages is) */
   function newPage(L) { return 'page' + free('page', L.pages || ['page1']); }
   function newState(g) { var n = free('state', statesOf(g).length ? g.states.map(function (s) { return s.id; }) : ['state1']); return { id: 'state' + n, name: 'State ' + n }; }
-  /* added(G, L, taken, page, group, state): a new box in the middle of the artboard, on this page (in this state of this group, when given), off any box there that has its very place. taken: ids it can't have (a
+  /* added(G, L, taken, page, group, state, by): a new box in the middle of the artboard, on this page (in this state of this group, a piece of box by, when given), off any box there that has its very place. taken: ids it can't have (a
    * box that failed to read, a box deleted before whose result is still there) */
-  function added(G, L, taken, page, group, state) {
+  function added(G, L, taken, page, group, state, by) {
     var there = on(L, page), a = G.boardRect(L.board), n = free('box', L.boxes.map(function (b) { return b.id; }).concat(taken)), w = Math.min(600, a[2] / 2, a[3] / 2);
     var box = { x: G.snap((a[2] - w) / 2, 10), y: G.snap((a[3] - w) / 2, 10), w: G.snap(w, 10), h: G.snap(w, 10), turn: 0 };
     for (var i = 0; i < there.length && there.some(function (b) { return b.box.x === box.x && b.box.y === box.y; }); i++) box = Object.assign({}, box, { x: box.x + 50, y: box.y + 50 });
-    return { do: 'add', box: Object.assign({ id: 'box' + n, name: 'Box ' + n, box: box, depth: 1, brief: '' }, page === '' ? {} : { page: page }, group === undefined ? {} : { group: group, state: state }) };
+    return { do: 'add', box: Object.assign({ id: 'box' + n, name: 'Box ' + n, box: box, depth: 1, brief: '' }, page === '' ? {} : { page: page }, group === undefined ? {} : { group: group }, state === undefined ? {} : { state: state }, by === undefined ? {} : { by: by }) };
   }
   function newGroup(L) { var n = free('group', (L.groups || []).map(function (g) { return g.id; })); return { id: 'group' + n, name: 'Group ' + n }; }
   /* parked(G, L, b): no part of the box is on the artboard. back(G, L, b): the box moved just far enough to be on it whole
@@ -323,8 +359,8 @@
     return 'The Exp7 composer sent layout ' + L.id + ' (' + L.name + ').' + (go.length || !alter.length ? ' To build: ' + ids(go) : '') + (alter.length ? ' To change: ' + ids(alter) : '') + (done.length ? ' Built already: ' + ids(done) : '') + (none.length ? ' Skipped, with no brief: ' + ids(none) : '') + ' Read it with read_layout.';
   }
   /* splitText(L, b, results): the message Split into boxes posts: by what is built in the box, or by its brief when nothing is yet */
-  function splitText(L, b, results) { return 'The Exp7 composer asks to split box ' + b.id + ' (' + b.name + ') of layout ' + L.id + ' (' + L.name + ') into a group of boxes, by ' + (Object.prototype.hasOwnProperty.call(results, b.id) ? 'what is built in it' : 'its brief') + '. Read it with read_layout, then use split_box.'; }
+  function splitText(L, b, results) { return 'The Exp7 composer asks to split box ' + b.id + ' (' + b.name + ') of layout ' + L.id + ' (' + L.name + ') into a group of boxes, by ' + (Object.prototype.hasOwnProperty.call(results, b.id) ? 'what is built in it' : 'its brief') + '. Read it with read_layout, then use split_box, or add_pieces for what one box must draw.'; }
   /* boardFrame(G, L, w, h): the artboard, and only it, fitted in a stage w by h: a box dragged off it shrinks nothing */
   function boardFrame(G, L, w, h) { return G.frameOf({ name: L.name, layers: [], board: L.board }, [0, 0, w, h], null, 16); }
-  root.Exp7ComposerModel = Object.freeze({ IMAGES: IMAGES, CHANGES: CHANGES, CHANGE: CHANGE, same: same, run: run, pages: pages, pageOf: pageOf, pageBrief: pageBrief, on: on, newPage: newPage, statesOf: statesOf, stateOf: stateOf, shows: shows, newState: newState, units: units, boxOf: boxOf, groupOf: groupOf, members: members, added: added, split: split, newGroup: newGroup, parked: parked, back: back, noBrief: noBrief, state: state, toBuild: toBuild, sendText: sendText, splitText: splitText, boardFrame: boardFrame });
+  root.Exp7ComposerModel = Object.freeze({ IMAGES: IMAGES, CHANGES: CHANGES, CHANGE: CHANGE, same: same, run: run, pages: pages, pageOf: pageOf, pageBrief: pageBrief, on: on, newPage: newPage, statesOf: statesOf, stateOf: stateOf, shows: shows, newState: newState, units: units, boxOf: boxOf, groupOf: groupOf, members: members, added: added, split: split, piecesOf: piecesOf, drawers: drawers, addPieces: addPieces, newGroup: newGroup, parked: parked, back: back, noBrief: noBrief, state: state, toBuild: toBuild, sendText: sendText, splitText: splitText, boardFrame: boardFrame });
 })(globalThis);

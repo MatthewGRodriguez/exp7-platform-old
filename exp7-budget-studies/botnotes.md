@@ -613,6 +613,15 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 23:21 CT, Claude (exp7-composer-mcp 0.16.0: pieces)
+
+- Matthew: "Pieces is next". A piece is a box with `by`: the box that draws it. Its result is one script (`exp7.piece({ look, ... })`) that runs in that box's page, so
+  a game's things share one loop and nothing trails. They are put in the page by the composer, in Preview and in `finish_layout`: no change to the platform.
+- Tried on Firefly: the playing field takes whatever pieces it is given (Firefly, Pollen, Pink pollen, Rain, the boss in Level 2), so one more needs only its own box.
+  The boss was a box over the field that sent the finger on; as a piece it needs none of that.
+- Small boxes: a raindrop is 7 px wide on the artboard. Picking takes the smaller box right beside the finger first, and its handles stand off it.
+- **Tests:** `composermcp`; the game from `finish_layout` on the platform in Chrome at 525 x 485 and 402 x 750. The lean and `release.json` are unchanged.
+
 ### 2026-12-29 22:37 CT, Claude (exp7-platform 1.8.228, exp7-composer-mcp 0.15.0: states of a group)
 
 - Matthew: "we may want a page like feature but for each individual layer / group, allowing a box that's dynamically changing like a level to be split
