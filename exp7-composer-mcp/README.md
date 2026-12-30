@@ -54,7 +54,6 @@ Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 w
 | `finish_layout` | the agent | Writes the layout as one file the platform runs as an app, with no brief, picture or shared data. |
 | `list_layouts` | the screen only (`visibility: ["app"]`) | The layouts, for the tabs. |
 | `read_data`, `save_data` | the screen only | What the built boxes share. A save sets the keys that changed and leaves the others. |
-| `list_versions`, `read_version` | the screen only | The layout as it was earlier (Earlier versions). |
 | `read_app` | the screen only | A layout as the app it would be pushed as, for another one that works with it. |
 | `ask_exp7` | the screen only | Answers `exp7.ask` of a built box. The agent sees neither what was asked nor the answer. |
 | `save_errors` | the screen only | What failed in a built box when the composer ran it; `read_layout` gives it to the agent. |
@@ -71,7 +70,6 @@ Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 w
 <data folder>/<layout id>/<box id>/result.json             what is built: { format, file, ask }
 <data folder>/<layout id>/<box id>/result-<sha>.<kind>     the file itself; the ones before stay
 <data folder>/<layout id>/<box id>/errors.json             what failed in that file: { format, file, errors }
-<data folder>/<layout id>/.history/<time>.json             the layout as it was at that time
 ```
 
 ```json
@@ -122,9 +120,8 @@ change taken back after it was made, is a box to build again instead. A composer
 
 ### What fails, and what is lost
 
-- **Earlier versions.** Before a change that takes a box away, and at most every ten minutes otherwise, the layout as it was is kept beside it, the last 200. With nothing
-  picked, **Earlier versions…** lists them; a press has one back, and Undo takes that back. What was built stays in its folder, so it comes back too. They are on the
-  same disk: a copy of the data folder elsewhere is still yours to make.
+- **A layout is one file, as it is now.** Undo takes changes back while the composer is open; nothing older is kept, and there is no copy elsewhere. What was built stays
+  in its box's folder, also when the box goes. A `.history` folder from 0.18.0 to 0.20.0 is not read any more, and can be deleted.
 - **New layout** (the plus in the bar) makes one more, with a name, and leaves the open one alone. Its id is made of the name and is the app's on the platform, so two
   layouts never replace each other there.
 - **What fails in a built box** is said, marked in the list ("Fails") and given to the agent in `read_layout` (`errors`). **Ask for a fix** sends that box for it.

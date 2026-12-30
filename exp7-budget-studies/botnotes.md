@@ -617,6 +617,10 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 - Matthew: "The layout for the composer is out of date". His layout `composer` now is the composer as of 0.20.0: tabs, pages, states, pieces, Split into boxes, Change this, Earlier versions, New layout, Preview and Push app, working together on a made-up layout. Also in the repo, `exp7-composer-mcp/examples/composer`; whoever changes the composer's screen changes it there too.
 
+### 2026-12-30 10:30 CT, Claude (composer 0.21.0: no earlier versions)
+
+- Matthew does not want layouts to have a history: Earlier versions is out of the composer (the button, `list_versions`, `read_version`, and the copies in `.history`). A layout is one file, as before 0.18.0; Undo works while the composer is open. A `.history` folder already there is not read or written.
+
 ### 2026-12-30 10:50 CT, Claude (Island split into boxes, with pieces in 3D)
 
 - Matthew pressed Split into boxes on the island game. The island stays one box; over it are boxes, with the states Playing, Make, About it and Start again.
