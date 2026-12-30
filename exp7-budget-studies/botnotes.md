@@ -613,6 +613,10 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-30 11:10 CT, Claude (the composer's own layout, brought up to date)
+
+- Matthew: "The layout for the composer is out of date". His layout `composer` now is the composer as of 0.20.0: tabs, pages, states, pieces, Split into boxes, Change this, Earlier versions, New layout, Preview and Push app, working together on a made-up layout. Also in the repo, `exp7-composer-mcp/examples/composer`; whoever changes the composer's screen changes it there too.
+
 ### 2026-12-30 10:50 CT, Claude (Island split into boxes, with pieces in 3D)
 
 - Matthew pressed Split into boxes on the island game. The island stays one box; over it are boxes, with the states Playing, Make, About it and Start again.
