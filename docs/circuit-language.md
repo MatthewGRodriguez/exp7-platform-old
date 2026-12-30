@@ -2618,6 +2618,10 @@ It has no circuit: its boxes are built pages, and they share data through `exp7`
   alone, recorded in context `layouts:ID:BOX`.
 - **Running.** Every box runs from the start, apart from this page ("How a person's app runs"; in a sealed frame until 1.8.223). A built page can load
   nothing and go nowhere, so what it is given can't leave. 
+- **In a sheet (1.8.226).** iOS moves the sheet a page is shown in (the Shortcuts app's), and closes it, with any drag down that nothing in the page
+  takes. `touch-action` does not count; a `touchmove` whose default is prevented does, heard on a document or an element, not on a window. So a drag in
+  an app is prevented once it is 8 pixels on the screen (a box is drawn scaled, so its own pixels are not those), unless it scrolls something, is in a
+  field or is a pinch (`Exp7Apart.still`). An app needs to do nothing for it. The platform's own bar and lists still move the sheet, as in any app.
 - **Filling the window (1.8.225).** An app has the whole window under the bar, inside the safe areas, and does not scroll as a whole: each edge of a
   box keeps its distance from the artboard's edge it is nearer to (`host.fill`, as the platform's own screens). `unit` says how large a unit of the
   artboard is there: its full width on a phone, a phone's size (932 tall, at most 1280 across) in a wider window. A file with `shape: "keep"` keeps

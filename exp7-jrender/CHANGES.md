@@ -1304,3 +1304,8 @@
 
 - `tests/layer-layouts.mjs`: `shape` in an app's file, the size of a unit in a window, and when page numbers and the backup's line are not shown.
 - `tests/layer-composer-mcp.mjs`: Keep its shape in Push app, ticked and unticked, with a new name in the same push.
+
+## 2026-12-29 — exp7-platform 1.8.226: a drag in an app holds the sheet still (tests)
+
+- `tests/sheet/`: the platform in a sheet in the iPhone simulator, opened, tapped, scrolled and dragged, on a Mac with Xcode and nothing shown.
+- `tests/layer-layouts.mjs`: which drags are taken, with a stand-in page.
