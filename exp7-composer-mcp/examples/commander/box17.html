@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%;overflow:hidden;color:#eef0ea;font-family:'Avenir Next Condensed','Roboto Condensed','Arial Narrow',sans-serif;font-weight:500;user-select:none;-webkit-user-select:none}
+button{all:unset;box-sizing:border-box;cursor:pointer;text-align:center}button:focus-visible{outline:6px solid #fff;outline-offset:-6px}
+#v{height:100%;display:flex}.side{position:relative;flex:1 1 0;min-width:0;height:100%;overflow:hidden}.side+.side{border-left:10px solid #000}
+.act{height:14rem;min-width:22rem;padding:0 3rem;border-radius:2.6rem;background:#ffd24a;color:#10161a;font-size:4.8rem;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex:none}.act.q{background:#2c383e;color:#eef0ea}.act:active,.sm:active{filter:brightness(1.2)}
+.over{height:100%;background:#0b1013f2;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:2.6rem;padding:4rem;overflow-y:auto}.r{display:flex;gap:2rem;flex-wrap:wrap;justify-content:center}h1{margin:0;font:700 9.6rem/1.02 Palatino,'Palatino Linotype','Iowan Old Style',serif}.note{margin:0;font-size:4.4rem;line-height:1.25;color:#cfd8d8;text-align:center;max-width:105rem}.none{height:100%}
+</style><body><div id="v"></div>
+<script>
+/* what the rules send is shown, and what is pressed goes back to them: { w: whose side, n: the question it was an answer to, a: what, v: on what } */
+const RULES = 'box11', el = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'); let S = null;
+const size = (h, w) => { document.documentElement.style.fontSize = (10 * Math.min(innerHeight / h, innerWidth / (w || 1200) / (S.sides ? S.sides.length : 1))).toFixed(3) + 'px'; }, seen = () => S && innerWidth > 0 && innerHeight > 0;
+const p = (a, v) => ' data-a="' + a + '"' + (v === undefined ? '' : ' data-v="' + v + '"'), sides = f => { el('v').innerHTML = S.sides.map((s, i) => '<div class="side" data-w="' + i + '">' + f(s, i) + '</div>').join(''); };
+exp7.on('show', v => { S = v; if (seen()) paint(); }); addEventListener('resize', () => { if (seen()) paint(); });
+(function hello(n) { if (S) return; exp7.send(RULES, 'ready'); if (n < 60) setTimeout(hello, 250, n + 1); })(0);
+document.addEventListener('click', e => { const b = e.target.closest('.p'); if (!b || !S) return; const w = +((b.closest('.side') || { dataset: {} }).dataset.w || 0), a = b.dataset.a; if (a === 'score') exp7.page('page1'); exp7.send(RULES, 'press', { w, n: S.sides && S.sides[w] ? S.sides[w].n : 0, a, v: b.dataset.v }); });
+const act = (a, t, main) => '<button class="p act' + (main ? '' : ' q') + '"' + p(a) + '>' + t + '</button>';
+function paint() { size(1300); sides(s => s.open ? '<div class="over"><h1>Menu</h1><div class="r">' + act('shut', 'Back to the game', 1) + act('speed', s.fast ? 'Others play slower' : 'Others play faster') + '</div><div class="r">' + act('fresh', 'Leave this game') + act('thanks', 'Credits') + act('score', 'Score table') + '</div><p class="note">Your game is kept from the start of each of your turns. ★ is commander damage: 21 from one commander and a player is out.</p></div>' : '<div class="p none"' + p('shut') + '></div>'); }
+</script></body></html>

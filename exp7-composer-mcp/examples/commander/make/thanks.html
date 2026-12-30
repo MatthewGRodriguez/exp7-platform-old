@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><style>
+/*base.css*/
+/*act.css*/
+body{background:#10161a}.over{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;gap:2.6rem;padding:4rem 4rem 8rem;overflow-y:auto}h1{margin:0;font:700 9.6rem/1.02 Palatino,'Palatino Linotype','Iowan Old Style',serif}.note{margin:0;font-size:4.2rem;line-height:1.25;color:#cfd8d8;text-align:center;max-width:150rem;user-select:text;-webkit-user-select:text}
+</style><body><div id="v"></div>
+<script>
+/*view.js*/
+/* whose work the cards are, as the licence asks */
+function paint() { size(1300); el('v').innerHTML = '<div class="over"><h1>Credits</h1><button class="p act q"' + p('back') + '>Back</button><p class="note">The names and pictures are from <b>Arcmage</b>, a free card game (arcmage.org), taken from the Vanilla card set by fantasy-fire-siege. They are shared under CC BY-SA 4.0 (creativecommons.org/licenses/by-sa/4.0); David Revoy’s are CC BY 4.0 (creativecommons.org/licenses/by/4.0), and a few are public domain. The pictures were cropped, made smaller and put on a plain background here, and are shared on the same terms. What the cards cost and do is this game’s own. Neither Arcmage nor its artists have anything to do with this game.</p><p class="note"><b>Pictures by</b> ' + esc(S.people) + '.</p></div>'; }
+</script></body></html>

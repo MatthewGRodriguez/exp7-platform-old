@@ -1,4 +1,5 @@
-"""Makes the boxes of this example: game.html out of engine.js, ui.html and cards.txt, and the picture boxes out of Arcmage's artwork.
+"""Makes the boxes of this example: the game's (boxes.json says which part is which box) out of the parts here, engine.js and cards.txt, and the picture boxes out of Arcmage's artwork.
+box1, box3 and box4 (the score table and the tool bars) are their own source.
   git clone --depth 1 https://github.com/fantasy-fire-siege/vanilla-card-set <there>; python3 make.py <there>
 arcmage.json has the cards that are used: name, artist, where the artwork is from, and the id its picture goes by. cards.txt has what they cost and do here."""
 import json,re,io,os,base64,collections,sys
@@ -25,7 +26,11 @@ src=lambda x:{'wtactics.org':'WTactics','wtacticts.org':'WTactics'}.get(x,x)
 pic={name(k):k for k in used+[k for l in LANDS.values() for k in l]}; by={k:K[k]['artist']+'|'+src(K[k]['artworkLicensor']) for k in allk}
 people=sorted(set(by.values())); idx={p:i for i,p in enumerate(people)}
 js='const LEAD = '+json.dumps(lead,ensure_ascii=False)+';\nconst TEXT = '+json.dumps({c:'\n'.join(v) for c,v in text.items()},ensure_ascii=False)+';\nconst LAND = '+json.dumps({c:[name(k) for k in v] for c,v in LANDS.items()},ensure_ascii=False)+';\nconst PIC = '+json.dumps(pic,ensure_ascii=False)+', TOKPIC = '+json.dumps(TOK)+', PEOPLE = '+json.dumps(people,ensure_ascii=False)+', BY = '+json.dumps({k:idx[v] for k,v in by.items()})+';\n'
-open('../game.html','w').write(open('ui.html').read().replace('/*ENGINE*/',open('engine.js').read().replace('/*DATA*/',js)))
+I=json.load(open('boxes.json')); ids=I['ids']
+for part,box in ids.items():
+    h=re.sub(r'/\*([a-z]+\.(?:css|js))\*/',lambda m:open(m[1]).read().rstrip(),open({'theirs':'table','mine':'table'}.get(part,part)+'.html').read())
+    if part=='rules': h=h.replace('/*ENGINE*/',open('engine.js').read().replace('/*DATA*/',js).rstrip()).replace('/*PARTS*/',json.dumps({a:b for a,b in ids.items() if a not in('rules','dark')})).replace('/*STATES*/',json.dumps(I['states'])).replace('%group%',I['group'])
+    open(f'../{box}.html','w').write(h.replace('%rules%',ids['rules']).replace('%playersH%',str(I['playersH'])))
 q=66; P={}
 for k in allk:
     im=Image.open(os.path.join(ART,'art',K[k]['id']+'.webp')).convert('RGBA'); bb=im.getchannel('A').point(lambda a:255 if a>16 else 0).getbbox(); im=im.crop(bb) if bb else im

@@ -613,6 +613,11 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-30 09:40 CT, Claude (Commander split into boxes)
+
+- Matthew pressed Split into boxes on the game: 14 boxes now, in one group with the states Playing, New game, Card up close, Menu and Credits. `examples/commander` is his layout as it is.
+- The way they work together, for any app like it: one box behind the others has the rules and the data; it sends each box what to show (`exp7.send`), and they send back what is pressed, with the number of the question it answers, so a press that comes late does nothing.
+
 ### 2026-12-30 08:35 CT, Claude (a card game made in the composer)
 
 - `exp7-composer-mcp/examples/commander` is the game Matthew asked for in the composer: four players at a table in the Commander format, one person or two. Real Magic cards may not be

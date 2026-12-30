@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><style>
+/*base.css*/
+.pickc{width:100%;height:100%;display:grid;gap:1.6rem;padding:1rem 3rem;overflow-y:auto;align-content:safe center;justify-content:center}.lead{display:grid;grid-template-columns:20rem 1fr;border-radius:2.8rem;border:.7rem solid var(--c);overflow:hidden;text-align:left;background:#141b1f;align-items:stretch;min-height:19rem}.im{display:block;min-height:17.6rem;background:#5c676b center 20%/cover no-repeat}.lead>span:last-child{padding:1rem 2.6rem;font-size:3.8rem;line-height:1.15;color:#cfd8d8;align-self:center}.lead b{display:block;font-size:5.2rem;color:#fff}.lead:active{background:#26343a}
+</style><body><div id="v"></div>
+<script>
+/*view.js*/
+/*pics.js*/
+/* the commanders to choose from; a press picks one */
+function paint() { const n = S.leads.length, at = c => Math.min(innerHeight / (Math.ceil(n / c) * 212 + 20), innerWidth / (c * 1040 + 60), 1.15), c = at(2) > at(1) ? 2 : 1; document.documentElement.style.fontSize = (10 * Math.max(at(c), 0.5)).toFixed(3) + 'px';
+  el('v').innerHTML = '<div class="pickc" style="grid-template-columns:repeat(' + c + ',minmax(0,108rem))">' + S.leads.map(l => '<button class="p lead"' + p('lead', l.k) + ' style="--c:' + l.c + '">' + im(l.p) + '<span><b>' + esc(l.n) + '</b>' + esc(l.t) + '</span></button>').join('') + '</div>'; }
+</script></body></html>
