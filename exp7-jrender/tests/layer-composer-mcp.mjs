@@ -34,6 +34,8 @@
  *   in; in Preview a tap picks the box and does not reach what is built there; Send this change names that box alone.
  * - 0.10.0 (Push app): a layout is finished and put in the one repo the server was started with, as the one file layouts/ID.json, by a
  *   stand-in for gh here; the same twice writes nothing; a refusal is said; with no --platform there is no push. GitHub itself is not here.
+ * - 0.12.0 (Split into boxes): a box becomes a group of boxes that fill its place, turned or not, where it was in the list; its brief, with the
+ *   changes asked for, is the group's, and what was built for it and its reference images still read; Undo brings it back whole.
  * jsdom has no layout engine: the stage's size is given (640 wide), not measured, and pointer events are synthetic. A real
  * host (Claude Desktop) is checked by Matthew on his Mac. Made-up data only. */
 import { Checks } from './lib/check.mjs';
@@ -486,8 +488,8 @@ fs.writeFileSync(F, JSON.stringify(x));`, { mode: 0o755 });
   /* the model alone: 3,000 random changes, each layout it gives passes the server's own check, and undo gives back the one before */
   { const { Layouts } = await import(pathToFileURL(dist('layouts.js')).href), LS = new Layouts(G, data), pickOf = a => a[Math.floor(rnd() * a.length)], wrong = []; let l = readFile('saves'), did = 0;
     for (let i = 0; i < 3000; i++) {
-      const ids = l.boxes.map(b => b.id), id = pickOf(ids), g = l.groups && pickOf(l.groups), k = Math.floor(rnd() * 13), pg = pickOf(Md.pages(l)), b = l.boxes.find(x => x.id === id);
-      const op = k === 12 ? { do: 'pagebrief', id: pg, was: Md.pageBrief(l, pg), to: rnd() < 0.3 ? '' : 'p' + i } : k === 11 && g ? { do: 'groupbrief', id: g.id, was: g.brief || '', to: rnd() < 0.3 ? '' : 'g' + i } : k === 10 ? (rnd() < 0.6 && Md.pages(l).length < 5 ? { do: 'addpage', id: Md.newPage(l) } : { do: 'removepage', id: pg, ids: Md.on(l, pg).map(x => x.id) }) : !b || k === 0 && ids.length < 12 ? Md.added(G, l, [], pickOf(Md.pages(l))) : k === 1 ? { do: 'remove', ids: [id] } : k === 2 ? { do: 'order', id, by: rnd() < 0.5 ? -1 : 1 } : k === 3 && g ? { do: 'order', group: g.id, by: rnd() < 0.5 ? -1 : 1 } :
+      const ids = l.boxes.map(b => b.id), id = pickOf(ids), g = l.groups && pickOf(l.groups), k = Math.floor(rnd() * 14), pg = pickOf(Md.pages(l)), b = l.boxes.find(x => x.id === id);
+      const op = k === 13 && b && ids.length < 20 ? Md.split(l, b, 1 + Math.floor(rnd() * 3), 1 + Math.floor(rnd() * 3), []) : k === 12 ? { do: 'pagebrief', id: pg, was: Md.pageBrief(l, pg), to: rnd() < 0.3 ? '' : 'p' + i } : k === 11 && g ? { do: 'groupbrief', id: g.id, was: g.brief || '', to: rnd() < 0.3 ? '' : 'g' + i } : k === 10 ? (rnd() < 0.6 && Md.pages(l).length < 5 ? { do: 'addpage', id: Md.newPage(l) } : { do: 'removepage', id: pg, ids: Md.on(l, pg).map(x => x.id) }) : !b || k === 0 && ids.length < 12 ? Md.added(G, l, [], pickOf(Md.pages(l))) : k === 1 ? { do: 'remove', ids: [id] } : k === 2 ? { do: 'order', id, by: rnd() < 0.5 ? -1 : 1 } : k === 3 && g ? { do: 'order', group: g.id, by: rnd() < 0.5 ? -1 : 1 } :
         k === 4 ? { do: 'group', ids: [id, pickOf(ids)], group: g && rnd() < 0.5 ? g : Md.newGroup(l) } : k === 5 && g ? { do: 'ungroup', group: g.id } : k === 6 ? { do: 'leave', id } : k === 7 ? { do: 'text', id, field: 'brief', was: b.brief, to: 'b' + i } : { do: 'move', boxes: [{ id, was: b.box, to: Object.assign({}, box(), { w: 50 + rnd() * 400 }) }] };
       const n = Md.run(G, l, op); if (typeof n === 'string') continue; if (n !== l) did++;
       const c = LS.check(n, 'saves'); if (!c.ok || c.value.failed.length) { wrong.push(op.do + ': ' + (c.ok ? c.value.failed[0].why : c.why)); break; }
@@ -571,6 +573,32 @@ fs.writeFileSync(F, JSON.stringify(x));`, { mode: 0o755 });
     s.$('#undo').click(); await rest(120); C.ok('Undo gives the old name back', JSON.parse(fs.readFileSync(path.join(data, 'pushed', 'layout.json'), 'utf8')).name === 'pushed'); C.ok('Push app: no errors', s.got.errors.length === 0, s.got.errors.join('; '));
   }
   fs.rmSync(ghDir, { recursive: true, force: true });
+
+  /* ---- 0.12.0: Split into boxes ---- */
+  { const one = (o, more = {}) => ({ format: 'exp7-composer-layout/1', id: 'x', name: 'X', board: { w: 9, h: 19.5 }, boxes: [{ id: 'top', name: 'Top', box: { x: 0, y: 0, w: 1200, h: 200, turn: 0 }, depth: 3, brief: '' }, { id: 'mid', name: 'Middle', box: { x: 100, y: 300, w: 1000, h: 1300, turn: 0 }, depth: 2, brief: 'A list', ...o }, { id: 'low', name: 'Low', box: { x: 100, y: 1700, w: 900, h: 300, turn: 0 }, depth: 1, brief: '' }], ...more });
+    const cut = (l, a, d, taken = []) => Md.run(G, l, Md.split(l, Md.boxOf(l, 'mid'), a, d, taken)), l1 = one({ changes: ['Bigger', 'Blue'], images: ['0123456789abcdef.png'] }), n1 = cut(l1, 3, 2, ['box1']), ps = n1.boxes.filter(b => b.group);
+    C.ok('a split fills the box\'s place, row by row, with ids that are free', ps.map(b => b.id).join() === 'box2,box3,box4,box5,box6,box7' && n1.boxes[0].id === 'top' && n1.boxes[7].id === 'low' && ps.reduce((a, b) => a + b.box.w * b.box.h, 0) === 1300000 && ps[0].box.x === 100 && ps[2].box.x + ps[2].box.w === 1100 && ps[1].box.x === ps[0].box.x + ps[0].box.w && ps[3].box.y === ps[0].box.y + ps[0].box.h && ps.every(b => b.box.x % 10 === 0), JSON.stringify(ps.map(b => b.box)));
+    C.ok('the group has its name, its brief with the changes asked for, and says which box it was', JSON.stringify(n1.groups) === JSON.stringify([{ id: 'group1', name: 'Middle', brief: 'A list\n\n- Bigger\n- Blue', from: { box: 'mid', images: ['0123456789abcdef.png'] } }]), JSON.stringify(n1.groups));
+    let off = 0; for (let i = 0; i < 300; i++) { const b = Object.assign(box(), { w: 200 + rnd() * 800, h: 200 + rnd() * 800 }), a = 1 + Math.floor(rnd() * 4), d = 1 + Math.floor(rnd() * 4), q = Md.parts(G, b, a, d), all = G.corners(b), k = [G.corners(q[0])[0], G.corners(q[a - 1])[1], G.corners(q[a * d - 1])[2], G.corners(q[a * (d - 1)])[3]]; k.forEach((c, j) => { off = Math.max(off, Math.hypot(c[0] - all[j][0], c[1] - all[j][1])); }); }
+    C.ok('a turned box is filled to its corners too', off < 0.05, String(off));
+    const into = one({ brief: '', group: 'g' }, { groups: [{ id: 'g', name: 'G', brief: 'All of it' }] }); into.boxes[0].group = 'g'; const n2 = cut(into, 1, 2), full = one({ group: 'g' }, { groups: [{ id: 'g', name: 'G' }] }); full.boxes[0].group = 'g';
+    C.ok('in a group its boxes stay in that group; one with a brief of its own is not split there, and it says why', n2.groups.length === 1 && Md.members(n2, 'g').length === 3 && !('from' in n2.groups[0]) && /take it out of the group first/.test(cut(full, 1, 2)), JSON.stringify(cut(full, 1, 2)));
+    C.ok('too small, too many, or into one: refused with why', /smaller than/.test(cut(one({ box: { x: 0, y: 0, w: 30, h: 900, turn: 0 } }), 2, 1)) && /at most 64/.test(cut(one({}), 8, 8)) && /2 boxes or more/.test(cut(one({}), 1, 1)) && /over 2000/.test(cut(one({ brief: 'x'.repeat(1999), changes: ['more'] }), 1, 2)));
+
+    await call('create_layout', { layout: 'cut', name: 'Cut' }); const at = () => readFile('cut'), l = at(); l.boxes[0].brief = 'A clock'; let r = await call('read_layout', { layout: 'cut' }); await call('save_layout', { layout: l, rev: r.structuredContent.rev }); r = await call('read_layout', { layout: 'cut' });
+    await call('write_result', { layout: 'cut', box: 'box1', ask: r.structuredContent.asks.box1, kind: 'html', content: '<p>ten past ten</p>' }); const was = fs.readFileSync(layoutFile('cut'));
+    const s = await ready('cut'); s.bridge.setHostContext({ displayMode: 'fullscreen' }); await rest(60); await s.until(() => s.$('.box iframe'), 'the built box shows'); const go = q => s.$(q).click(), n = q => s.w.document.querySelectorAll(q).length;
+    go('#split'); C.ok('Split into boxes asks how many, and shows the cuts', !s.$('#splitField').hidden && n('.cuts i') === 2 && s.$('#splitGo').textContent === 'Split into 2' && fs.readFileSync(layoutFile('cut')).equals(was));
+    go('#acrossMore'); go('#downMore'); const six = n('.cuts i') * 1; go('#splitNo'); await rest(60); C.ok('Cancel splits nothing', six === 6 && s.$('#splitField').hidden && n('.cuts') === 0 && fs.readFileSync(layoutFile('cut')).equals(was), String(six));
+    go('#split'); while (Number(s.$('#across').textContent) < 2) go('#acrossMore'); while (Number(s.$('#down').textContent) < 2) go('#downMore'); go('#splitGo'); await s.until(() => at().boxes.length === 4, 'it is saved');
+    C.ok('it is a group of 4 now, picked, with the box\'s name and brief', at().groups[0].name === 'Box 1' && at().groups[0].brief === 'A clock' && at().groups[0].from.box === 'box1' && at().boxes.every(b => b.group === 'group1' && b.id !== 'box1') && s.$('#brief').value === 'A clock' && s.$('#boxName').value === 'Box 1', JSON.stringify(at()));
+    r = await call('read_layout', { layout: 'cut' }); const old = await call('read_result', { layout: 'cut', box: 'box1' });
+    C.ok('the agent is given what it was: the group\'s from, and what was built still reads', r.structuredContent.layout.groups[0].from.box === 'box1' && 'box1' in r.structuredContent.results && /ten past ten/.test(JSON.stringify(old)) && /which he split/.test(client.getInstructions()), JSON.stringify(old).slice(0, 200));
+    go('#undo'); await s.until(() => at().boxes.length === 1, 'undo is saved'); await s.until(() => s.$('.box iframe'), 'the built box is back');
+    C.ok('Undo brings the box back, with what is built in it', fs.readFileSync(layoutFile('cut')).equals(was) && s.$('.box iframe').srcdoc.includes('ten past ten'));
+    const bad = at(); r = await call('read_layout', { layout: 'cut' }); bad.boxes = [0, 1].map(i => ({ ...bad.boxes[0], id: 'b' + i, group: 'g', depth: 1, box: { x: i * 300, y: 0, w: 200, h: 200, turn: 0 } })); const tryIt = from => call('save_layout', { layout: { ...bad, groups: [{ id: 'g', name: 'G', from }] }, rev: r.structuredContent.rev });
+    C.ok('a group\'s from that is not one is not saved', (await tryIt({ box: '../x' })).isError === true && (await tryIt({ box: 'b9', images: ['a.png'] })).isError === true && (await tryIt({ box: 'b9', more: 1 })).isError === true && fs.readFileSync(layoutFile('cut')).equals(was));
+    C.ok('Split: no errors on the page', s.got.errors.length === 0, s.got.errors.join('; ')); s.close(); }
 
   await client.close();
   fs.rmSync(tmp, { recursive: true, force: true });

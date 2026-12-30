@@ -76,6 +76,10 @@ layout with pages.
 A group and a page can have a brief for all their boxes together: a group's is `"brief"` in its entry, the pages' are `"briefs":
 { "<page id>": "..." }`. They are part of what their boxes ask for, so changing one marks those boxes "Brief changed".
 
+A group made by splitting a box also has `"from": { "box": "<box id>", "images": [names] }` (`images` only when that box had them). That box is
+not in the layout any more; its folder stays, so what was built for it and its reference images still read by its id. A composer older than
+0.12.0 refuses a layout with such a group.
+
 A box in a group also has `"group": "<group id>"`, and the layout then has `"groups": [{ "id", "name" }]`; a box with reference
 images has `"images": [names]`. With none, those fields are not there. Removing an image or a box leaves its image files, so Undo
 can bring them back. The format may still change before step 3.
@@ -203,6 +207,9 @@ You need Node 22 or newer (`node --version`) and the fork on your Mac with `exp7
 9. **Change this:** in Preview, press it, tap a built box, say what should be different. Only that box is sent.
 
 10. **Push app:** in Preview, press it, give the app its name, **Push to platform**. It is in Apps at the platform's next sync.
+
+11. **Split into boxes:** pick a box, press it, say how many across and down; the artboard shows the cuts. The box becomes a group with its
+    name and brief, and the new boxes fill its place. Give each its own brief, move and size them, and Send. Undo brings the box back.
 
 Keys, with the artboard picked: arrows move a box, Delete deletes it, Cmd+Z undoes.
 

@@ -29,7 +29,8 @@ export const IMAGES = 6, MAX_IMAGE = 1048576, IMAGE = /^[0-9a-f]{16}\.(png|jpg|w
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
 export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string; group?: string; images?: string[]; page?: string; changes?: string[] }
-export interface Group { id: string; name: string; brief?: string }
+/* from: the box a group was made of by splitting it, which is not in the layout any more; its folder stays, with its reference images (named here) and what was built */
+export interface Group { id: string; name: string; brief?: string; from?: { box: string; images?: string[] } }
 export interface Layout { format: string; id: string; name: string; board: Board; boxes: LayoutBox[]; groups?: Group[]; pages?: string[]; briefs?: Record<string, string>; shape?: 'keep' }
 export interface Failed { box: string; why: string }
 /* one built file fills its box: a page of its own, a drawing or a picture. ask names what it was built from (askOf) */
@@ -107,18 +108,20 @@ export class Layouts {
     return { ok: true, value: p };
   }
 
-  /* groupsWhy(g) -> null when the layout's groups are a list of { id, name }, with a brief or without, each id once */
+  /* groupsWhy(g) -> null when the layout's groups are a list of { id, name }, with a brief and the box it was made of (from) or without, each id once */
   groupsWhy(g: unknown): string | null {
     if (!Array.isArray(g) || g.length > this.G.MAX) return 'a layout\'s groups are a list of at most ' + this.G.MAX;
     const seen = new Set<string>();
     for (const x of g as unknown[]) {
-      if (!exactKeys(x, ['id', 'name'], ['brief'])) return 'a group is exactly { id, name }, and brief when it has one';
+      if (!exactKeys(x, ['id', 'name'], ['brief', 'from'])) return 'a group is exactly { id, name }, and brief and from when it has them';
+      if ('from' in x && !(exactKeys(x.from, ['box'], ['images']) && !this.idWhy(x.from.box, 'a box') && (!('images' in x.from) || this.isImages(x.from.images)))) return 'a group\'s from is exactly { box }, and images when that box had them';
       if ('brief' in x && !this.isBrief(x.brief)) return 'a group\'s brief is text of 1 to ' + this.G.BRIEF + ' characters';
       const w = this.idWhy(x.id, 'a group') || this.nameWhy(x.name, 'a group\'s') || (seen.has(x.id as string) ? 'group ' + x.id + ' is in the layout twice' : null);
       if (w) return w; seen.add(x.id as string);
     }
     return null;
   }
+  private isImages(n: unknown): boolean { return Array.isArray(n) && n.length > 0 && n.length <= IMAGES && new Set(n).size === n.length && n.every(x => typeof x === 'string' && IMAGE.test(x)); }
   private isBrief(b: unknown): boolean { return typeof b === 'string' && b.trim().length > 0 && b.length <= this.G.BRIEF; }
   /* briefsWhy(b, pages) -> null when b gives some of these pages, one or more, a brief each */
   briefsWhy(b: unknown, pages: unknown): string | null {
@@ -136,7 +139,7 @@ export class Layouts {
     if ('changes' in b && !(Array.isArray(b.changes) && b.changes.length > 0 && b.changes.length <= CHANGES && b.changes.every(c => typeof c === 'string' && c.trim().length > 0 && c.length <= CHANGE))) return 'a box\'s changes are 1 to ' + CHANGES + ' texts of 1 to ' + CHANGE + ' characters';
     if (pages ? !(typeof b.page === 'string' && pages.includes(b.page)) : 'page' in b) return 'its page is not one of the layout\'s pages';
     if ('group' in b && !(typeof b.group === 'string' && groups.has(b.group))) return 'its group is not one of the layout\'s groups';
-    if ('images' in b && !(Array.isArray(b.images) && b.images.length > 0 && b.images.length <= IMAGES && new Set(b.images).size === b.images.length && b.images.every(n => typeof n === 'string' && IMAGE.test(n)))) return 'a box\'s images are 1 to ' + IMAGES + ' image names';
+    if ('images' in b && !this.isImages(b.images)) return 'a box\'s images are 1 to ' + IMAGES + ' image names';
     return this.idWhy(b.id, 'a box') || this.nameWhy(b.name, 'a box\'s') || this.G.boxWhy(b.box) ||
       (Number.isInteger(b.depth) && (b.depth as number) >= 1 ? null : 'a box\'s depth is a whole number from 1') ||
       (typeof b.brief === 'string' && b.brief.length <= this.G.BRIEF ? null : 'a box\'s brief is text of at most ' + this.G.BRIEF + ' characters');

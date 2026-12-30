@@ -11,13 +11,14 @@ import { Layouts, type Read, type Result } from './layouts.js';
 import type { Platform } from './platform.js';
 
 export const NAME = 'exp7-composer';
-export const VERSION = '0.11.0';
+export const VERSION = '0.12.0';
 export const SCREEN_URI = 'ui://exp7-composer/composer.html';
 
 export const INSTRUCTIONS = [
   'The Exp7 composer: Matthew draws named boxes on an artboard, writes a short brief on each, and presses Send; you build what goes in them.',
   'Call open_composer with a layout id to show the composer in the chat. Each change he makes is saved to a file as he makes it.',
   'When a message says the composer sent a layout, call read_layout with that id: it gives every box (id, name, place on the artboard, depth, brief, group and reference images when it has them) and names any box that failed to read and why. Look at a box\'s reference images with read_image. A layout with pages lists them, and each box names its page: a page shows only its own boxes, so boxes on two pages never meet. A group (in groups) and a page (in briefs, by page id) can have a brief too: it is for all their boxes together, on top of each box\'s own.',
+  'A group with from was one box, which he split: its brief was that box\'s, and from.box is that box\'s id. That box is not in the layout any more, but what was built for it is still there when results names it: before you build a box of such a group, read it with read_result (and its reference images, from.images, with read_image and that id). Unless a brief says otherwise, the boxes together look and work as it did, each with its own part of it, and use the same shared data; what sent to that box\'s id sends to the group\'s id.',
   'A brief can say what a box does to another box, a group or a page. Build that with exp7, which the composer puts in every html result: write_result says how. When a box works with one that is built already, read that one first with read_result, and use the shared data names it uses.',
   'When it says to change a box, what is built there stays but for what he asked: read it with read_result, make the changes read_layout gives for that box in changes and nothing else (its look, its words and the shared data names it uses stay), and write the whole file back with write_result. A box\'s own changes, in the order he asked, belong to its brief: when a box is built afresh, all of them count.',
   'Build only the boxes the message says to build or change; name the ones it says were skipped for having no brief.',
@@ -54,7 +55,7 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string, pl
 
   registerAppTool(server, 'read_layout', {
     title: 'Read a composer layout',
-    description: 'Reads one layout: its artboard ({ w, h }, the ratio; 1200 units across, rows square), and each box with its id, name, box { x, y, w, h, turn } in artboard units, depth (higher is in front) and brief, and its group, images (names for read_image) and changes (what he asked to have different, in order) when it has them; groups lists the groups. pages, when there, lists the pages in order, and each box names the page it is on; without it all are on one page. A group\'s brief is in it, and briefs has the pages\' briefs by page id. asks names what each box asks for now (give it to write_result); results names what is built, and a result whose ask is another one than the box\'s was built from an older brief. changes, beside them, gives for a built box the changes asked for since: those alone are to be made to what is built. A box that fails to read is left out and named in failed with why; the rest still read. rev names the file it was read from.',
+    description: 'Reads one layout: its artboard ({ w, h }, the ratio; 1200 units across, rows square), and each box with its id, name, box { x, y, w, h, turn } in artboard units, depth (higher is in front) and brief, and its group, images (names for read_image) and changes (what he asked to have different, in order) when it has them; groups lists the groups. pages, when there, lists the pages in order, and each box names the page it is on; without it all are on one page. A group\'s brief is in it, and from when it was made by splitting a box (from.box, whose result and images still read); briefs has the pages\' briefs by page id. asks names what each box asks for now (give it to write_result); results names what is built, and a result whose ask is another one than the box\'s was built from an older brief. changes, beside them, gives for a built box the changes asked for since: those alone are to be made to what is built. A box that fails to read is left out and named in failed with why; the rest still read. rev names the file it was read from.',
     inputSchema: z.object({ layout: layoutId }),
     annotations: { readOnlyHint: true },
     _meta: { ui: { visibility: ['model', 'app'] } }

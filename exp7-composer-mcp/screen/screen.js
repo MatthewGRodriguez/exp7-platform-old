@@ -9,11 +9,11 @@
   var G = globalThis.Exp7ComposerGeometry, Md = globalThis.Exp7ComposerModel, Lk = globalThis.Exp7ComposerLink, M = globalThis.Exp7McpApps;
   var $ = function (id) { return document.getElementById(id); };
   /* bound driven: inline the composer is this tall; fullscreen it is the window. PANEL: the panel's width beside the artboard */
-  var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600, ASK_MS = 3000, ASK_FOR = 30 * 60000, DATA_MS = 400, TAP = 'Tap the layout to edit it.', DRAG = 'Drag a box to move it. Changes save as you make them.';
+  var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, SIDE = 8, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600, ASK_MS = 3000, ASK_FOR = 30 * 60000, DATA_MS = 400, TAP = 'Tap the layout to edit it.', DRAG = 'Drag a box to move it. Changes save as you make them.';
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
-    asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, pushing: false, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {} };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.11.0' }, {}, { autoResize: true });
+    asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, pushing: false, split: null, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {} };
+  var app = new M.App({ name: 'Exp7 composer', version: '0.12.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
@@ -111,7 +111,7 @@
     var beside = Math.min(W - 220 - 32, (midH - 32) * ratio), under = Math.min(W - 32, (midH - 104 - 32) * ratio), sheet = st.phone && full && (typing || W - 220 < 120 || under > beside), stacked = !sheet && !(st.phone && full) && (W < 440 || (ratio > 0.8 && W < WIDE));
     C.toggle('touch', st.phone); C.toggle('glance', look);
     document.documentElement.style.overflow = full ? 'hidden' : '';
-    var inPanel = st.phone && full, app0 = $('app'); app0.className = (full ? 'full' : '') + (sheet ? ' sheet' : inPanel ? ' side' : '') + (sheet && (st.up || typing) ? ' up' : '') + (typing ? ' typing' : '') + (inPanel ? ' phone' : '') + (changing() || st.pushing ? ' changing' : '');
+    var inPanel = st.phone && full, app0 = $('app'); app0.className = (full ? 'full' : '') + (sheet ? ' sheet' : inPanel ? ' side' : '') + (sheet && (st.up || typing) ? ' up' : '') + (typing ? ' typing' : '') + (inPanel ? ' phone' : '') + (changing() || st.pushing || splitting() ? ' changing' : '') + (splitting() ? ' splitting' : '');
     app0.style.height = ((stacked || look) && !full ? 'auto' : H + n.top + (keys ? 0 : n.bottom) + 'px'); app0.style.padding = full ? n.top + 'px ' + n.right + 'px ' + (keys ? 0 : n.bottom) + 'px ' + n.left + 'px' : '';
     app0.style.transform = keys && v.offsetTop ? 'translateY(' + v.offsetTop + 'px)' : '';
     $('main').className = stacked ? 'stacked' : ''; $('main').style.flexDirection = sheet ? 'column' : '';
@@ -124,8 +124,9 @@
     $('left').style.width = left + 'px'; $('stage').style.flex = stacked || look ? 'none' : ''; $('stage').style.height = stacked || look ? Math.round(Math.min(look ? 420 : 480, (left - 32) / ratio + 32)) + 'px' : '';
   }
   function draw() {
-    if (!st.layout) return;
-    shape();
+    if (!st.layout) return; if (!splitting()) st.split = null;
+    /* what the panel holds gives it its height on a phone, so it is filled before the artboard is measured */
+    shape(); edit();
     var L = st.layout, stage = $('stage'), f = st.frame = Md.boardFrame(G, L, stage.clientWidth, stage.clientHeight), a = G.boardRect(L.board);
     tabs(); $('undo').disabled = !st.undo.length;
     Object.assign($('board').style, { left: f.ox + 'px', top: f.oy + 'px', width: a[2] * f.s + 'px', height: a[3] * f.s + 'px' });
@@ -140,7 +141,14 @@
       e.className = 'box' + (Md.pageOf(b) === st.page ? '' : ' away') + (picked.indexOf(b.id) >= 0 ? ' picked' : ''); e.style.zIndex = i + 1; e.firstChild.textContent = b.name; at(e, shown(b)); result(e, b);
     });
     Object.keys(old).forEach(function (k) { old[k].remove(); });
-    gizmo(); list(); pageRow(); edit(); numbers();
+    cuts(); gizmo(); list(); pageRow(); numbers();
+  }
+  /* cuts(): the boxes a split would make, drawn on the box while it is asked how many */
+  function cuts() {
+    var b = splitting(), old = $('stage').querySelector('.cuts'); if (old) old.remove(); if (!b) return;
+    var d = document.createElement('div'), x = b.box, e = Array.prototype.filter.call($('stage').querySelectorAll('.box'), function (e) { return e.dataset.id === b.id; })[0]; d.className = 'cuts';
+    Md.parts(G, Object.assign({}, x, { x: 0, y: 0, turn: 0 }), st.split.across, st.split.down).forEach(function (p) { var i = document.createElement('i'); Object.assign(i.style, { left: p.x / x.w * 100 + '%', top: p.y / x.h * 100 + '%', width: p.w / x.w * 100 + '%', height: p.h / x.h * 100 + '%' }); d.appendChild(i); });
+    e.appendChild(d);
   }
   /* shown(b): where the box is, or where the drag has it */
   function shown(b) { var d = st.drag && st.drag.boxes.filter(function (x) { return x.id === b.id; })[0]; return d ? d.to : b.box; }
@@ -252,7 +260,7 @@
     if (had) Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) { if (b.dataset.key === had) b.focus(); });
     var sb = selBox(), gr = $('group');
     gr.textContent = st.grouping ? 'Cancel grouping' : selGroup() ? 'Ungroup' : sb && sb.group !== undefined ? 'Take out of group' : 'Group with…';
-    gr.disabled = !st.grouping && !selBoxes().length;
+    gr.disabled = !st.grouping && !selBoxes().length; $('split').hidden = !sb || st.grouping;
   }
   /* the pages: a number each, the one shown marked (pressed again it picks the page itself, for its brief); minus takes the one shown away, plus makes one more after the last */
   function pageRow() {
@@ -272,11 +280,11 @@
   function fill(el, v) { if (st.typing && st.typing.el === el) return; if (el.value !== v) el.value = v; }
   function edit() {
     var b = selBox(), g = selGroup();
-    $('none').hidden = !!(b || g); $('nameField').hidden = !(b || g); $('imageField').hidden = !b;
+    $('none').hidden = !!(b || g); $('nameField').hidden = !(b || g); $('imageField').hidden = !(b || (g && g.from && g.from.images));
     $('briefLabel').textContent = b ? 'Brief' : g ? 'Brief for the whole group' : 'Brief for page ' + (Md.pages(st.layout).indexOf(st.page) + 1);
     if (b || g) fill($('boxName'), (b || g).name);
-    fill($('brief'), b ? b.brief : g ? g.brief || '' : Md.pageBrief(st.layout, st.page)); if (b) images(b);
-    $('pushField').hidden = !st.pushing; var c = changing(); $('changeIt').hidden = !b || !Lk.own(st.results, b.id); $('changeField').hidden = !c; if (c) asked(c);
+    fill($('brief'), b ? b.brief : g ? g.brief || '' : Md.pageBrief(st.layout, st.page)); if (b) images(b); else if (g && g.from && g.from.images) images({ id: g.from.box, images: g.from.images }, true);
+    $('pushField').hidden = !st.pushing; asking(); var c = changing(); $('changeIt').hidden = !b || !Lk.own(st.results, b.id); $('changeField').hidden = !c; if (c) asked(c);
   }
   /* ---- Change this: what to have different in a built box, sent for that box alone. Its words are kept, box by box, till they are sent ---- */
   function changing() { var b = selBox(); return b && st.changing === b.id && !st.preview && !glance() && Lk.own(st.results, b.id) ? b : null; }
@@ -310,6 +318,26 @@
   $('stage').addEventListener('click', function (ev) {
     if (!st.picking) return; var e = ev.target.closest('.box'), b = e && Md.boxOf(st.layout, e.dataset.id); if (!b) return;
     ev.stopImmediatePropagation(); if (Lk.own(st.results, b.id)) begin(b, true); else say('Nothing is built in ' + b.name + ' yet.', true);
+  });
+  /* ---- Split into boxes: the picked box becomes a group of boxes that fill its place. It asks how many each way, and shows the cuts ---- */
+  function splitting() { var b = selBox(); return b && st.split && st.split.id === b.id && !st.preview && !glance() ? b : null; }
+  /* room(b): how many it can be at most, each way and in all */
+  function room(b) { return { across: Math.min(SIDE, Math.floor(b.box.w / 20)), down: Math.min(SIDE, Math.floor(b.box.h / 20)), all: G.MAX - st.layout.boxes.length + 1 }; }
+  function asking() {
+    var b = splitting(); $('splitField').hidden = !b; if (!b) return; var s = st.split, m = room(b), n = s.across * s.down;
+    ['across', 'down'].forEach(function (k) { $(k).textContent = s[k]; $(k + 'Less').disabled = s[k] < 2; $(k + 'More').disabled = s[k] >= m[k] || n / s[k] * (s[k] + 1) > m.all; });
+    $('splitGo').disabled = n < 2; $('splitGo').textContent = n < 2 ? 'Split' : 'Split into ' + n;
+    $('splitNote').textContent = b.group !== undefined ? 'The new boxes stay in its group.' : b.name + ' becomes a group' + (b.brief.trim() || b.changes ? ', and its brief is for the whole group' : '') + '. Each new box gets a brief of its own.' + (Lk.own(st.results, b.id) ? ' What is built is not shown any more, but it is kept for building the new boxes from.' : '');
+  }
+  $('split').addEventListener('click', function () {
+    take(true); var b = selBox(); if (!b) return; var m = room(b), wide = b.box.w > b.box.h; st.changing = null; st.pushing = false; st.grouping = false; st.up = true;
+    st.split = { id: b.id, across: wide && m.across > 1 ? 2 : 1, down: !wide && m.down > 1 ? 2 : 1 }; draw(); $('panel').scrollTop = 0; say('How many boxes should ' + b.name + ' be?');
+  });
+  ['across', 'down'].forEach(function (k) { [['Less', -1], ['More', 1]].forEach(function (p) { $(k + p[0]).addEventListener('click', function () { if (splitting()) { st.split[k] += p[1]; draw(); } }); }); });
+  $('splitNo').addEventListener('click', function () { st.split = null; st.up = false; draw(); say('Nothing was split.'); });
+  $('splitGo').addEventListener('click', function () {
+    var b = splitting(); if (!b) return; var s = st.split, op = Md.split(st.layout, b, s.across, s.down, st.failed.map(function (f) { return f.box; }).concat(Object.keys(st.results))), into = b.group;
+    if (!change(op)) return; st.split = null; st.sel = into === undefined ? { group: op.group.id } : { box: op.ids[0] }; draw();
   });
   /* ---- Push app: the layout as it is built, put in the person's app repo, from Preview. It asks once, with the name it will have there ---- */
   $('appName').maxLength = G.NAME;
@@ -346,7 +374,7 @@
       if (change({ do: 'group', ids: gid !== undefined ? from : from.concat([sel.box]), group: into })) st.sel = { group: into.id };
       draw(); return;
     }
-    st.sel = sel; st.pushing = false; draw();
+    st.sel = sel; st.pushing = false; st.split = null; draw();
   }
   $('group').addEventListener('click', function () {
     take(); var b = selBox();
@@ -449,11 +477,12 @@
   $('again').addEventListener('click', flush);
 
   /* ---- reference images: a file the server keeps in the box's folder, named by what is in it ---- */
-  function images(b) {
-    var box = $('images'), names = b.images || [], key = st.layout.id + '/' + b.id; $('addImage').disabled = names.length >= Md.IMAGES;
-    if (box.dataset.shows === key + ' ' + names.join()) return; box.dataset.shows = key + ' ' + names.join(); box.replaceChildren();
+  /* a group made of a box shows that box's, which stay as they are (kept) */
+  function images(b, kept) {
+    var box = $('images'), names = b.images || [], key = st.layout.id + '/' + b.id; $('addImage').hidden = !!kept; $('addImage').disabled = names.length >= Md.IMAGES;
+    var shows = key + ' ' + names.join() + (kept ? ' kept' : ''); if (box.dataset.shows === shows) return; box.dataset.shows = shows; box.replaceChildren();
     names.forEach(function (n, i) {
-      var d = document.createElement('div'), x = button('', '×', function () { change({ do: 'image', id: b.id, name: n, on: false }); }); d.className = 'shot'; x.setAttribute('aria-label', 'Remove reference image ' + (i + 1)); d.appendChild(x); box.appendChild(d);
+      var d = document.createElement('div'), x = button('', '×', function () { change({ do: 'image', id: b.id, name: n, on: false }); }); d.className = 'shot'; x.hidden = !!kept; x.setAttribute('aria-label', 'Remove reference image ' + (i + 1)); d.appendChild(x); box.appendChild(d);
       var put = function (url) { var im = document.createElement('img'); im.alt = 'Reference image ' + (i + 1); im.onerror = function () { im.replaceWith('The host does not show images'); }; im.src = url; d.insertBefore(im, x); };
       if (st.shots[key + n]) { put(st.shots[key + n]); return; }
       tool('read_image', { layout: st.layout.id, box: b.id, image: n }).then(function (r) {
