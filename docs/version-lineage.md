@@ -241,6 +241,7 @@ Verified by `git fetch origin main`, `release.json` on tip, and file SHA.
 | **1.8.226** | | Matthew, 2026-12-29: "the shortcut slides down with vertical movement that slide down could close the shortcut". A drag in a layout app is taken by the page (`Exp7Apart.still`), so iOS does not move the sheet the platform is shown in; what scrolls still scrolls and a press still clicks. Measured in the iPhone simulator (`exp7-jrender/tests/sheet`). Language 15, no Rust change. |
 | **1.8.227** | | A person's app in a window lower than its artboard: on a page whose boxes would meet or vanish by the edges' rule, each box has its share of the height (`host.fill`, squeeze). Needed by the composer's Split into boxes. Language 15, no Rust change. |
 | **1.8.228** | | Matthew, 2026-12-29: "a page like feature but for each individual layer / group". A group of a layout app can have states: one is shown at a time, switched by any box (`exp7.show`), while the rest of the page goes on. Language 15, no Rust change. |
+| **1.8.229** | | From the review of 2026-12-30: a box of a layout app that is out of sight (another page or state) does not paint; what it asks to do at the next frame waits till it is seen. All else in it goes on. Language 15, no Rust change. |
 
 The 9 Nov 2026 overlay packet is recorded in [design/overlay-view-store.md](./design/overlay-view-store.md). Shell 1.8.28 plays it as the Fish app. Shell 1.8.29 plays the Lumen page the same way.
 

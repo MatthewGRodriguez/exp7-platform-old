@@ -352,6 +352,10 @@
     var none = only ? [] : noBrief(L), done = only ? [] : L.boxes.filter(function (b) { return is(b) === 'built'; });
     return 'The Exp7 composer sent layout ' + L.id + ' (' + L.name + ').' + (go.length || !alter.length ? ' To build: ' + ids(go) : '') + (alter.length ? ' To change: ' + ids(alter) : '') + (done.length ? ' Built already: ' + ids(done) : '') + (none.length ? ' Skipped, with no brief: ' + ids(none) : '') + ' Read it with read_layout.';
   }
+  /* fixText(L, b, errors): the message Ask for a fix posts, with the first thing that failed */
+  function fixText(L, b, errors) { return 'The Exp7 composer asks to fix box ' + b.id + ' (' + b.name + ') of layout ' + L.id + ' (' + L.name + '): what is built in it fails (' + JSON.stringify(errors[0]) + '). Read its errors with read_layout and what is built with read_result, and mend that alone.'; }
+  /* newId(name, taken): a layout id from a name: its letters and digits, with a number after when that is taken */
+  function newId(name, taken) { var s = name.replace(/[^A-Za-z0-9]+/g, '_').replace(/^[^A-Za-z]+|_+$/g, '').toLowerCase().slice(0, 32) || 'layout', n = 1, id = s; while (taken.indexOf(id) >= 0) id = s + '_' + (++n); return id; }
   /* splitText(L, b, results): the message Split into boxes posts: by what is built in the box, or by its brief when nothing is yet */
   function splitText(L, b, results) { return 'The Exp7 composer asks to split box ' + b.id + ' (' + b.name + ') of layout ' + L.id + ' (' + L.name + ') into boxes, with pieces, states and pages where it has them, by ' + (Object.prototype.hasOwnProperty.call(results, b.id) ? 'what is built in it' : 'its brief') + '. Read it with read_layout, then use split_box.'; }
   /* splitSays(was, now, id): what a split of box id made, in a line: how many boxes, pieces, states and pages */
@@ -364,5 +368,5 @@
   }
   /* boardFrame(G, L, w, h): the artboard, and only it, fitted in a stage w by h: a box dragged off it shrinks nothing */
   function boardFrame(G, L, w, h) { return G.frameOf({ name: L.name, layers: [], board: L.board }, [0, 0, w, h], null, 16); }
-  root.Exp7ComposerModel = Object.freeze({ IMAGES: IMAGES, CHANGES: CHANGES, CHANGE: CHANGE, same: same, run: run, pages: pages, pageOf: pageOf, pageBrief: pageBrief, on: on, newPage: newPage, statesOf: statesOf, stateOf: stateOf, shows: shows, newState: newState, units: units, boxOf: boxOf, groupOf: groupOf, members: members, added: added, split: split, piecesOf: piecesOf, drawers: drawers, newGroup: newGroup, parked: parked, back: back, noBrief: noBrief, state: state, toBuild: toBuild, sendText: sendText, splitText: splitText, splitSays: splitSays, boardFrame: boardFrame });
+  root.Exp7ComposerModel = Object.freeze({ IMAGES: IMAGES, CHANGES: CHANGES, CHANGE: CHANGE, same: same, run: run, pages: pages, pageOf: pageOf, pageBrief: pageBrief, on: on, newPage: newPage, statesOf: statesOf, stateOf: stateOf, shows: shows, newState: newState, units: units, boxOf: boxOf, groupOf: groupOf, members: members, added: added, split: split, piecesOf: piecesOf, drawers: drawers, newGroup: newGroup, parked: parked, back: back, noBrief: noBrief, state: state, toBuild: toBuild, sendText: sendText, splitText: splitText, splitSays: splitSays, fixText: fixText, newId: newId, boardFrame: boardFrame });
 })(globalThis);

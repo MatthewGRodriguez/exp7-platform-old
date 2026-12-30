@@ -4,9 +4,9 @@ Matthew's decision (2026-12-28): the composer becomes an MCP app that opens insi
 artboard, names each and writes a short brief, and presses **Send**; the same agent builds what goes in them. The composer's
 job is to hold what he decided: boxes, order, briefs and change requests.
 
-This folder is at **step 4**: every box is edited in the composer, what the agent builds shows in its box,
-a layout can have pages, what is built can act on other boxes and pages, and one built box can be changed by saying what should
-be different (**Change this**). The web composer in the platform was retired in 1.8.223 (Matthew, 2026-12-29: "let's
+Every box is edited in the composer, and what the agent builds shows in its box. A layout can have pages, groups with states, and boxes that another box draws
+(pieces); what is built can act on the others; one box can be changed (**Change this**) or split by what is in it; and a finished layout goes to the platform
+(**Push app**). The web composer in the platform was retired in 1.8.223 (Matthew, 2026-12-29: "let's
 remove the composer app from the platform, since the composer is now a mcp app"), so this is the composer.
 
 This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine. It contains no engine code; the fork's
@@ -48,11 +48,11 @@ Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 w
 | `finish_layout` | the agent | Writes the layout as one file the platform runs as an app, with no brief, picture or shared data. |
 | `list_layouts` | the screen only (`visibility: ["app"]`) | The layouts, for the tabs. |
 | `read_data`, `save_data` | the screen only | What the built boxes share. A save sets the keys that changed and leaves the others. |
+| `list_versions`, `read_version` | the screen only | The layout as it was earlier (Earlier versions). |
+| `save_errors` | the screen only | What failed in a built box when the composer ran it; `read_layout` gives it to the agent. |
 | `create_layout` | the screen only (`visibility: ["app"]`) | Makes a new layout: phone portrait artboard, one box. |
 | `save_layout` | the screen only (`visibility: ["app"]`) | Saves the whole layout, only if every check passes and the file is still the one the screen read (`rev`, the sha256 of its bytes, which every read gives). |
 | `add_image` | the screen only (`visibility: ["app"]`) | Keeps a PNG, JPEG or WebP in a box's folder and gives its name. |
-
-`find_schedule` comes with step 5.
 
 ### Files
 
@@ -62,6 +62,8 @@ Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 w
 <data folder>/<layout id>/data.json                       what the built boxes share: { format, data }
 <data folder>/<layout id>/<box id>/result.json             what is built: { format, file, ask }
 <data folder>/<layout id>/<box id>/result-<sha>.<kind>     the file itself; the ones before stay
+<data folder>/<layout id>/<box id>/errors.json             what failed in that file: { format, file, errors }
+<data folder>/<layout id>/.history/<time>.json             the layout as it was at that time
 ```
 
 ```json
@@ -93,7 +95,7 @@ what the one that draws it does. A composer older than 0.16.0 leaves out such a 
 
 A box in a group also has `"group": "<group id>"`, and the layout then has `"groups": [{ "id", "name" }]`; a box with reference
 images has `"images": [names]`. With none, those fields are not there. Removing an image or a box leaves its image files, so Undo
-can bring them back. The format may still change before step 3.
+can bring them back.
 
 A result is drawn at its box's own size, one pixel a unit, and shrunk with the artboard, so text on a phone artboard is about
 48 px. A page runs in a sandboxed frame: its scripts run, it reaches nothing outside itself. `ask` names the brief and
@@ -109,6 +111,18 @@ The box keeps what was asked, in order, in `"changes": [texts]`: at most 12, of 
 after its brief, so nothing asked is lost if it is ever built afresh. `read_layout` gives in `changes`, by box id, only the ones that what
 is built does not have yet; the agent makes those in the built file and leaves the rest of it alone. A changed brief or image, or a
 change taken back after it was made, is a box to build again instead. A composer older than 0.9.0 leaves out a box that has changes.
+
+### What fails, and what is lost
+
+- **Earlier versions.** Before a change that takes a box away, and at most every ten minutes otherwise, the layout as it was is kept beside it, the last 200. With nothing
+  picked, **Earlier versions…** lists them; a press has one back, and Undo takes that back. What was built stays in its folder, so it comes back too. They are on the
+  same disk: a copy of the data folder elsewhere is still yours to make.
+- **New layout** (the plus in the bar) makes one more, with a name, and leaves the open one alone. Its id is made of the name and is the app's on the platform, so two
+  layouts never replace each other there.
+- **What fails in a built box** is said, marked in the list ("Fails") and given to the agent in `read_layout` (`errors`). **Ask for a fix** sends that box for it.
+- **A piece that is not drawn.** When what is built in the box that should draw it does not ask for its pieces, the list says "Not drawn yet", and Preview and the app
+  show the piece by itself.
+- **Too big.** The platform takes about 1.4 MB in one box, its pieces included. An app over that is not finished or pushed, and the box is named.
 
 ### Push app
 
@@ -135,12 +149,15 @@ A built html page has `exp7` (`screen/link.js`), its one way to anything outside
 | Call | What it does |
 | --- | --- |
 | `exp7.page(id)` | Shows that page. In Preview only, and from a box on the page shown. |
+| `exp7.show(group, state)` | Shows that state of a group, from any box. In Preview only. Its boxes hear it, and which it is when they start: `exp7.on('state', f)`. |
 | `exp7.set(key, value)`, `exp7.get(key)` | Data every box of the layout shares: any JSON, at most 1 MiB in all. |
 | `exp7.watch(key, f)` | `f(value)` now, and each time any box changes it. |
 | `exp7.send(to, name, value)` | To a box, or every box of a group, on any page. |
 | `exp7.on(name, f)` | `f(value, from)` when a box sends that here. |
+| `exp7.pieces()`, `exp7.piece(x)` | A box's pieces, and what a piece gives (Pieces, below). |
 
-Every built box runs from when the composer opens, and keeps running, out of sight, while another page is shown. It starts
+Every built box runs from when the composer opens, and keeps running, out of sight, while another page or state is shown, but for painting:
+`requestAnimationFrame` waits till it is seen (platform 1.8.229). It starts
 afresh when it is built again or the composer opens again. The shared data is saved as it
 changes, in `data.json` in the layout's folder, and is there the next time. It can be someone's real data, so it stays on the
 computer: the agent has no tool that reads it, and it does not belong in this repository. Take the file away to start clean.
@@ -252,9 +269,8 @@ You need Node 22 or newer (`node --version`) and the fork on your Mac with `exp7
 
 10. **Push app:** in Preview, press it, give the app its name, **Push to platform**. It is in Apps at the platform's next sync.
 
-11. **Split into boxes:** pick a box and press it. The agent looks at what is in the box (or at its brief, when nothing is built) and makes a group of
-    boxes of it, one for each part, named, placed and briefed (`split_box`); what was built is built again in the new boxes. A state that takes the box's place
-    (a game that is over, a settings screen) gets a page of its own, whose brief says when it shows. Undo takes it all back.
+11. **Split into boxes:** pick a box and press it. The agent looks at what is in the box (or at its brief, when nothing is built) and makes boxes,
+    pieces, states and pages of it, named, placed and briefed (`split_box`); what was built is built again in them. Undo takes it all back.
 
 12. **States** (under States, with a box or a group picked): plus adds one, a number shows it and picks it, for its name and a brief that says what it is
     and when it shows, minus takes it away with its boxes. Add box puts a box in the state shown; **In every state** keeps a box in all of them. A built box

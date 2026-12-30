@@ -7,6 +7,8 @@
  *   exp7.send(to, name, v)      to a box, or to every box of a group, on any page
  *   exp7.on(name, f)            f(v, from) when a box sends that here
  *   exp7.box                    this box's id
+ * A page out of sight (on another page, in another state) stops painting: what it asks to do at the next frame (requestAnimationFrame) waits till it is seen.
+ * All else in it goes on, so it can be told what to show before it is shown.
  * The shared data is the composer's, saved with the layout. Strict fail: a call that can't be done changes nothing, and a
  * function of the page's that fails, fails alone. */
 (function (root) {
@@ -29,9 +31,17 @@
     }
     function say(m) { parent.postMessage(m, '*'); }
     function listen(all, k, f) { if (!has.call(all, k)) all[k] = []; all[k].push(f); }
+    /* seen: whether it is in sight; later: what waits for that, by the number it was given (below 0, as the browser's own are above); gave: the browser's number since */
+    var seen = true, later = [], gave = {}, count = 0, tick = globalThis.requestAnimationFrame, untick = globalThis.cancelAnimationFrame;
+    if (typeof tick === 'function') {
+      globalThis.requestAnimationFrame = function (f) { if (seen) return tick.call(globalThis, f); later.push({ id: --count, f: f }); return count; };
+      globalThis.cancelAnimationFrame = function (id) { if (id < 0) { later = later.filter(function (x) { return x.id !== id; }); id = gave[id]; } if (id !== undefined) untick.call(globalThis, id); };
+    }
+    function sight(on) { seen = on; if (on) { var l = later; later = []; gave = {}; l.forEach(function (x) { gave[x.id] = tick.call(globalThis, x.f); }); } }
     addEventListener('message', function (e) {
       var m = e.data; if (e.source !== parent || !m) return;
-      if (m.exp7 === 'set') { if (m.yours) mine[m.key]--; if (!mine[m.key]) put(m.key, m.there, m.value); }
+      if (m.exp7 === 'seen') sight(m.seen === true);
+      else if (m.exp7 === 'set') { if (m.yours) mine[m.key]--; if (!mine[m.key]) put(m.key, m.there, m.value); }
       else if (m.exp7 === 'data') { Object.keys(data).concat(Object.keys(m.data)).forEach(function (k) { if (!mine[k]) put(k, has.call(m.data, k), m.data[k]); }); }
       else if (m.exp7 === 'got' && has.call(on, m.name)) run(on[m.name], function () { return [copy(m.value), m.from]; });
     });

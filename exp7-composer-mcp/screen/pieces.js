@@ -12,6 +12,8 @@
  * on: a piece whose script fails is not in the list; the others are. */
 (function (root) {
   'use strict';
+  /* draws(html): the page draws its pieces, which is what it asks exp7.pieces for */
+  function draws(html) { return /\bexp7\s*\.\s*pieces\b/.test(html); }
   /* source(html) -> the script of a piece, or null when that is no piece: one script element, with nothing beside it, that calls exp7.piece */
   function source(html) { var m = /^\s*<script>([\s\S]*)<\/script\s*>\s*$/i.exec(html); return m && !/<\/?script/i.test(m[1]) && /\bexp7\.piece\s*\(/.test(m[1]) ? m[1] : null; }
 
@@ -39,21 +41,29 @@
       } })));
     };
   }
+  /* report(): runs first in a built page while it is in the composer (not on the platform): what fails in it is told to the composer, five times at most. A piece's script
+   * has its name on it (sourceURL), so what fails in one is told as that piece's */
+  function report() {
+    var n = 0; function say(why, file) { var of = /exp7-piece-(\w+)$/.exec(file || ''); why = String(why).replace(/^Uncaught (\(in promise\) )?/, '').slice(0, 300); if (/^ResizeObserver loop/.test(why) || ++n > 5) return; parent.postMessage({ exp7: 'failed', why: why, of: of ? of[1] : undefined }, '*'); }
+    addEventListener('error', function (e) { if (e.message) say(e.message, e.filename); });
+    addEventListener('unhandledrejection', function (e) { say(e.reason && e.reason.message || e.reason); });
+    var old = console.error; console.error = function () { say(Array.prototype.map.call(arguments, function (a) { return a && a.message || String(a); }).join(' ')); old.apply(console, arguments); };
+  }
   function json(x) { return JSON.stringify(x).replace(/</g, '\\u003c'); }
   /* each piece in a function of its own, in a script of its own: two that name a thing alike do not meet, and one that does not parse fails alone */
-  function call(id, src) { return '<script>exp7Piece(' + json(id) + ', function (exp7) {' + src + '\n});<\/script>'; }
-  /* page(html, id, list) -> the built page of box id as it runs: with its pieces in it ({ place, html } each), or, when it is a piece itself, one that shows it by itself */
-  function page(html, id, list) {
-    var src = source(html);
-    if (src !== null) return '<!doctype html><title>A piece</title><style>html,body{margin:0;height:100%;overflow:hidden}canvas{position:absolute;inset:0;width:100%;height:100%}</style><canvas id="piece"></canvas><script>(' + alone.toString() + ')()<\/script>' + call(id, src);
-    if (!list.length && !/\bexp7\.pieces\b/.test(html)) return html;
+  function call(id, src) { return '<script>exp7Piece(' + json(id) + ', function (exp7) {' + src + '\n});\n//# sourceURL=exp7-piece-' + id + '<\/script>'; }
+  /* page(html, id, list, watched) -> the built page of box id as it runs, telling what fails in it when it is watched: with its pieces in it ({ place, html } each), or, when it is a piece itself, one that shows it by itself */
+  function page(html, id, list, watched) {
+    var src = source(html), first = watched ? '<script>(' + report.toString() + ')()<\/script>' : '';
+    if (src !== null) return '<!doctype html>' + first + '<title>A piece</title><style>html,body{margin:0;height:100%;overflow:hidden}canvas{position:absolute;inset:0;width:100%;height:100%}</style><canvas id="piece"></canvas><script>(' + alone.toString() + ')()<\/script>' + call(id, src);
     var at = /^(\s|<!--[\s\S]*?-->)*<!doctype[^>]*>/i.exec(html), n = at ? at[0].length : 0;
-    return html.slice(0, n) + '<script>(' + host.toString() + ')(' + json(list.map(function (p) { return p.place; })) + ')<\/script>' + list.map(function (p) { return call(p.place.id, source(p.html)); }).join('') + html.slice(n);
+    if (!list.length && !draws(html)) return html.slice(0, n) + first + html.slice(n);
+    return html.slice(0, n) + first + '<script>(' + host.toString() + ')(' + json(list.map(function (p) { return p.place; })) + ')<\/script>' + list.map(function (p) { return call(p.place.id, source(p.html)); }).join('') + html.slice(n);
   }
   /* place(h, b): piece b, as the box h that draws it is told of it: its middle in h's own pixels, from h's top left corner, as h is turned */
   function place(h, b) {
     var t = -h.box.turn * Math.PI / 180, dx = b.box.x + b.box.w / 2 - h.box.x - h.box.w / 2, dy = b.box.y + b.box.h / 2 - h.box.y - h.box.h / 2, r = function (v) { return Math.round(v * 100) / 100; };
     return Object.assign({ id: b.id, name: b.name, x: r(h.box.w / 2 + dx * Math.cos(t) - dy * Math.sin(t)), y: r(h.box.h / 2 + dx * Math.sin(t) + dy * Math.cos(t)), w: b.box.w, h: b.box.h, turn: r(b.box.turn - h.box.turn) }, b.state === undefined ? {} : { state: b.state });
   }
-  root.Exp7ComposerPieces = Object.freeze({ source: source, page: page, place: place });
+  root.Exp7ComposerPieces = Object.freeze({ source: source, draws: draws, page: page, place: place });
 })(globalThis);
