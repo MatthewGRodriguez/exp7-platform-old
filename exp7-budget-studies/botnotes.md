@@ -613,6 +613,12 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 21:47 CT, Claude (exp7-composer-mcp 0.12.0: Split into boxes)
+
+- Matthew: "a feature that turns a box into a group of boxes". The box's brief becomes the group's, with the changes asked for; the new boxes start
+  with none, so Send still skips them till they have one. `from` on the group names the old box, whose result is what the new ones are built from.
+- Groups do not nest: a box in a group splits into that group, and only when it has no brief, changes or images of its own to lose.
+
 ### 2026-12-29 17:10 CT, Claude (exp7-platform 1.8.226: a drag in an app holds the sheet still)
 
 - Matthew: "the shortcut slides down with vertical movement that slide down could close the shortcut". `Exp7Apart.still` takes a drag in an app that nothing else does. Two traps, both found in the simulator: a listener on the

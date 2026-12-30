@@ -1309,3 +1309,7 @@
 
 - `tests/sheet/`: the platform in a sheet in the iPhone simulator, opened, tapped, scrolled and dragged, on a Mac with Xcode and nothing shown.
 - `tests/layer-layouts.mjs`: which drags are taken, with a stand-in page.
+
+## 2026-12-29 — exp7-composer-mcp 0.12.0: Split into boxes (tests)
+
+- `tests/layer-composer-mcp.mjs`: a box split into a group, turned or not, in a group or not, what is refused, what the agent is given, Undo; and splits among the random changes.
