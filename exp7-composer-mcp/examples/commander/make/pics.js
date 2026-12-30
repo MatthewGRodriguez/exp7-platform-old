@@ -1,3 +1,0 @@
-/* the pictures: the rules have them all, and send the ones asked for; till one is here a card shows its colour */
-const asked = new Set(), im = k => { if (!asked.has(k)) { asked.add(k); need.push(k); if (need.length === 1) setTimeout(() => exp7.send(RULES, 'want', need.splice(0)), 0); } return '<span class="im p' + k + '"></span>'; }, need = [];
-exp7.on('pics', some => { const e = document.createElement('style'); e.textContent = Object.entries(some).filter(([k, v]) => /^[A-Z]\d+$/.test(k) && /^[A-Za-z0-9+/=]+$/.test(v)).map(([k, v]) => '.p' + k + '{background-image:url(data:image/webp;base64,' + v + ')}').join('\n'); document.head.appendChild(e); });
