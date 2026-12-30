@@ -1,14 +1,15 @@
 {
   "format": "exp7-platform-release/1",
-  "version": "1.8.231",
+  "version": "1.8.232",
   "file": "exp7-platform/exp7-platform-lean.html",
-  "sha256": "941815f8eb92e0d4a2bb5dc1083f9a29aed563b1c735faf012faafb83fd3d28e",
+  "sha256": "b5e51138e7cf1a9a9d6c76ca03a907e750d3c024a1a0e72dd94294bf9e5654a0",
   "paused": {
     "file": "exp7-platform/exp7-paused-apps.json",
     "sha256": "108a0e444ff63bec3dba8ab4d6a0f459684fa02697c310616a1fa209dc21c0dd"
   },
   "minLauncherMajor": 1,
   "contains": {
+    "1.8.232": "Your own apps can have a circuit (2026-12-30), language 15, no Rust change. Matthew, on the budget app: \"read into how exp7 works to see what new features are native\", then \"yes\" to letting an app made in the composer run a circuit of its own. An app's file can hold one circuit, the rules and sums its boxes share; a box calls a function of it (exp7.ask('circuit', ...)) and gets the value, or why there is none. It works an answer out from what the box gives and changes nothing. What is wrong in a circuit is left out alone. An app beside another one has its own. The launcher and the viewer are packed again. The paused file is unchanged.",
     "1.8.231": "Your own apps can work with each other (2026-12-30), language 15, no Rust change. Matthew, on sharing data between apps: \"Yes, I like your what to do next\". One app owns its data: it says what others may read (exp7.lend) and what they may ask of it (exp7.offer); another app names it and reads or asks (exp7.app). The owner runs out of sight beside it, so its own code does each change, and its data is kept and sent as when it is open. An app's file lists the apps it uses, 4 at the most, and the account menu names them; any other is refused. An app with no data on this computer has to be opened once first. Also mended: an app that read a field only when a button was pressed got nothing of what was typed. The launcher and the viewer are packed again. The paused file is unchanged.",
     "1.8.230": "Your own apps can ask the platform's planner (2026-12-30), language 15, no Rust change. Matthew, on connecting boxes to the planner: \"Yes, I like your what to do next\". What is built in a box can ask when each of its jobs should happen (exp7.ask('schedule', ...)): lengths, who or what each uses, when it may be, what comes after what, what is fixed, what may be left out. The answer is FindSchedule's (1.8.217), the same in the composer and here; when there is none it says which job had no place. The launcher and the viewer are packed again. The paused file is unchanged.",
     "1.8.229": "A box out of sight does not paint (2026-12-30), language 15, no Rust change. From the review Matthew asked for: in an app made in the composer, a box on a page or in a state that is not shown went on painting 60 times a second. Now what it asks to do at the next frame (requestAnimationFrame) waits till it is in sight; it still hears the others, counts and keeps its data. The launcher and the viewer are packed again. The paused file is unchanged.",

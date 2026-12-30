@@ -45,6 +45,7 @@ Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 w
 | `read_layout` | the agent and the screen | The layout's artboard and boxes, and each box that failed to read with why. |
 | `read_image` | the agent and the screen | One reference image of a box. |
 | `write_result` | the agent | Puts one self-contained file in one box: html, svg, png, jpg or webp, up to 1 MiB. |
+| `write_circuit`, `read_circuit` | the agent | The layout's own circuit (`circuit.txt` in its folder): the rules its boxes share. One with anything wrong in it is not written, and each fault is named by its line. |
 | `split_box` | the agent | What is in a box as boxes of their own: its parts, the pieces one of them draws, states of the group, and pages. The box goes, or stays behind them. |
 | `read_result` | the agent and the screen | What is built for a box. |
 | `push_app` | the agent, the screen | Finishes the layout and puts it in the app repo, where the platform lists it. Only there when the server was started with one. |
@@ -164,6 +165,7 @@ A built html page has `exp7` (`screen/link.js`), its one way to anything outside
 | `exp7.send(to, name, value)` | To a box, or every box of a group, on any page. |
 | `exp7.on(name, f)` | `f(value, from)` when a box sends that here. |
 | `exp7.ask('schedule', x)` | A promise of when each job happens (Schedules, below), or of `{ why }`. |
+| `exp7.ask('circuit', { call, with, atlas })` | A promise of `{ value }` from a function of the layout's own circuit (Circuits, below), or of `{ why }`. |
 | `exp7.lend(key)`, `exp7.offer(name, f)` | What this app gives others: a key they may read, and a thing they may ask for. |
 | `exp7.app(id).watch(key, f)`, `exp7.app(id).ask(name, v)` | What another app gives (One app with another, below). |
 | `exp7.pieces()`, `exp7.piece(x)` | A box's pieces, and what a piece gives (Pieces, below). |
@@ -190,6 +192,17 @@ if (a.why) say(a.why); else show(a.jobs);      // { lunch: { start: 48, end: 51,
 ```
 
 It is a search: when it finds none, that proves nothing, and it says which jobs had no place. Up to 200 jobs, 5000 slots, 16 choices of one job, 50 of `free`.
+
+**Circuits.** A layout can have one circuit (platform 1.8.232): the rules and sums its boxes share, in Exp7's own language (`docs/circuit-language.md`), in one place instead of in each
+box. The agent writes it with `write_circuit`; a box gives it what it should read and gets the answer:
+
+```js
+const a = await exp7.ask('circuit', { call: 'Forecast', with: { Start: 5000, Months: 12 }, atlas: exp7.get('plan') });
+if (a.why) say(a.why); else draw(a.value);
+```
+
+It changes nothing: keep an answer with `exp7.set`. `atlas` has the shape of the circuit's `atlas` struct, and an option field that is empty is a missing key. A pushed app holds its circuit,
+and the repo it goes to can be public. `exp7-jrender/tests/fixtures/app-circuit.txt` is a whole one: which choice of each item wins, a preferred one first, and what the months come to.
 
 Every built box runs from when the composer opens, and keeps running, out of sight, while another page or state is shown, but for painting:
 `requestAnimationFrame` waits till it is seen (platform 1.8.229). It starts

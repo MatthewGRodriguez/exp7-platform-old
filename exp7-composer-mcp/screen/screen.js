@@ -256,7 +256,7 @@
       if (!s) no(g ? 'there is no state ' + String(m.state) + ' of ' + g.name : 'there is no group ' + String(m.group) + ' in this layout'); else if (st.preview) { take(true); show1(g, s.id, from.id); draw(); }
     } else if (m.exp7 === 'ask') {
       /* the server has the platform's planner (src/planner.ts); what is asked and answered is the box's, and the agent sees none of it */
-      askExp7(m, function (a) { post(from, a); });
+      askExp7(st.layout.id, m, function (a) { post(from, a); });
     } else if (m.exp7 === 'offer' || m.exp7 === 'lend') {
       /* for other apps, when this one is beside them */
     } else if (Ap.reach(m, st.layout.id, beside, function (a) { post(from, a); })) {
@@ -266,7 +266,7 @@
       else if (st.preview && m.page !== st.page && Md.pageOf(Md.boxOf(st.layout, from.id)) === st.page) { take(true); st.gone = null; turn(m.page); draw(); }
     }
   });
-  function askExp7(m, reply) { tool('ask_exp7', { what: String(m.what), value: m.value }).then(function (r) { return r.isError ? { why: text(r) } : r.structuredContent.answer; }, function () { return { why: 'the composer\'s server did not answer' }; }).then(function (a) { reply({ exp7: 'answer', n: m.n, answer: a }); }); }
+  function askExp7(id, m, reply) { tool('ask_exp7', { layout: id, what: String(m.what), value: m.value }).then(function (r) { return r.isError ? { why: text(r) } : r.structuredContent.answer; }, function () { return { why: 'the composer\'s server did not answer' }; }).then(function (a) { reply({ exp7: 'answer', n: m.n, answer: a }); }); }
   /* ---- another layout that this one works with (apps.js): it runs out of sight as the app it would be, with its own shared data, till another layout is opened ---- */
   var others = { all: {}, run: [] };
   function alone() { others = { all: {}, run: [] }; $('beside').textContent = ''; }
@@ -292,7 +292,7 @@
       var next = Lk.set(d, m), bad = typeof next === 'string'; if (bad) no(next + ', so it was not set'); else if (!Md.same(next, d)) { d = st.data[g.id] = next; changed(m.key, g.id); g.desk.moved(); }
       var there = typeof m.key === 'string' && Lk.own(d, m.key); g.frames.forEach(function (f) { if (f === from || !bad) post(f, { exp7: 'set', key: m.key, there: there, value: there ? d[m.key] : undefined, yours: f === from }); });
     } else if (m.exp7 === 'send') g.frames.forEach(function (f) { if (f.b.id === m.to || (typeof m.to === 'string' && f.b.group === m.to)) post(f, { exp7: 'got', name: m.name, value: m.value, from: from.b.id }); });
-    else if (m.exp7 === 'ask') askExp7(m, function (a) { post(from, a); });
+    else if (m.exp7 === 'ask') askExp7(g.id, m, function (a) { post(from, a); });
     else if (!g.desk.hear(from.b.id, m)) Ap.reach(m, g.id, function () { return Promise.resolve({ why: 'nothing here reaches another app' }); }, function (a) { post(from, a); });
   }
   /* the picked box's handles: 4 corners, and a round one to turn it, inside its bottom edge (under it when the box is short) */

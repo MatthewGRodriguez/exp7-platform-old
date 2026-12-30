@@ -26,7 +26,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
  *   exp7.watch(key, f)          f(value) now, and each time any box changes it
  *   exp7.send(to, name, v)      to a box, or to every box of a group, on any page
  *   exp7.on(name, f)            f(v, from) when a box sends that here
- *   exp7.ask(what, x)           a promise of what Exp7 itself answers (planner.js): the answer, or { why } when there is none; it never fails
+ *   exp7.ask(what, x)           a promise of what Exp7 itself answers (planner.js), a schedule or a function of the app's own circuit: the answer, or { why } when there is none; it never fails
  * One app with another (apps.js). The app that has the data gives, and the other one takes; it names it outright, exp7.app('todo'):
  *   exp7.lend(key)              other apps may read that key of the shared data, and hear each change
  *   exp7.offer(name, f)         other apps may ask for that: f(value, app) does it, and what it gives back, or a promise of it, is the answer
@@ -176,7 +176,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
 })(globalThis);
 /* Exp7LayoutApps (1.8.219, Matthew 2026-12-28: "it needs to save to the user public repo on the actual platform"): a layout made in
  * the composer's MCP App, run as an app. The file (exp7-layout-app/1, the composer's finish_layout) is layouts/ID.json in the
- * person's data repo: { format, id, name, board, pages?, shape?, groups?, uses?, boxes }, each box { id, name, box, depth, group?, page?, kind, content }.
+ * person's data repo: { format, id, name, board, pages?, shape?, groups?, uses?, circuit?, boxes }, each box { id, name, box, depth, group?, page?, kind, content }.
  * What is built in a box is a page of its own (html), a drawing or a picture. A page runs sealed in a frame (allow-scripts only) that
  * can load nothing and go nowhere (the policy wrap puts in it, and this document's own frame-src 'none'); exp7 (above, the
  * composer's screen/link.js word for word) is its one way out. The shared data is the app's data: the shell keeps it on this
@@ -187,7 +187,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
   var F = root.Exp7Fail, C = root.Exp7Composer, Lk = root.Exp7ComposerLink, Ap = root.Exp7ComposerApps;
   var FOLDER = 'layouts', FORMAT = 'exp7-layout-app/1', IDS = /^[A-Za-z][A-Za-z0-9_]{0,39}$/, KINDS = ['html', 'svg', 'png', 'jpg', 'webp'];
   /* bound driven: a file is at most 8 MiB, one box's content 1 MiB as built (a picture is base64, a third more) */
-  var MAX_FILE = 8388608, MAX_CONTENT = 1398104;
+  var MAX_FILE = 8388608, MAX_CONTENT = 1398104, MAX_CIRCUIT = 262144;
   function keys(o, want, may) { if (o === null || typeof o !== 'object' || Array.isArray(o)) return false; var k = Object.keys(o); return want.every(function (w) { return k.indexOf(w) >= 0; }) && k.every(function (x) { return want.indexOf(x) >= 0 || may.indexOf(x) >= 0; }); }
   function named(n) { return typeof n === 'string' && n.trim().length > 0 && n.length <= C.NAME; }
   function boxWhy(b, pages, seen, stated) {
@@ -207,7 +207,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
   function read(id, v) {
     return F.context('layouts:' + id, function () {
       function no(why) { return F.with('DATA_MISSING', { app: id, detail: why }); }
-      if (!keys(v, ['format', 'id', 'name', 'board', 'boxes'], ['pages', 'shape', 'groups', 'uses'])) return no('a layout app is exactly { format, id, name, board, boxes }, and pages, shape, groups and uses when it has them');
+      if (!keys(v, ['format', 'id', 'name', 'board', 'boxes'], ['pages', 'shape', 'groups', 'uses', 'circuit'])) return no('a layout app is exactly { format, id, name, board, boxes }, and pages, shape, groups, uses and circuit when it has them');
       if ('shape' in v && v.shape !== 'keep') return no('its shape is keep, or not there');
       if (v.format !== FORMAT) return no('its format is not ' + FORMAT);
       if (v.id !== id || !IDS.test(id)) return no('its id is not its file\'s name');
@@ -219,6 +219,8 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
       var stated = v.groups === undefined ? [] : v.groups; if (!Array.isArray(stated) || stated.length > C.MAX || !stated.every(function (g) { return keys(g, ['id', 'states'], []) && each([g.id], 1) && each(g.states, 2); }) || !each(stated.map(function (g) { return g.id; }), 0)) return no('its groups are not a list of { id, states }, each once, with 2 states or more');
       /* the other apps it works with (1.8.231): what it may reach, and nothing else */
       if (v.uses !== undefined && (!each(v.uses, 1) || v.uses.length > Ap.MOST || v.uses.indexOf(id) >= 0)) return no('the apps it uses are not a list of 1 to ' + Ap.MOST + ' other apps\' ids, each once');
+      /* its own circuit (1.8.232): text; what in it is wrong is left out alone when it loads */
+      if (v.circuit !== undefined && (typeof v.circuit !== 'string' || !v.circuit.trim() || v.circuit.length > MAX_CIRCUIT)) return no('its circuit is not a text of at most ' + MAX_CIRCUIT + ' characters');
       if (!Array.isArray(v.boxes) || v.boxes.length > C.MAX) return no('its boxes are not a list of at most ' + C.MAX);
       var seen = {}, left = [], boxes = v.boxes.filter(function (b, i) {
         var why = boxWhy(b, pages, seen, stated); if (why === null) { seen[b.id] = true; return true; }
@@ -226,7 +228,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
         F.context('layouts:' + id + ':' + n, function () { return no('box ' + n + ' is left out: ' + why); }, function (f) { F.record(f); }); return false;
       });
       if (!boxes.length) return no('no box of it can be shown');
-      return { id: id, name: v.name, board: v.board, pages: pages || [''], boxes: boxes, left: left, keep: v.shape === 'keep', stated: stated, uses: v.uses || [] };
+      return { id: id, name: v.name, board: v.board, pages: pages || [''], boxes: boxes, left: left, keep: v.shape === 'keep', stated: stated, uses: v.uses || [], circuit: v.circuit };
     }, function (f) { F.record(f); return F.FAIL; });
   }
   /* host(el, app, data, on) -> the app running in el, from its first page. on.changed(data): a box changed the shared data;
