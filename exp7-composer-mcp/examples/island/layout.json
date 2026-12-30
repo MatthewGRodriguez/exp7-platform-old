@@ -1,0 +1,24 @@
+{
+ "format": "exp7-composer-layout/1",
+ "id": "island",
+ "name": "Block building game",
+ "board": {
+  "w": 9,
+  "h": 19.5
+ },
+ "boxes": [
+  {
+   "id": "box1",
+   "name": "Game",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1200,
+    "h": 2600,
+    "turn": 0
+   },
+   "depth": 1,
+   "brief": "A 3D block building game similar to Minecraft with tamagotchi style gameplay / elements"
+  }
+ ]
+}
