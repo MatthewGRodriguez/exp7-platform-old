@@ -33,5 +33,6 @@ export async function loadGeometry(): Promise<Geometry> {
 }
 /* what the server uses of the screen's own model (screen/model.js, copied to dist/composer-model.js): the one change the agent can make to a layout */
 export interface Part { name: string; box: { x: number; y: number; w: number; h: number }; brief: string }
-export interface Model { split(l: unknown, b: unknown, boxes: Part[], taken: string[]): { do: string; id: string; boxes: { id: string }[] }; run(G: Geometry, l: unknown, op: unknown): unknown }
+export interface State { name: string; brief: string; boxes: Part[] }
+export interface Model { split(l: unknown, b: unknown, boxes: Part[], states: State[], taken: string[]): { boxes: { id: string }[]; states: { page: string; group: { name: string }; boxes: { id: string }[] }[] }; run(G: Geometry, l: unknown, op: unknown): unknown }
 export function model(): Model { const m = (globalThis as { Exp7ComposerModel?: Model }).Exp7ComposerModel; if (!m) throw new Error('composer-model.js is missing: run npm run build'); return m; }

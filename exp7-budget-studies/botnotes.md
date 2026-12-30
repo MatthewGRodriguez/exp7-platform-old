@@ -613,6 +613,13 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 22:19 CT, Claude (exp7-composer-mcp 0.14.0: a split makes pages for states)
+
+- Matthew: "Splitting it should also create pages if needed for the different states events". `split_box` takes `states`: each is a page after the
+  box's, with a brief that says when it shows. What only comes and goes over something that keeps running stays on its page.
+- Seen on Firefly: a box in front takes the presses, even one that shows nothing, so a card that is only there at the end is better on its own
+  page; a box that must stay over a playing field sends the finger on with `exp7.send`.
+
 ### 2026-12-29 21:59 CT, Claude (exp7-composer-mcp 0.13.0, exp7-platform 1.8.227: Split into boxes by itself)
 
 - Matthew, on 0.12.0: "There shouldn't be manual control for splitting instead it'll automatically make a group of boxes from the content of the

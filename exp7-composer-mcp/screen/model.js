@@ -125,29 +125,49 @@
       var at = L.boxes.findIndex(isIn), out = L.boxes.slice(0, at).concat(all, L.boxes.slice(at).filter(function (b) { return !isIn(b); }));
       return built(G, L, newDepths(out), (L.groups || []).concat(into ? [] : [op.group]));
     },
-    /* split { id, boxes: [{ id, name, box: { x, y, w, h }, brief }], group: { id, name } }: the box becomes a group of these, front first, in its place
-     * in the list. Each is placed in the box's own pixels, from its top left corner. The box's brief, with the changes asked for, is the group's;
-     * from says which box it was, with the names of its reference images, which are in that box's folder still, as is what was built
-     * for it. In a group they join that group (a group holds no group), and from is on each of them */
+    /* split { id, boxes: [{ id, name, box: { x, y, w, h }, brief }], group: { id, name }, states: [{ page, brief, group: { id, name }, boxes }] }: the box
+     * becomes a group of these, front first, in its place in the list. Each is placed in the box's own pixels, from its top left corner. A state
+     * that takes the box's place (a game's end, a settings screen) is a page of its own, after the box's, with its boxes a group there and a
+     * brief that says when it shows. The box's brief, with the changes asked for, is the first group's (the page's, when one box is all there
+     * is); from says which box it was, with the names of its reference images, which are in that box's folder still, as is what was built for
+     * it: it is on each new group, and on a new box that is in none of these. In a group they join that group (a group holds no group) */
     split: function (G, L, op) {
-      var b = boxOf(L, op.id), n = op.boxes.length, why = null; if (!b) return 'there is no box ' + op.id;
-      if (n < 2) return 'a box is split into 2 boxes or more';
-      if (L.boxes.length - 1 + n > G.MAX) return 'a layout holds at most ' + G.MAX + ' boxes';
-      op.boxes.forEach(function (p, i) {
+      var b = boxOf(L, op.id), all = op.boxes.concat.apply(op.boxes, op.states.map(function (s) { return s.boxes; })), why = null, ids = L.boxes.map(function (x) { return x.id; }); if (!b) return 'there is no box ' + op.id;
+      if (all.length < 2 || !op.boxes.length) return 'a box is split into 2 boxes or more, one at least on its own page';
+      if (L.boxes.length - 1 + all.length > G.MAX) return 'a layout holds at most ' + G.MAX + ' boxes';
+      if (pages(L).length + op.states.length > G.MAX) return 'a layout has at most ' + G.MAX + ' pages';
+      all.forEach(function (p, i) {
         var x = p.box, is = 'box ' + (i + 1) + (p.name ? ' (' + p.name + ')' : ''); if (why) return;
-        if (boxOf(L, p.id)) why = 'there is another box ' + p.id;
+        if (ids.indexOf(p.id) >= 0) why = 'there is another box ' + p.id;
         else if (!p.name.trim() || p.name.length > G.NAME) why = is + ': a name is 1 to ' + G.NAME + ' characters';
         else if (!p.brief.trim() || p.brief.length > G.BRIEF) why = is + ': a brief is 1 to ' + G.BRIEF + ' characters';
         else if (!(x.w >= 1 && x.h >= 1 && x.x >= 0 && x.y >= 0 && x.x + x.w <= b.box.w + 0.01 && x.y + x.h <= b.box.h + 0.01)) why = is + ' is not inside the box, which is ' + b.box.w + ' x ' + b.box.h;
+        ids.push(p.id);
+      });
+      op.states.forEach(function (s, i) {
+        var is = 'state ' + (i + 1) + (s.group.name ? ' (' + s.group.name + ')' : ''); if (why) return;
+        if (!s.boxes.length) why = is + ' has no box'; else if (pages(L).indexOf(s.page) >= 0) why = 'there is another page ' + s.page;
+        else if (!s.group.name.trim() || s.group.name.length > G.NAME) why = is + ': a name is 1 to ' + G.NAME + ' characters';
+        else if (!s.brief.trim() || s.brief.length > G.BRIEF) why = is + ': a brief is 1 to ' + G.BRIEF + ' characters';
+        else if (groupOf(L, s.group.id)) why = 'there is another group ' + s.group.id;
       });
       if (why) return why;
-      var into = b.group, from = Object.assign({ box: b.id }, b.images ? { images: b.images } : {}), brief = b.brief.trim() ? b.brief : '';
+      if (op.states.length && !L.pages) { L = paged(L, []); b = boxOf(L, op.id); }
+      var into = b.group, from = Object.assign({ box: b.id }, b.images ? { images: b.images } : {}), brief = b.brief.trim() ? b.brief : '', groups = L.groups || [];
       if (b.changes) brief = (brief ? brief + '\n\n' : '') + b.changes.map(function (c) { return '- ' + c; }).join('\n');
       if (into === undefined && groupOf(L, op.group.id)) return 'there is another group ' + op.group.id;
+      function put(ps, page, gid, own) { return ps.map(function (p) { return Object.assign({ id: p.id, name: p.name, box: placed(G, b.box, p.box), depth: 1, brief: p.brief }, gid === undefined ? {} : { group: gid }, page === undefined ? {} : { page: page }, own ? { from: from } : {}); }); }
+      var alone = into === undefined && op.boxes.length === 1, made = put(op.boxes, b.page, into !== undefined ? into : alone ? undefined : op.group.id, into !== undefined || alone), briefs = Object.assign({}, L.briefs || {});
+      if (alone && brief) { brief = (pageBrief(L, b.page) ? pageBrief(L, b.page) + '\n\n' : '') + brief; briefs[b.page] = brief; }
       if (into === undefined && brief.length > G.BRIEF) return 'the brief of ' + b.name + ' with its changes is over ' + G.BRIEF + ' characters';
-      var made = op.boxes.map(function (p) { return Object.assign({ id: p.id, name: p.name, box: placed(G, b.box, p.box), depth: 1, brief: p.brief, group: into === undefined ? op.group.id : into }, b.page === undefined ? {} : { page: b.page }, into === undefined ? {} : { from: from }); });
+      if (into === undefined && !alone) groups = groups.concat([Object.assign({ id: op.group.id, name: op.group.name }, brief ? { brief: brief } : {}, { from: from })]);
+      op.states.forEach(function (s) {
+        var one = s.boxes.length === 1; made = made.concat(put(s.boxes, s.page, one ? undefined : s.group.id, one)); briefs[s.page] = s.brief;
+        if (!one) groups = groups.concat([{ id: s.group.id, name: s.group.name, from: from }]);
+      });
       var at = L.boxes.indexOf(b), out = L.boxes.slice(0, at).concat(made, L.boxes.slice(at + 1));
-      return built(G, L, newDepths(out), into !== undefined ? L.groups : (L.groups || []).concat([Object.assign({ id: op.group.id, name: op.group.name }, brief ? { brief: brief } : {}, { from: from })]));
+      if (op.states.length) { var n = L.pages.indexOf(b.page) + 1; L = Object.assign({}, L, { pages: L.pages.slice(0, n).concat(op.states.map(function (s) { return s.page; }), L.pages.slice(n)) }); }
+      return built(G, briefed(L, briefs), newDepths(out), groups);
     },
     /* ungroup { group }, leave { id }: out of the group, standing where they stand (a box that leaves goes in front of it) */
     ungroup: function (G, L, op) { return groupOf(L, op.group) ? built(G, L, L.boxes.map(function (b) { return b.group === op.group ? without(b, 'group') : b; }), L.groups) : L; },
@@ -210,10 +230,13 @@
     var t = x.turn * Math.PI / 180, dx = p.x + p.w / 2 - x.w / 2, dy = p.y + p.h / 2 - x.h / 2, cx = x.x + x.w / 2 + dx * Math.cos(t) - dy * Math.sin(t), cy = x.y + x.h / 2 + dx * Math.sin(t) + dy * Math.cos(t);
     return { x: G.snap(cx - p.w / 2, 0.01), y: G.snap(cy - p.h / 2, 0.01), w: G.snap(p.w, 0.01), h: G.snap(p.h, 0.01), turn: x.turn };
   }
-  /* split(L, b, boxes, taken): the op that splits box b into these ({ name, box, brief }), with ids that are free. taken: as added's */
-  function split(L, b, boxes, taken) {
-    var used = L.boxes.map(function (x) { return x.id; }).concat(taken);
-    return { do: 'split', id: b.id, boxes: boxes.map(function (p) { var id = 'box' + free('box', used); used.push(id); return { id: id, name: p.name, box: p.box, brief: p.brief }; }), group: Object.assign(newGroup(L), { name: b.name }) };
+  /* split(L, b, boxes, states, taken): the op that splits box b into these ({ name, box, brief }), and these states ({ name, brief, boxes }) on pages of
+   * their own, with ids that are free. taken: as added's */
+  function split(L, b, boxes, states, taken) {
+    var used = L.boxes.map(function (x) { return x.id; }).concat(taken), gs = (L.groups || []).map(function (g) { return g.id; }), ps = L.pages || ['page1'];
+    function next(prefix, all) { var id = prefix + free(prefix, all); all.push(id); return id; } ps = ps.slice();
+    function named(list) { return list.map(function (p) { return { id: next('box', used), name: p.name, box: p.box, brief: p.brief }; }); }
+    return { do: 'split', id: b.id, boxes: named(boxes), group: { id: next('group', gs), name: b.name }, states: states.map(function (s) { return { page: next('page', ps), brief: s.brief, group: { id: next('group', gs), name: s.name }, boxes: named(s.boxes) }; }) };
   }
   function free(prefix, taken) { for (var n = 1; ; n++) if (taken.indexOf(prefix + n) < 0) return n; }
   /* newPage(L): an id for one more page (page1 is the page a layout without pages is) */
