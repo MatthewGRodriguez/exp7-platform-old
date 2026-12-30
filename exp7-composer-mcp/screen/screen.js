@@ -13,7 +13,7 @@
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
     asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, pushing: false, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {}, at: {}, taken: [], fails: {} };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.21.0' }, {}, { autoResize: true });
+  var app = new M.App({ name: 'Exp7 composer', version: '0.22.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
@@ -108,7 +108,7 @@
   }
   /* show(read): a file read afresh, with nothing of ours waiting */
   function show(read) {
-    st.drag = null; st.wait = []; st.undo = []; st.gone = null; st.typing = null; take1(read); st.layout = read.layout; var other = st.open !== read.layout.id || !st.drawn; st.drawn = true; if (other) { alone(); st.sel = null; st.watch = null; st.page = ''; } st.open = read.layout.id;
+    st.drag = null; st.wait = []; st.undo = []; st.gone = null; st.typing = null; take1(read); st.layout = read.layout; var other = st.open !== read.layout.id || !st.drawn; st.drawn = true; if (other) { alone(); if (st.pushing) { st.pushing = false; st.up = false; } st.sel = null; st.watch = null; st.page = ''; } st.open = read.layout.id;
     turn(st.page); if ((other || st.sel) && !selBoxes().length) st.sel = first1();
     $('make').hidden = true; $('main').hidden = false; ['newIt', 'undo', 'preview', 'mode', 'send'].forEach(function (i) { $(i).hidden = false; });
     draw(); layouts(); say(leftOut() || (glance() ? TAP : DRAG), st.failed.length > 0);
@@ -134,8 +134,8 @@
     $('main').className = stacked ? 'stacked' : ''; $('main').style.flexDirection = sheet ? 'column' : '';
     /* a phone's artboard has the height to itself: the numbers and the order go under the brief, in the sheet or the panel */
     if (inPanel !== ($('place').parentNode === $('panel'))) { if (inPanel) $('panel').appendChild($('place')); else $('left').insertBefore($('place'), $('openIt')); }
-    $('place').hidden = !full || (inPanel && !selBoxes().length); $('groups').hidden = !full; $('sheetTop').hidden = !sheet; $('openIt').hidden = !look;
-    if (sheet) { var b = selBox(), g = selGroup(); $('sheetAdd').hidden = st.pushing; $('sheetName').textContent = st.pushing ? { app: 'Push app', new: 'New layout' }[st.pushing] : b ? b.name : g ? g.name + (selState() ? ': ' + selState().name : ' (group)') : 'Page ' + (Md.pages(st.layout).indexOf(st.page) + 1); $('sheetIt').setAttribute('aria-expanded', String(st.up)); $('sheetIt').setAttribute('aria-label', $('sheetName').textContent + (st.up ? ': close' : ': name, brief and more')); $('sheetIcon').setAttribute('d', st.up ? 'M4 7l5 5 5-5' : 'M4 11l5-5 5 5'); }
+    $('place').hidden = !full || (inPanel && !selBoxes().length); $('groups').hidden = !full; $('sheetTop').hidden = !sheet; $('openIt').hidden = !look; $('dropIt').hidden = !full; $('dropIt').disabled = st.layouts.length < 2;
+    if (sheet) { var b = selBox(), g = selGroup(); $('sheetAdd').hidden = st.pushing; $('sheetName').textContent = st.pushing ? { app: 'Push app', new: 'New layout', drop: 'Delete layout' }[st.pushing] : b ? b.name : g ? g.name + (selState() ? ': ' + selState().name : ' (group)') : 'Page ' + (Md.pages(st.layout).indexOf(st.page) + 1); $('sheetIt').setAttribute('aria-expanded', String(st.up)); $('sheetIt').setAttribute('aria-label', $('sheetName').textContent + (st.up ? ': close' : ': name, brief and more')); $('sheetIcon').setAttribute('d', st.up ? 'M4 7l5 5 5-5' : 'M4 11l5-5 5 5'); }
     $('panel').style.maxHeight = sheet && !typing ? Math.round(midH * 0.6) + 'px' : ''; $('panel').style.height = typing ? '100%' : '';
     var left = stacked || look || sheet ? W : full ? W - (st.phone ? Math.max(220, W - Math.round((midH - 32) * ratio) - 32) : W < WIDE ? PANEL : 320) : Math.min(W - PANEL, Math.max(180, Math.round((midH - 32) * ratio) + 32));
     $('left').style.width = left + 'px'; $('stage').style.flex = stacked || look ? 'none' : ''; $('stage').style.height = stacked || look ? Math.round(Math.min(look ? 420 : 480, (left - 32) / ratio + 32)) + 'px' : '';
@@ -383,7 +383,7 @@
     $('briefLabel').textContent = b ? 'Brief' : s ? 'Brief for ' + s.name + ': what it is, and when it shows' : g ? 'Brief for the whole group' : 'Brief for page ' + (Md.pages(st.layout).indexOf(st.page) + 1);
     if (b || g) fill($('boxName'), (b || s || g).name);
     fill($('brief'), b ? b.brief : s ? s.brief || '' : g ? g.brief || '' : Md.pageBrief(st.layout, st.page)); if (b) images(b); else if (g && !s && g.from && g.from.images) images({ id: g.from.box, images: g.from.images }, true);
-    drawn(b); $('pushField').hidden = st.pushing !== 'app'; $('newField').hidden = st.pushing !== 'new'; var bad = b ? failsOf(b) : []; $('fixField').hidden = !bad.length; $('fixWhy').textContent = bad.length ? 'It fails: ' + bad[0] : ''; var c = changing(); $('changeIt').hidden = !b || !Lk.own(st.results, b.id); $('changeField').hidden = !c; if (c) asked(c);
+    drawn(b); $('pushField').hidden = st.pushing !== 'app'; $('newField').hidden = st.pushing !== 'new'; $('dropField').hidden = st.pushing !== 'drop'; var bad = b ? failsOf(b) : []; $('fixField').hidden = !bad.length; $('fixWhy').textContent = bad.length ? 'It fails: ' + bad[0] : ''; var c = changing(); $('changeIt').hidden = !b || !Lk.own(st.results, b.id); $('changeField').hidden = !c; if (c) asked(c);
   }
   /* drawn(b): which box draws this one: itself, or one it is a piece of. Asked only where another could */
   function drawn(b) {
@@ -453,6 +453,20 @@
     tool('create_layout', { layout: Md.newId(name, st.layouts.map(function (l) { return l.id; }).concat([st.layout.id])), name: name }).then(function (r) { if (r.isError) { say('Not made: ' + text(r), true); return; } askOut(); st.typing = null; show(r.structuredContent); }, function (e) { say('Not made: ' + e.message, true); });
   });
   $('newName').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); $('newGo').click(); } });
+  /* ---- Delete layout: full screen only. It asks first, saying what goes; then the whole folder is in the Trash, and the layout beside it is open ---- */
+  $('dropIt').addEventListener('click', function () {
+    var L = st.layout, n = L.boxes.length, made = L.boxes.filter(function (b) { return Lk.own(st.results, b.id); }).length;
+    $('dropWhat').textContent = L.name + ' has ' + n + (n === 1 ? ' box' : ' boxes') + (made ? ', ' + made + ' built' : '') + '. All of it goes to the Trash on your Mac, with what its boxes saved. There is no other copy. If you pushed it as an app, the app stays.';
+    askIn('drop'); $('dropNo').focus(); say('Delete ' + L.name + '?');
+  });
+  $('dropNo').addEventListener('click', function () { askOut(); say('Nothing was deleted.'); });
+  $('dropGo').addEventListener('click', function () {
+    if (busy()) return; var id = st.layout.id, name = st.layout.name, go = $('dropGo'); go.disabled = true; say('Moving it to the Trash…');
+    tool('delete_layout', { layout: id, rev: st.rev }).then(function (r) {
+      go.disabled = false; if (r.isError) { askOut(); say('Not deleted: ' + text(r), true); return; }
+      st.layouts = st.layouts.filter(function (l) { return l.id !== id; }); askOut(); st.typing = null; show(r.structuredContent); say(name + ' is in the Trash on your Mac. This is ' + st.layout.name + '.');
+    }, function (e) { go.disabled = false; say('It is not known if it was deleted: ' + e.message + '. Open the composer again to see.', true); });
+  });
   /* ---- Push app: the layout as it is built, put in the person's app repo, from Preview. It asks once, with the name it will have there ---- */
   $('appName').maxLength = G.NAME;
   function shut() { st.pushing = false; st.up = false; st.preview = true; if (document.activeElement === $('appName')) $('appName').blur(); draw(); }
@@ -680,7 +694,9 @@
   function layouts() { tool('list_layouts', {}).then(function (r) { if (!r.isError) { st.layouts = r.structuredContent.layouts; st.platform = r.structuredContent.platform; tabs(); draw(); } }, function () { /* the open one is shown all the same */ }); }
   function tabs() {
     var all = st.layouts.some(function (l) { return l.id === st.layout.id; }) ? st.layouts : [{ id: st.layout.id, name: st.layout.name }].concat(st.layouts), key = JSON.stringify([st.layout.id, all]), box = $('tabs');
-    if (box.dataset.shows === key) return; box.dataset.shows = key; box.replaceChildren();
+    /* the open one stays in sight when the bar gets narrower too */
+    var w = String(box.clientWidth), on = box.querySelector('[aria-current]'); if (box.dataset.shows === key) { if (on && box.dataset.wide !== w && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); box.dataset.wide = w; return; }
+    box.dataset.shows = key; box.dataset.wide = w; box.replaceChildren();
     all.forEach(function (l) { var b = button('', l.name, function () { open(l.id); }); b.dataset.id = l.id; if (l.id === st.layout.id) b.setAttribute('aria-current', 'true'); box.appendChild(b); if (l.id === st.layout.id && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
   }
   function open(id) {

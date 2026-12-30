@@ -1,6 +1,6 @@
 /* The composer's MCP server: its tools and its screen (one ui:// resource).
  * For the agent: open_composer (shows the screen), read_layout, read_image, write_result, split_box, read_result, finish_layout, push_app.
- * Only for the screen (visibility ["app"]): list_layouts, create_layout, save_layout, add_image,
+ * Only for the screen (visibility ["app"]): list_layouts, create_layout, delete_layout, save_layout, add_image,
  * save_errors, read_data, save_data, ask_exp7, read_app. What the built boxes share and ask is never given to the agent: it can hold someone's real data.
  */
 import { McpServer } from '@modelcontextprotocol/server';
@@ -12,7 +12,7 @@ import type { Platform } from './platform.js';
 import { ask } from './planner.js';
 
 export const NAME = 'exp7-composer';
-export const VERSION = '0.21.0';
+export const VERSION = '0.22.0';
 export const SCREEN_URI = 'ui://exp7-composer/composer.html';
 
 export const INSTRUCTIONS = [
@@ -79,6 +79,14 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string, pl
     const r: Result<Read> = layouts.create(layout, name, { id: 'box1', name: 'Box 1', box: { x: a[0] + w / 2, y: a[1] + w / 2, w, h: w, turn: 0 }, depth: 1, brief: '' });
     return r.ok ? readResult(r.value, 'Made layout ' + layout + '.') : failed(r.why);
   });
+
+  registerAppTool(server, 'delete_layout', {
+    title: 'Delete a layout',
+    description: 'Screen only. Puts the whole folder of a layout in the Trash of the computer the composer runs on, when it is still the one rev names, and gives the layout beside it. The last layout stays.',
+    inputSchema: z.object({ layout: layoutId, rev: z.string() }),
+    annotations: { destructiveHint: true },
+    _meta: { ui: { visibility: ['app'] } }
+  }, async ({ layout, rev }) => { const r = layouts.remove(layout, rev); return r.ok ? readResult(r.value, 'Layout ' + layout + ' is in the Trash. Beside it: ' + r.value.layout.id + '.') : failed(r.why, r.changed); });
 
   registerAppTool(server, 'save_layout', {
     title: 'Save a layout',

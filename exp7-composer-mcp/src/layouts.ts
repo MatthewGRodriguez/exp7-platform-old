@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { model, pieces, type Geometry, type Box, type Board, type Part, type State, apps } from './geometry.js';
 
 export const FORMAT = 'exp7-composer-layout/1';
@@ -95,7 +96,8 @@ function exactKeys(o: unknown, want: string[], may: string[] = []): o is Record<
 
 export class Layouts {
   readonly root: string;
-  constructor(readonly G: Geometry, dir: string) {
+  /* trash: the program that puts a folder in the Trash (macOS 15 has this one); with another, it is given the same words */
+  constructor(readonly G: Geometry, dir: string, readonly trash = '/usr/bin/trash') {
     /* the data folder must already be there: the server makes no folder of its own choosing */
     const st = fs.statSync(dir, { throwIfNoEntry: false });
     if (!st || !st.isDirectory()) throw new Error('the data folder ' + dir + ' is not a folder that exists');
@@ -267,6 +269,21 @@ export class Layouts {
     const aw = atomicWrite(p, 'layout.json', JSON.stringify(layout, null, 2) + '\n');
     if (aw) { fs.rmSync(p, { recursive: true, force: true }); return fail('not made: ' + aw); }
     return this.read(id);
+  }
+
+  /* remove(id, rev) -> the layout beside it, read, once this one's whole folder is in the Trash of this computer: nothing is erased here. Only the
+   * layout that was shown (rev) goes, and never the last one, since the screen always has one open */
+  remove(id: string, rev: string): Result<Read> {
+    const f = this.folder(id); if (!f.ok) return f;
+    return alone(f.value, () => {
+      const now = this.load(id); if (!now.ok) return now;
+      if (now.value.rev !== rev) return { ok: false, why: 'layout ' + id + ' was changed after it was shown here, so it is still there.', changed: true };
+      const all = this.list().map(l => l.id), i = all.indexOf(id), beside = all[i + 1] ?? all[i - 1]; if (beside === undefined) return fail('it is the only layout, so it stays');
+      const next = this.read(beside); if (!next.ok) return next;
+      if (!fs.existsSync(this.trash)) return fail('there is no ' + this.trash + ' here to put it in the Trash with (macOS 15 or later has it), so it is still there');
+      try { execFileSync(this.trash, ['-s', f.value], { timeout: TRASH_MS, stdio: ['ignore', 'ignore', 'pipe'] }); } catch (e) { const x = e as { stderr?: Buffer; message: string }; return fail('the Trash did not take it: ' + (String(x.stderr || '').trim() || x.message)); }
+      return fs.lstatSync(f.value, { throwIfNoEntry: false }) ? fail('the Trash did not take it: its folder is still there') : next;
+    });
   }
 
   /* list() -> every layout that reads, by id, with its name */
@@ -442,7 +459,7 @@ function keepFailed(boxes: LayoutBox[], was: unknown[], read: unknown[]): Layout
 
 /* alone(folder, f) -> f(), with no other composer in this layout: two run at once when a layout is open on the Mac and on the phone. The one
  * that makes .lock is in; the other waits, 2 s at most. A lock older than 10 s is of one that stopped halfway, and goes */
-const LOCK_MS = 2000, STALE_MS = 10000;
+const LOCK_MS = 2000, STALE_MS = 10000, TRASH_MS = 20000;
 function alone<T>(folder: string, f: () => Result<T>): Result<T> {
   const lock = path.join(folder, '.lock'), until = Date.now() + LOCK_MS;
   for (;;) {
