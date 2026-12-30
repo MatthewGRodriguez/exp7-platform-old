@@ -1337,3 +1337,10 @@
 
 - `tests/layer-composer-mcp.mjs`: one `split_box` with all four, the box going or staying, in a group with states or without, split again, what it refuses, and
   among the random changes. `add_pieces` of 0.16.0 is part of it now.
+
+## 2026-12-30 — exp7-platform 1.8.229 and exp7-composer-mcp 0.18.0: nothing lost, nothing silent (tests)
+
+- `tests/layer-composer-mcp.mjs`: earlier versions kept and had back, New layout, what fails in a built box from the page to the agent and mended, an app too big for the
+  platform, a piece that is not drawn, and link.js's own code run: out of sight a page does not paint.
+- `tests/layer-layouts.mjs`: a box hears when it goes out of sight.
+- `tests/parity.mjs`: says why it can't run here: the release it compares with is not in this repository.

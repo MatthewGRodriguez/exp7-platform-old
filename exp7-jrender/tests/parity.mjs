@@ -14,6 +14,8 @@ import { HOME_STATES, WIDTHS, homeCase, homeInput, journalOf, riskOf } from './f
 function basePath() {
   if (process.env.EXP7_BASE) return path.resolve(process.env.EXP7_BASE);
   const repo = path.resolve(path.dirname(leanPath()), '..'), ref = process.env.EXP7_BASE_REF || 'a0c38c3';
+  /* the release it compares with is from before the repositories were joined (2026-12-21): this one has no such commit */
+  try { execFileSync('git', ['-C', repo, 'cat-file', '-e', ref + '^{commit}'], { stdio: 'ignore' }); } catch { throw new Error('parity compares with release 1.8.76, and its commit ' + ref + ' is not in this repository: give that lean with EXP7_BASE=<path>, or another commit with EXP7_BASE_REF'); }
   const out = path.join(fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'exp7-base-')), 'lean.html');
   fs.writeFileSync(out, execFileSync('git', ['-C', repo, 'show', ref + ':exp7-platform/exp7-platform-lean.html'], { maxBuffer: 1 << 28 }));
   return out;

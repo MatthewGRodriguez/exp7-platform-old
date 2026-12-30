@@ -613,6 +613,14 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-30 01:27 CT, Claude (exp7-platform 1.8.229, exp7-composer-mcp 0.18.0: the review's safety fixes)
+
+- Matthew asked for a deep review, and to do what it found: earlier versions of a layout, a New layout button, errors of built boxes said and given to the agent (`errors`
+  in `read_layout`), a push refused when the platform would not take the app, a piece that is not drawn shown by itself, and no painting out of sight.
+- **Next, agreed:** boxes get the planner and shared data across apps; one small real screen with made-up data; then Budget in the composer. When there is time: tests that run
+  by themselves on a PR, and the size of `JRender/` (4 GB of scheduler logs).
+- Layouts are kept on the same disk only, and his Mac has no Time Machine disk.
+
 ### 2026-12-29 23:40 CT, Claude (exp7-composer-mcp 0.17.0: a split makes all of it)
 
 - Matthew: "Split into boxes should now be able to based on the content make pieces and states too". One `split_box` gives parts, pieces (`by`, a box's name), states of

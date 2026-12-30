@@ -2628,7 +2628,7 @@ It has no circuit: its boxes are built pages, and they share data through `exp7`
   its artboard's shape instead: its full width on a phone, scrolling, and whole in a window. Any other `shape` is no app.
 - **States of a group (1.8.228).** `groups` lists the groups that have states: `{ id, states: [state ids] }`, 2 or more, and a box of such a group may
   name one (`state`). One is shown at a time, the first to begin with; a box that names none is in every one. `exp7.show(group, state)` switches it,
-  from any box on any page. A box out of sight keeps running, as on another page; each box of the group hears `state`, with the state's id, when it
+  from any box on any page. A box out of sight keeps running, as on another page, but does not paint: `requestAnimationFrame` waits till it is seen (1.8.229); each box of the group hears `state`, with the state's id, when it
   starts and at each switch. Which is shown is not kept: an app that should come back to a level keeps that in its shared data.
 - **A low window (1.8.227).** In a window lower than the artboard, that rule makes boxes one under another down the middle meet or vanish. On a page
   where two boxes that are apart on the artboard would meet, or one would have less than half its share of the height, every box has its share of
