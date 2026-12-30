@@ -1,0 +1,22 @@
+<script>
+/* Who hatches: the same shape from baby to grown up, larger each time; grown up it gets the colour and the crest of its kind (0 plain, 1 garden, 2 stone, 3 water). A piece of the island (box1), which draws it in 3D: parts gives its soft shapes, each [where, turned, how large, colour, sort], in blocks from the middle of its feet; sort: round, spots or glint, or none. wide: how wide its box is when it is as large as this says */
+/* show(c, w, h, list, tall, turn): the shapes from the front, turned a little, for its own box: what is at the back first, else as listed; tall: how many blocks fit in its height */
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255), css = (c, k) => 'rgb(' + c.map(x => Math.round(Math.min(1, x * k) * 255)).join(',') + ')';
+  function show(c, w, h, list, tall, turn) { const k = h / tall, C = Math.cos(turn), Q = Math.sin(turn); c.translate(0, h * .46); for (const [t, r, s, col, o] of [...list.filter(p => p[0][2] < 0), ...list.filter(p => p[0][2] >= 0)]) { const x = (t[0] * C + t[2] * Q) * k, y = -t[1] * k, a = (s[0] * Math.abs(C) + s[2] * Math.abs(Q)) * k, b = s[1] * k, g = c.createLinearGradient(0, -b / 2, 0, b / 2); g.addColorStop(0, css(col, 1.03)); g.addColorStop(1, css(col, .8)); c.save(); c.translate(x, y); c.rotate(-r[2]); c.fillStyle = g; c.beginPath(); if (o === 'round') c.ellipse(0, 0, a / 2, b / 2, 0, 0, 7); else c.roundRect(-a / 2, -b / 2, a, b, Math.min(a, b) * .42); c.fill(); if (o === 'spots') { c.clip(); c.fillStyle = '#f0785a'; for (const [u, v, q] of [[-.25, -.2, .1], [.22, -.05, .12], [-.1, .2, .11], [.3, .3, .08], [.05, -.38, .08]]) { c.beginPath(); c.ellipse(u * a, v * b, q * a, q * a * 1.15, 0, 0, 7); c.fill(); } } c.restore(); } }
+  const CREAM = hex('#fdf1dc'), CORAL = hex('#f0785a'), INK = hex('#22262e'), PINK = hex('#ffb3a6'), KIND = [CORAL, hex('#6fb24f'), hex('#8c97a6'), hex('#4fb2de')];
+  /* o: { t: seconds, does: idle, walk, eat, sleep, play or wash, sad, blink, grown, kind, muddy } */
+  function parts(o) {
+    const out = [], T = o.t, zz = o.does === 'sleep', d = zz ? -.12 : 0, w = o.does === 'walk' ? Math.sin(T * 13) : 0, c = KIND[o.kind], add = (t, r, s, col, k) => out.push([t, r, s, col, k]);
+    add([0, .4 + d, 0], [0, 0, 0], [.7, .6, .66], CREAM); add([0, .23 + d, .05], [0, 0, 0], [.5, .32, .6], hex('#fff9ee')); /* body and belly */
+    const e = o.sad ? .9 : zz ? 1.2 : .25 + Math.sin(T * 2.1) * .06 + (o.does === 'play' ? Math.sin(T * 14) * .3 : 0), shut = zz || o.blink;
+    for (const s of [-1, 1]) {
+      add([s * .25, .74 + d - e * .05, -.04], [0, 0, -s * e], [.17, .34, .13], c); add([s * .19, .06, .16 + w * s * .09], [0, 0, 0], [.2, .15, .24], c); add([s * .19, .06, -.17 - w * s * .09], [0, 0, 0], [.2, .15, .22], c); /* ears and feet */
+      add([s * .16, .46 + d, .315], [0, 0, 0], [.11, shut ? .025 : .15, .06], INK); if (!shut) add([s * .16 + .02, .5 + d, .343], [0, 0, 0], [.04, .045, .02], [1, 1, 1], 'glint'); add([s * .26, .36 + d, .29], [0, s * .4, 0], [.1, .06, .05], PINK); /* eyes and cheeks */
+    }
+    const eat = o.does === 'eat'; add([0, .385 + d, .33], [0, 0, 0], [o.sad || eat ? .1 : .07, eat ? .05 + Math.abs(Math.sin(T * 12)) * .06 : .03, .04], INK); add([0, .36 + d, -.36], [Math.sin(T * 5) * .2, 0, 0], [.18, .18, .18], c); /* mouth and tail */
+    if (o.grown) { if (o.kind === 1) for (const s of [-1, 0, 1]) add([s * .1, .8 + d, .06], [0, 0, -s * .6], [.09, .22, .05], hex('#8ccf5e')); else if (o.kind === 2) for (const s of [0, 1, 2]) add([0, .66 - s * .13 + d, -.22 - s * .08], [.5, 0, 0], [.14, .16, .14], hex('#9aa3a8')); else if (o.kind === 3) for (const s of [-1, 1]) add([s * .38, .4 + d, -.02], [0, 0, s * .5], [.05, .26, .24], hex('#8fdcf0')); else add([0, .8 + d, 0], [0, 0, 0], [.16, .16, .16], CORAL); }
+    if (o.muddy) for (const [x, y] of [[-.2, .55], [.22, .3], [.05, .62]]) add([x, y + d, .28], [0, 0, 0], [.13, .1, .1], hex('#a9754c'));
+    return out;
+  }
+  exp7.piece({ is: 'creature', wide: 190, parts, look(c, w, h, t) { show(c, w, h, parts({ t, does: 'idle', blink: t % 3 < .12, kind: 0 }), 1.08, Math.sin(t * .8) * .3); } });
+</script>

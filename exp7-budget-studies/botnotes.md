@@ -613,6 +613,12 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-30 10:50 CT, Claude (Island split into boxes, with pieces in 3D)
+
+- Matthew pressed Split into boxes on the island game. The island stays one box; over it are boxes, with the states Playing, Make, About it and Start again.
+- A piece can be drawn in 3D by its box: beside `look`, for its own box, it gives `parts`, the soft shapes it is made of, and the island draws those. The size of its box is its size on the island.
+- A box over a playing field sends on the fingers that are beside its buttons (`exp7.send`), so turning and pinching work there too.
+
 ### 2026-12-30 10:15 CT, Claude (a 3D game made in the composer)
 
 - Matthew sent a new layout, a block building game with a pet to look after. `exp7-composer-mcp/examples/island` is what is in its one box: WebGL 2 with shadows, in a built box and on the platform, where its script runs in a worker. The canvas has to be in the page's own markup.
