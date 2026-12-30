@@ -1,6 +1,6 @@
 /* Layouts on disk: one folder per layout, under the data folder the server was started with.
  *   DIR/<layout id>/layout.json   (exp7-composer-layout/1)
- *   DIR/<layout id>/<box id>/images/<name>   a box's reference images
+ *   DIR/<layout id>/<box id>/images/<name>   a box's reference images; a group's are under its id the same way
  *   DIR/<layout id>/<box id>/result.json     what was built for the box (exp7-composer-result/1), naming one file beside it,
  *                                            result-<what is in it>.<kind>
  *   DIR/<layout id>/<layout id>.exp7-app.json   the layout finished: one file the platform runs as an app
@@ -35,7 +35,8 @@ export interface LayoutBox { id: string; name: string; box: Box; depth: number; 
 /* a group's states, one shown at a time: a box of the group is in one of them, or in every one */
 export interface GroupState { id: string; name: string; brief?: string }
 /* from: the box a group, or a box in a group, was made of by splitting it, which is not in the layout any more; its folder stays, with its reference images (named here) and what was built */
-export interface Group { id: string; name: string; brief?: string; from?: From; states?: GroupState[] }
+/* images: reference images for all its boxes together, in DIR/<layout id>/<group id>/images */
+export interface Group { id: string; name: string; brief?: string; images?: string[]; from?: From; states?: GroupState[] }
 export interface From { box: string; images?: string[] }
 export interface Layout { format: string; id: string; name: string; board: Board; boxes: LayoutBox[]; groups?: Group[]; pages?: string[]; briefs?: Record<string, string>; shape?: 'keep' }
 export interface Failed { box: string; why: string }
@@ -63,11 +64,11 @@ const KEY = /^[A-Za-z][A-Za-z0-9_.]{0,79}$/;
 type Checked = Pick<Read, 'layout' | 'failed'> & { passed: unknown[] };
 const RESULT = /^result-[0-9a-f]{16}\.(html|svg|png|jpg|webp)$/, ASK = /^[0-9a-f]{12}$/;
 
-/* askOf(b, l) -> a name for what a box asks for: its brief, its reference images, the briefs of its group, its state and its page when
+/* askOf(b, l) -> a name for what a box asks for: its brief, its reference images and its group's own, the briefs of its group, its state and its page when
  * they have one, that another box draws it, and the changes asked for when there are any. Its name, place and size are not in it */
 export function askOf(b: LayoutBox, l: Layout): string {
   const of = l.groups?.find(x => x.id === b.group), g = of?.brief || '', s = of?.states?.find(x => x.id === b.state)?.brief?.trim() || '', p = (b.page !== undefined && l.briefs && Object.hasOwn(l.briefs, b.page) ? l.briefs[b.page] : '') || '';
-  return createHash('sha256').update(JSON.stringify([b.brief.trim(), b.images || [], ...(g || p ? [g.trim(), p.trim()] : []), ...(s ? [{ state: s }] : []), ...(b.by !== undefined ? [{ by: b.by }] : []), ...(b.changes?.length ? [{ changes: b.changes }] : [])])).digest('hex').slice(0, 12);
+  return createHash('sha256').update(JSON.stringify([b.brief.trim(), b.images || [], ...(g || p ? [g.trim(), p.trim()] : []), ...(s ? [{ state: s }] : []), ...(b.by !== undefined ? [{ by: b.by }] : []), ...(of?.images?.length ? [{ group: of.images }] : []), ...(b.changes?.length ? [{ changes: b.changes }] : [])])).digest('hex').slice(0, 12);
 }
 /* waiting(b, l, ask) -> the changes asked for since the result with this ask was built, when they are all that sets it apart from what the
  * box asks for now; null when it is built from that already, or when more than changes is new (its brief, an image, a change taken back) */
@@ -127,7 +128,8 @@ export class Layouts {
     if (!Array.isArray(g) || g.length > this.G.MAX) return 'a layout\'s groups are a list of at most ' + this.G.MAX;
     const seen = new Set<string>();
     for (const x of g as unknown[]) {
-      if (!exactKeys(x, ['id', 'name'], ['brief', 'from', 'states'])) return 'a group is exactly { id, name }, and brief, from and states when it has them';
+      if (!exactKeys(x, ['id', 'name'], ['brief', 'from', 'states', 'images'])) return 'a group is exactly { id, name }, and brief, from, states and images when it has them';
+      if ('images' in x && !this.isImages(x.images)) return 'a group\'s images are 1 to ' + IMAGES + ' image names';
       const sw = 'states' in x ? this.statesWhy(x.states) : null; if (sw) return sw;
       if ('from' in x && !this.isFrom(x.from)) return 'a group\'s from is exactly { box }, and images when that box had them';
       if ('brief' in x && !this.isBrief(x.brief)) return 'a group\'s brief is text of 1 to ' + this.G.BRIEF + ' characters';
@@ -419,7 +421,7 @@ export class Layouts {
       p = path.join(p, part);
       let st = fs.lstatSync(p, { throwIfNoEntry: false });
       if (!st && make) { try { fs.mkdirSync(p); } catch (e) { return fail('the folder of box ' + box + ' could not be made: ' + (e as Error).message); } st = fs.lstatSync(p); }
-      if (!st) return fail('box ' + box + ' has no ' + (under[0] || 'folder'));
+      if (!st) return fail(box + ' has no ' + (under[0] || 'folder'));
       if (st.isSymbolicLink() || !st.isDirectory()) return fail('the folder of box ' + box + ' is not a plain folder');
     }
     return { ok: true, value: p };

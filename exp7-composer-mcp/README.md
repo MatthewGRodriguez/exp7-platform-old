@@ -85,6 +85,9 @@ layout with pages.
 A group and a page can have a brief for all their boxes together: a group's is `"brief"` in its entry, the pages' are `"briefs":
 { "<page id>": "..." }`. They are part of what their boxes ask for, so changing one marks those boxes "Brief changed".
 
+A group can have reference images for all its boxes together: `"images": [names]` in its entry, the files in `<group id>/images/`. They are part of what its boxes ask
+for too, but for the ones in `from`, which its boxes were built from. A composer older than 0.23.0 refuses a layout with these.
+
 A group made by splitting a box also has `"from": { "box": "<box id>", "images": [names] }` (`images` only when that box had them); when that box
 was in a group already, its boxes join that group and have the `from` themselves, as does a box alone on a page of a state. That box is
 not in the layout any more; its folder stays, so what was built for it and its reference images still read by its id. A composer older than

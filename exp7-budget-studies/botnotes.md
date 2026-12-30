@@ -613,6 +613,12 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-30 11:45 CT, Claude (composer 0.23.0: reference images of a group)
+
+- Matthew: "I need to be able to continue to add or remove reference images". After Split into boxes the picture was the group's, shown but fixed. A group now has its own (`images` in its entry, files under its id):
+  add, paste and remove, as a box. The picture of the split box can be taken off too. An added one is part of what the group's boxes ask for; the one from the split is not, so nothing built is out of date by this.
+- On a phone the sheet no longer jumps when something is saved: focus goes back to the list without scrolling.
+
 ### 2026-12-30 11:20 CT, Claude (composer 0.22.0: Delete layout)
 
 - Matthew drew a Delete layout button, a minus beside the tabs, in his layout of the composer, and said yes to having it for real. Full screen only. It asks first; then `delete_layout` puts the layout's

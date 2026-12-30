@@ -13,7 +13,7 @@
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
     asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, pushing: false, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {}, at: {}, taken: [], fails: {} };
-  var app = new M.App({ name: 'Exp7 composer', version: '0.22.0' }, {}, { autoResize: true });
+  var app = new M.App({ name: 'Exp7 composer', version: '0.23.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
   function text(r) { return (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); }
@@ -335,7 +335,7 @@
     box.scrollTop = top;
     /* what was just picked is in sight in the list */
     var pickedRow = box.querySelector('.item.picked'), which = JSON.stringify(st.sel); if (box.dataset.sel !== which) { box.dataset.sel = which; if (pickedRow) { var r0 = box.getBoundingClientRect(), r1 = pickedRow.getBoundingClientRect(); box.scrollTop += r1.top < r0.top ? r1.top - r0.top : Math.max(0, r1.bottom - r0.bottom); } }
-    if (had) Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) { if (b.dataset.key === had) b.focus(); });
+    if (had) Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) { if (b.dataset.key === had) b.focus({ preventScroll: true }); });
     var sb = selBox(), gr = $('group');
     gr.textContent = st.grouping ? 'Cancel grouping' : selGroup() ? 'Ungroup' : sb && sb.group !== undefined ? 'Take out of group' : 'Group with…';
     gr.disabled = !st.grouping && !selBoxes().length; $('split').hidden = !sb || st.grouping || sb.by !== undefined;
@@ -346,7 +346,7 @@
     if (box.dataset.shows === key) return; box.dataset.shows = key; var had = box.contains(document.activeElement); box.replaceChildren();
     all.forEach(function (p, i) {
       var b = button('', String(i + 1), function () { take(true); st.gone = null; if (p === st.page) { st.grouping = false; st.sel = null; } else turn(p); draw(); }); b.setAttribute('aria-label', 'Page ' + (i + 1)); box.appendChild(b);
-      if (p === st.page) { b.setAttribute('aria-current', 'page'); if (b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); if (had) b.focus(); }
+      if (p === st.page) { b.setAttribute('aria-current', 'page'); into(box, b); if (had) b.focus({ preventScroll: true }); }
     });
   }
   $('more').addEventListener('click', function () { take(true); st.grouping = false; var id = Md.newPage(st.layout); if (change({ do: 'addpage', id: id })) { turn(id); draw(); } });
@@ -362,7 +362,7 @@
     if (box.dataset.shows === key) return; box.dataset.shows = key; var had = box.contains(document.activeElement); box.replaceChildren();
     (all.length ? all : [{ id: undefined, name: 'the only one' }]).forEach(function (s, i) {
       var k = button('', String(i + 1), function () { var g = whole(); take(true); if (s.id === undefined || !g) return; show1(g, s.id); st.sel = { group: g.id, state: s.id }; draw(); }); k.setAttribute('aria-label', 'State ' + (i + 1) + ', ' + s.name); k.title = s.name; box.appendChild(k);
-      if (s.id === now) { k.setAttribute('aria-current', 'true'); if (k.scrollIntoView) k.scrollIntoView({ block: 'nearest', inline: 'nearest' }); if (had) k.focus(); }
+      if (s.id === now) { k.setAttribute('aria-current', 'true'); into(box, k); if (had) k.focus({ preventScroll: true }); }
     });
   }
   $('stateMore').addEventListener('click', function () {
@@ -375,14 +375,16 @@
     if (change({ do: 'removestate', group: g.id, id: all[i].id, ids: Md.members(st.layout, g.id).filter(function (b) { return b.state === all[i].id; }).map(function (b) { return b.id; }) })) { g = Md.groupOf(st.layout, g.id); if (g && Md.stateOf(g, next.id)) show1(g, next.id); st.sel = g ? { group: g.id } : first1(); draw(); }
   });
   $('every').addEventListener('change', function () { var b = selBox(), g = whole(); if (b && g) change(Object.assign({ do: 'instate', id: b.id }, $('every').checked ? {} : { state: at0(g) })); });
+  /* into(row, b): b in sight in its own row, sideways; what the row is in stays where the finger left it */
+  function into(row, b) { var r = row.getBoundingClientRect(), c = b.getBoundingClientRect(); if (c.left < r.left) row.scrollLeft += c.left - r.left; else if (c.right > r.right) row.scrollLeft += c.right - r.right; }
   /* fill(el, v): a field shows the layout, unless it holds words not taken yet */
   function fill(el, v) { if (st.typing && st.typing.el === el) return; if (el.value !== v) el.value = v; }
   function edit() {
     var b = selBox(), g = selGroup(), s = selState(); stateRow(b);
-    $('none').hidden = !!(b || g); $('nameField').hidden = !(b || g); $('imageField').hidden = !(b || (g && !s && g.from && g.from.images));
+    $('none').hidden = !!(b || g); $('nameField').hidden = !(b || g); $('imageField').hidden = !(b || (g && !s));
     $('briefLabel').textContent = b ? 'Brief' : s ? 'Brief for ' + s.name + ': what it is, and when it shows' : g ? 'Brief for the whole group' : 'Brief for page ' + (Md.pages(st.layout).indexOf(st.page) + 1);
     if (b || g) fill($('boxName'), (b || s || g).name);
-    fill($('brief'), b ? b.brief : s ? s.brief || '' : g ? g.brief || '' : Md.pageBrief(st.layout, st.page)); if (b) images(b); else if (g && !s && g.from && g.from.images) images({ id: g.from.box, images: g.from.images }, true);
+    fill($('brief'), b ? b.brief : s ? s.brief || '' : g ? g.brief || '' : Md.pageBrief(st.layout, st.page)); if (b || (g && !s)) images(b, g);
     drawn(b); $('pushField').hidden = st.pushing !== 'app'; $('newField').hidden = st.pushing !== 'new'; $('dropField').hidden = st.pushing !== 'drop'; var bad = b ? failsOf(b) : []; $('fixField').hidden = !bad.length; $('fixWhy').textContent = bad.length ? 'It fails: ' + bad[0] : ''; var c = changing(); $('changeIt').hidden = !b || !Lk.own(st.results, b.id); $('changeField').hidden = !c; if (c) asked(c);
   }
   /* drawn(b): which box draws this one: itself, or one it is a piece of. Asked only where another could */
@@ -609,15 +611,17 @@
   $('again').addEventListener('click', flush);
 
   /* ---- reference images: a file the server keeps in the box's folder, named by what is in it ---- */
-  /* a group made of a box shows that box's, which stay as they are (kept) */
-  function images(b, kept) {
-    var box = $('images'), names = b.images || [], key = st.layout.id + '/' + b.id; $('addImage').hidden = !!kept; $('addImage').disabled = names.length >= Md.IMAGES;
-    var shows = key + ' ' + names.join() + (kept ? ' kept' : ''); if (box.dataset.shows === shows) return; box.dataset.shows = shows; box.replaceChildren();
-    names.forEach(function (n, i) {
-      var d = document.createElement('div'), x = button('', '×', function () { change({ do: 'image', id: b.id, name: n, on: false }); }); d.className = 'shot'; x.hidden = !!kept; x.setAttribute('aria-label', 'Remove reference image ' + (i + 1)); d.appendChild(x); box.appendChild(d);
+  /* a box's, or a group's: those are for all its boxes together, first the ones of the box it was made of, which are in that box's folder still */
+  function images(b, g) {
+    var it = b || g, list = (!b && g.from && g.from.images || []).map(function (n) { return { at: g.from.box, name: n, off: { do: 'groupimage', group: g.id, name: n, on: false, from: true } }; })
+      .concat((it.images || []).map(function (n) { return { at: it.id, name: n, off: b ? { do: 'image', id: b.id, name: n, on: false } : { do: 'groupimage', group: g.id, name: n, on: false } }; }));
+    var box = $('images'), shows = JSON.stringify([st.layout.id, it.id, list]); $('addImage').disabled = list.length >= Md.IMAGES;
+    if (box.dataset.shows === shows) return; box.dataset.shows = shows; box.replaceChildren();
+    list.forEach(function (one, i) {
+      var n = one.name, key = st.layout.id + '/' + one.at, d = document.createElement('div'), x = button('', '×', function () { change(one.off); }); d.className = 'shot'; x.setAttribute('aria-label', 'Remove reference image ' + (i + 1)); d.appendChild(x); box.appendChild(d);
       var put = function (url) { var im = document.createElement('img'); im.alt = 'Reference image ' + (i + 1); im.onerror = function () { im.replaceWith('The host does not show images'); }; im.src = url; d.insertBefore(im, x); };
       if (st.shots[key + n]) { put(st.shots[key + n]); return; }
-      tool('read_image', { layout: st.layout.id, box: b.id, image: n }).then(function (r) {
+      tool('read_image', { layout: st.layout.id, box: one.at, image: n }).then(function (r) {
         var c = (r.content || []).filter(function (c) { return c.type === 'image'; })[0];
         if (r.isError || !c) { d.insertBefore(document.createTextNode(text(r)), x); return; } put(st.shots[key + n] = 'data:' + c.mimeType + ';base64,' + c.data);
       }, function (e) { d.insertBefore(document.createTextNode('Not shown: ' + e.message), x); });
@@ -634,17 +638,18 @@
     });
   }
   function addImage(file) {
-    var b = selBox(), layout = st.layout.id; if (!b) return; say('Adding the image…');
+    var b = selBox(), g = b || selState() ? undefined : selGroup(), layout = st.layout.id, id = (b || g || {}).id; if (id === undefined) return; say('Adding the image…');
     small(file).then(dataUrl).then(function (url) {
-      return tool('add_image', { layout: layout, box: b.id, data: url.slice(url.indexOf(',') + 1) }).then(function (r) {
+      return tool('add_image', { layout: layout, box: id, data: url.slice(url.indexOf(',') + 1) }).then(function (r) {
         if (r.isError) { say('Not added: ' + text(r), true); return; }
-        st.shots[layout + '/' + b.id + r.structuredContent.image] = url; if (change({ do: 'image', id: b.id, name: r.structuredContent.image, on: true }) && !st.saving) saved();
+        var n = r.structuredContent.image; st.shots[layout + '/' + id + n] = url; if (st.layout.id !== layout) { say('Not added: another layout was opened meanwhile.', true); return; }
+        if (change(b ? { do: 'image', id: id, name: n, on: true } : { do: 'groupimage', group: id, name: n, on: true }) && !st.saving) saved();
       });
     }).catch(function (e) { say('Not added: ' + (e && e.message || 'the image did not read'), true); });
   }
   $('addImage').addEventListener('click', function () { $('file').click(); });
   $('file').addEventListener('change', function () { var f = $('file').files[0]; $('file').value = ''; if (f) addImage(f); });
-  document.addEventListener('paste', function (ev) { var f = Array.prototype.filter.call(ev.clipboardData ? ev.clipboardData.files : [], function (x) { return /^image\//.test(x.type); })[0]; if (f && selBox()) { ev.preventDefault(); addImage(f); } });
+  document.addEventListener('paste', function (ev) { var f = Array.prototype.filter.call(ev.clipboardData ? ev.clipboardData.files : [], function (x) { return /^image\//.test(x.type); })[0]; if (f && (selBox() || (selGroup() && !selState()))) { ev.preventDefault(); addImage(f); } });
 
   /* ---- Send ---- */
   /* send(only): every box that has something to build or change, or that one box */
@@ -695,9 +700,9 @@
   function tabs() {
     var all = st.layouts.some(function (l) { return l.id === st.layout.id; }) ? st.layouts : [{ id: st.layout.id, name: st.layout.name }].concat(st.layouts), key = JSON.stringify([st.layout.id, all]), box = $('tabs');
     /* the open one stays in sight when the bar gets narrower too */
-    var w = String(box.clientWidth), on = box.querySelector('[aria-current]'); if (box.dataset.shows === key) { if (on && box.dataset.wide !== w && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); box.dataset.wide = w; return; }
+    var w = String(box.clientWidth), on = box.querySelector('[aria-current]'); if (box.dataset.shows === key) { if (on && box.dataset.wide !== w) into(box, on); box.dataset.wide = w; return; }
     box.dataset.shows = key; box.dataset.wide = w; box.replaceChildren();
-    all.forEach(function (l) { var b = button('', l.name, function () { open(l.id); }); b.dataset.id = l.id; if (l.id === st.layout.id) b.setAttribute('aria-current', 'true'); box.appendChild(b); if (l.id === st.layout.id && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+    all.forEach(function (l) { var b = button('', l.name, function () { open(l.id); }); b.dataset.id = l.id; if (l.id === st.layout.id) b.setAttribute('aria-current', 'true'); box.appendChild(b); if (l.id === st.layout.id) into(box, b); });
   }
   function open(id) {
     if (id === st.open || !take()) return;
