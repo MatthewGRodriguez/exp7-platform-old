@@ -42,7 +42,7 @@ Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 w
 | `read_layout` | the agent and the screen | The layout's artboard and boxes, and each box that failed to read with why. |
 | `read_image` | the agent and the screen | One reference image of a box. |
 | `write_result` | the agent | Puts one self-contained file in one box: html, svg, png, jpg or webp, up to 1 MiB. |
-| `add_pieces` | the agent | Gives a box pieces to draw: boxes in front of it, each with a name, a place, a size and a brief. The box stays. |
+| `split_box` | the agent | What is in a box as boxes of their own: its parts, the pieces one of them draws, states of the group, and pages. The box goes, or stays behind them. |
 | `read_result` | the agent and the screen | What is built for a box. |
 | `push_app` | the agent, the screen | Finishes the layout and puts it in the app repo, where the platform lists it. Only there when the server was started with one. |
 | `finish_layout` | the agent | Writes the layout as one file the platform runs as an app, with no brief, picture or shared data. |
@@ -150,11 +150,23 @@ platform 1.8.219: `finish_layout` writes `<layout id>.exp7-app.json` beside the 
 platform's account menu, puts it in the data repo (`docs/circuit-language.md`, "Layout apps").
 A call that can't be done changes nothing, and the status line says why.
 
+### Split into boxes
+
+One press, and the agent decides by what is in the box (Matthew, 2026-12-29: "Split into boxes should now be able to based on the content make pieces and states too"):
+
+- a **box** for each part a person would point at (the score, a message);
+- a **piece** for each thing in a part that works only as one (the firefly, the rain), drawn by that part;
+- a **state** of the group for each stage a part goes through while the rest goes on (Level 2, with the boss a piece in it);
+- a **page** for each state that takes over (Game over).
+
+All of it is one `split_box`, and one Undo. A box that works only as a whole stays, with its brief and its id, behind what was taken off it, and can be split again later.
+In a group the new boxes join it, and a state it has already is found by its name.
+
 ### Pieces
 
 Things that move and touch each other (the firefly, the pollen and the rain of a game) have to run as one, or what is in front trails what is behind. So the
 playing field stays one box, and they are **pieces** of it (Matthew, 2026-12-29: "Pieces is next"): boxes with a brief, a size and a look of their own that the field
-draws inside its page. The agent makes them with `add_pieces` when it is asked to split such a box; **Drawn by**, in the panel, makes any box a piece of another on its
+draws inside its page. The agent makes them when it is asked to split such a box (`split_box`, a part with `by`); **Drawn by**, in the panel, makes any box a piece of another on its
 page, or a box by itself again; and **Add box** with a piece picked adds one more. While he edits, a piece shows in its own box. In Preview, and on the platform, it
 is seen only where it is drawn. Moving or sizing one tells the box that draws it, which goes on running: rain drawn wider falls wider.
 

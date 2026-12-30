@@ -613,6 +613,14 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-29 23:40 CT, Claude (exp7-composer-mcp 0.17.0: a split makes all of it)
+
+- Matthew: "Split into boxes should now be able to based on the content make pieces and states too". One `split_box` gives parts, pieces (`by`, a box's name), states of
+  the group and pages. `stays` keeps the box, its id and brief, so nothing that sends to it is written again. `add_pieces`, a few hours old, is folded into it.
+- It was refused for a box in a group to get states; now the group gets them, or the one it has of that name is used.
+- Fixed: a new state's boxes were put behind a background that is in every state, so they did not show.
+- **Tests:** `composermcp`; the one-box Firefly split by one call, finished and played on the platform in Chrome. The lean and `release.json` are unchanged.
+
 ### 2026-12-29 23:21 CT, Claude (exp7-composer-mcp 0.16.0: pieces)
 
 - Matthew: "Pieces is next". A piece is a box with `by`: the box that draws it. Its result is one script (`exp7.piece({ look, ... })`) that runs in that box's page, so
