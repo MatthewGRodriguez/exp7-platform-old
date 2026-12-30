@@ -613,6 +613,12 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-30 01:47 CT, Claude (exp7-platform 1.8.230, exp7-composer-mcp 0.19.0: boxes ask the planner)
+
+- What is built in a box can ask the platform's planner: `exp7.ask('schedule', ...)`, the same answer in the composer and on the platform. `exp7-composer-mcp/examples/day` is a whole
+  small screen of it with made-up tasks: it plans again as things are added, kept at a time or start late, and says what has no room.
+- **Next, agreed:** shared data across apps, then Budget in the composer.
+
 ### 2026-12-30 01:27 CT, Claude (exp7-platform 1.8.229, exp7-composer-mcp 0.18.0: the review's safety fixes)
 
 - Matthew asked for a deep review, and to do what it found: earlier versions of a layout, a New layout button, errors of built boxes said and given to the agent (`errors`

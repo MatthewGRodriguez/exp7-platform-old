@@ -3,6 +3,8 @@
  * App class (@modelcontextprotocol/ext-apps, its bundle with its dependencies, its exports set on globalThis.Exp7McpApps),
  * screen/model.js, screen/link.js, screen/pieces.js and screen/screen.js. It loads nothing from the network and keeps nothing in the browser.
  *   node build/build-screen.mjs
+ * And dist/planner/: the platform's circuit language, out of its lean file, as it is there (language.js: its blocks exp7-perf, design-fail and circuit-lang;
+ * circuit.wasm, decoded), with screen/planner.js, for the server to answer exp7.ask as the platform does (src/planner.ts).
  * Strict fail: a missing piece, a placeholder not found once, or an SDK bundle whose exports can't be read stops the build. */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,11 +44,23 @@ export function build() {
   return out;
 }
 
+/* language() -> { js, wasm }: out of the platform's lean file; its binary is read by the lean's own reader */
+export function language() {
+  const lean = fs.readFileSync(path.join(ROOT, '../exp7-platform/exp7-platform-lean.html'), 'utf8');
+  const one = re => { const m = re.exec(lean); if (!m) throw new Error('the lean has no ' + re.source.slice(0, 80)); return m[1]; };
+  const js = ['exp7-perf', 'design-fail', 'circuit-lang'].map(n => one(new RegExp('<script data-exp7-shared="' + n + '">([\\s\\S]*?)</script>'))).join('\n;\n');
+  const reader = one(/^(const B91 = '[^']+';\nconst b91ToBytes = [\s\S]*?return o\.slice\(0, n\); \};)$/m);
+  return { js, wasm: Buffer.from(new Function(reader + ';return b91ToBytes')()(one(/<script type="text\/plain" id="circuit-wasm"[^>]*>([\s\S]*?)<\/script>/))) };
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const out = build(), file = path.join(ROOT, 'dist/composer.html');
   fs.writeFileSync(file, out);
   fs.copyFileSync(path.join(ROOT, 'screen/geometry.js'), path.join(ROOT, 'dist/composer-geometry.js'));
   fs.copyFileSync(path.join(ROOT, 'screen/model.js'), path.join(ROOT, 'dist/composer-model.js'));
   fs.copyFileSync(path.join(ROOT, 'screen/pieces.js'), path.join(ROOT, 'dist/composer-pieces.js'));
+  const lang = language(); fs.mkdirSync(path.join(ROOT, 'dist/planner'), { recursive: true });
+  fs.writeFileSync(path.join(ROOT, 'dist/planner/language.js'), lang.js); fs.writeFileSync(path.join(ROOT, 'dist/planner/circuit.wasm'), lang.wasm);
+  fs.copyFileSync(path.join(ROOT, 'screen/planner.js'), path.join(ROOT, 'dist/planner/planner.js'));
   console.log('wrote dist/composer.html (' + out.length + ' bytes)');
 }

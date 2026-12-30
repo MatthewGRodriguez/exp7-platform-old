@@ -1,14 +1,15 @@
 {
   "format": "exp7-platform-release/1",
-  "version": "1.8.229",
+  "version": "1.8.230",
   "file": "exp7-platform/exp7-platform-lean.html",
-  "sha256": "f33825ec36fdb4e5bed790bf1772e97ee7f501ffe0f8340e688cca80eb506b00",
+  "sha256": "6ea0730acd963183e60b2ee7e2f8e0dcaa3f98f813405e0ac715aa79f19307bf",
   "paused": {
     "file": "exp7-platform/exp7-paused-apps.json",
     "sha256": "108a0e444ff63bec3dba8ab4d6a0f459684fa02697c310616a1fa209dc21c0dd"
   },
   "minLauncherMajor": 1,
   "contains": {
+    "1.8.230": "Your own apps can ask the platform's planner (2026-12-30), language 15, no Rust change. Matthew, on connecting boxes to the planner: \"Yes, I like your what to do next\". What is built in a box can ask when each of its jobs should happen (exp7.ask('schedule', ...)): lengths, who or what each uses, when it may be, what comes after what, what is fixed, what may be left out. The answer is FindSchedule's (1.8.217), the same in the composer and here; when there is none it says which job had no place. The launcher and the viewer are packed again. The paused file is unchanged.",
     "1.8.229": "A box out of sight does not paint (2026-12-30), language 15, no Rust change. From the review Matthew asked for: in an app made in the composer, a box on a page or in a state that is not shown went on painting 60 times a second. Now what it asks to do at the next frame (requestAnimationFrame) waits till it is in sight; it still hears the others, counts and keeps its data. The launcher and the viewer are packed again. The paused file is unchanged.",
     "1.8.228": "Groups with states (2026-12-29), language 15, no Rust change. Matthew: \"a page like feature but for each individual layer / group\". A group of an app made in the composer can have states, of which one is shown at a time while the rest of the page goes on; a box of it is in one of them or in every one, and any box switches them (exp7.show). Every box keeps running, and hears which state is shown. An app without them is as it was. The launcher and the viewer are packed again. The paused file is unchanged.",
     "1.8.227": "An app of many boxes in a low window (2026-12-29), language 15, no Rust change. A window lower than the artboard, as the Shortcuts app's is, made boxes one under another down the middle run into each other or vanish. On a page where that would happen each box now has its share of the height, and things are a little smaller; a page of bars with a list between them, and an app of one box, are as they were. For the composer's Split into boxes. The paused file is unchanged.",

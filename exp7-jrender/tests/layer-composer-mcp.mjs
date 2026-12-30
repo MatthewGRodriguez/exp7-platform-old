@@ -45,6 +45,7 @@
  *   in a group with states or without; the box can stay, as it is, and be split again.
  * - 0.18.0 (from the review Matthew asked for, 2026-12-30): the layout before a change that takes boxes away is kept, and can be had back; New layout; what fails in a built box is
  *   said, marked and told to the agent; an app too big for the platform is not finished; a piece its drawer does not draw shows by itself; a page out of sight does not paint.
+ * - 0.19.0 (the planner): a built box asks Exp7 for a schedule; the server answers with the platform's own language and planner, and gives what the lean gives.
  * jsdom has no layout engine: the stage's size is given (640 wide), not measured, and pointer events are synthetic. A real
  * host (Claude Desktop) is checked by Matthew on his Mac. Made-up data only. */
 import { Checks } from './lib/check.mjs';
@@ -129,16 +130,16 @@ export async function layerComposerMcp() {
   const old = raw(), init = await old.req('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } }); old.note('notifications/initialized');
   C.ok('a 2025-era initialize is served', init.result && init.result.serverInfo.name === 'exp7-composer' && !!init.result.capabilities.tools && !init.result.capabilities.logging, JSON.stringify(init).slice(0, 300));
   const tools = (await old.req('tools/list', {})).result.tools, tool = n => tools.find(t => t.name === n);
-  C.ok('tools: open_composer, read_layout, read_image, write_result, split_box, read_result, finish_layout; list_layouts, create_layout, save_layout, list_versions, read_version, save_errors, add_image, read_data, save_data', tools.map(t => t.name).sort().join() === 'add_image,create_layout,finish_layout,list_layouts,list_versions,open_composer,read_data,read_image,read_layout,read_result,read_version,save_data,save_errors,save_layout,split_box,write_result', tools.map(t => t.name).join());
+  C.ok('tools: open_composer, read_layout, read_image, write_result, split_box, read_result, finish_layout; list_layouts, create_layout, save_layout, list_versions, read_version, save_errors, add_image, read_data, save_data, ask_exp7', tools.map(t => t.name).sort().join() === 'add_image,ask_exp7,create_layout,finish_layout,list_layouts,list_versions,open_composer,read_data,read_image,read_layout,read_result,read_version,save_data,save_errors,save_layout,split_box,write_result', tools.map(t => t.name).join());
   C.ok('open_composer shows the ui:// screen', tool('open_composer')._meta.ui.resourceUri === 'ui://exp7-composer/composer.html');
   C.ok('read_layout and read_image are for the agent and the screen; create_layout, save_layout and add_image for the screen only',
-    tool('read_image')._meta.ui.visibility.join() === 'model,app' && tool('add_image')._meta.ui.visibility.join() === 'app' && tool('list_layouts')._meta.ui.visibility.join() === 'app' && tool('read_data')._meta.ui.visibility.join() === 'app' && tool('save_data')._meta.ui.visibility.join() === 'app' && tool('write_result')._meta.ui.visibility.join() === 'model' && tool('split_box')._meta.ui.visibility.join() === 'model' && ['list_versions', 'read_version', 'save_errors'].every(n => tool(n)._meta.ui.visibility.join() === 'app') && tool('read_layout')._meta.ui.visibility.join() === 'model,app' && tool('create_layout')._meta.ui.visibility.join() === 'app' && tool('save_layout')._meta.ui.visibility.join() === 'app');
+    tool('read_image')._meta.ui.visibility.join() === 'model,app' && tool('add_image')._meta.ui.visibility.join() === 'app' && tool('list_layouts')._meta.ui.visibility.join() === 'app' && tool('read_data')._meta.ui.visibility.join() === 'app' && tool('save_data')._meta.ui.visibility.join() === 'app' && tool('write_result')._meta.ui.visibility.join() === 'model' && tool('split_box')._meta.ui.visibility.join() === 'model' && ['list_versions', 'read_version', 'save_errors', 'ask_exp7'].every(n => tool(n)._meta.ui.visibility.join() === 'app') && tool('read_layout')._meta.ui.visibility.join() === 'model,app' && tool('create_layout')._meta.ui.visibility.join() === 'app' && tool('save_layout')._meta.ui.visibility.join() === 'app');
   const res = (await old.req('resources/read', { uri: 'ui://exp7-composer/composer.html' })).result.contents[0];
   C.ok('the screen is served as text/html;profile=mcp-app, byte for byte the built file, inline and fullscreen', res.mimeType === 'text/html;profile=mcp-app' && res.text === html && res._meta.ui.availableDisplayModes.join() === 'inline,fullscreen');
   old.end();
   const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} };
   const neu = raw(), disc = await neu.req('server/discover', { _meta: META }), tl2 = await neu.req('tools/list', { _meta: META });
-  C.ok('a 2026-07-28 server/discover is served, and tools/list after it', !!disc.result && disc.result.supportedVersions.includes('2026-07-28') && tl2.result.tools.length === 16, JSON.stringify(disc).slice(0, 300));
+  C.ok('a 2026-07-28 server/discover is served, and tools/list after it', !!disc.result && disc.result.supportedVersions.includes('2026-07-28') && tl2.result.tools.length === 17, JSON.stringify(disc).slice(0, 300));
   neu.end();
 
   /* ---- the screen in jsdom, with the SDK's host side and an MCP client to the real server ---- */
@@ -766,6 +767,17 @@ fs.writeFileSync(F, JSON.stringify(x));`, { mode: 0o755 });
     r = await look(); const badL = f => { const l = now(); f(l); return call('save_layout', { layout: l, rev: r.rev }).then(x => x.isError === true); };
     C.ok('a layout with one state, a state twice, or a box in one that is not there is not saved', await badL(l => { l.groups[0].states.pop(); l.boxes.forEach(b => delete b.state); }) && await badL(l => { l.groups[0].states[1].id = 'state1'; l.boxes.forEach(b => delete b.state); }) && await badL(l => { l.boxes[0].state = 'state7'; }));
     C.ok('States: no errors on the page', s.got.errors.length === 0, s.got.errors.join('; ')); s.close(); }
+
+  /* ---- 0.19.0: exp7.ask ---- */
+  { const L = await loadLean(leanPath()); await L.Exp7Lang.ready; const x = { slots: 40, free: { me: [[4, 36, 1]], oven: 1 }, early: true, jobs: { bake: { length: 6, uses: { oven: 1 }, after: ['mix'] }, mix: { length: 3, uses: { me: 1 } }, call: { length: 2, uses: { me: 1 }, pin: 8 }, tidy: { choices: [{ length: 8, uses: { me: 1 } }, { length: 4, uses: { me: 1 }, rank: 2 }], windows: [[10, 20]] }, long: { length: 33, uses: { me: 1 }, skip: 9 } } };
+    const here = async v => (await call('ask_exp7', { what: 'schedule', value: v })).structuredContent.answer, there = v => JSON.stringify(L.Exp7Planner.ask(L.Exp7Lang, L.Exp7Fail, 'schedule', v)), a = await here(x);
+    C.ok('the server\'s schedule is the platform\'s', !a.why && a.jobs.long.skipped === true && a.jobs.call.start === 8 && JSON.stringify(a) === there(x), JSON.stringify(a));
+    const no = { ...x, jobs: { mix: { length: 33, uses: { me: 1 } } } }, odd = { slots: 0 }; C.ok('...and so is why there is none', /no place for mix/.test((await here(no)).why) && JSON.stringify(await here(no)) === there(no) && JSON.stringify(await here(odd)) === there(odd) && /there is no weather/.test((await call('ask_exp7', { what: 'weather' })).structuredContent.answer.why));
+    const rest = n => new Promise(r => setTimeout(r, n)); await call('create_layout', { layout: 'plans', name: 'Plans' }); const l = readFile('plans'); l.boxes = [{ id: 'a', name: 'A', box: { x: 0, y: 0, w: 300, h: 300, turn: 0 }, depth: 1, brief: 'a' }]; fs.writeFileSync(layoutFile('plans'), JSON.stringify(l));
+    await call('write_result', { layout: 'plans', box: 'a', ask: (await call('read_layout', { layout: 'plans' })).structuredContent.asks.a, kind: 'html', content: '<!doctype html><p>made up</p>' }); const s = await ready('plans'); await s.until(() => s.$('.box[data-id=a] iframe'), 'the built box');
+    const win = s.$('.box[data-id=a] iframe').contentWindow, heard = []; win.postMessage = m => heard.push(m); const ev = new s.w.MessageEvent('message', { data: { exp7: 'ask', n: 7, what: 'schedule', value: x } }); Object.defineProperty(ev, 'source', { value: win }); s.w.dispatchEvent(ev);
+    await s.until(() => heard.some(m => m.exp7 === 'answer'), 'the answer'); const got = heard.find(m => m.exp7 === 'answer'); C.ok('a built box\'s question is answered in its box, by its number', got.n === 7 && JSON.stringify(got.answer) === JSON.stringify(a)); await rest(20); s.close(); }
+  { const day = path.join(MCP_DIR, 'examples/day'), l = JSON.parse(fs.readFileSync(path.join(day, 'layout.json'), 'utf8')); C.ok('the example has a file for each of its boxes', l.boxes.every(b => fs.existsSync(path.join(day, b.id + '.html')))); }
 
   await client.close();
   fs.rmSync(tmp, { recursive: true, force: true });
