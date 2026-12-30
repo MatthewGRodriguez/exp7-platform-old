@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%;overflow:hidden;color:#fff;font-family:ui-rounded,'SF Pro Rounded','Arial Rounded MT Bold','Nunito',system-ui,sans-serif;font-weight:700;user-select:none;-webkit-user-select:none;touch-action:none}
+button,input{all:unset;box-sizing:border-box;cursor:pointer;touch-action:manipulation}button:focus-visible{outline:.5rem solid #fff}#v{height:100%}.p{background:#16262ed9;border-radius:3.6rem}
+#v{padding:0 2.4rem;display:flex;align-items:flex-start}#say{padding:1.5rem 3rem;font-size:3.9rem;line-height:1.2;max-width:115.2rem}
+</style><body><div id="v"></div>
+<script>
+/* what the island sends is shown, and what is pressed goes to it */
+const ISLAND = 'box1', $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'), send = (a, v) => exp7.send(ISLAND, 'press', { a, v }); let S = null;
+const size = h => { document.documentElement.style.fontSize = (10 * Math.min(innerWidth / 1200, innerHeight / h)).toFixed(3) + 'px'; }, see = () => { if (S && innerWidth && innerHeight) paint(); };
+exp7.on('show', v => { S = v; see(); }); addEventListener('resize', see); (function hello(n) { if (S) return; exp7.send(ISLAND, 'ready'); if (n < 60) setTimeout(hello, 250, n + 1); })(0);
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.a) send(b.dataset.a, b.dataset.v); });
+/* what it wishes for, how it feels, or what just happened */
+function paint() { size(170); $('v').innerHTML = '<div id="say" class="p" role="status">' + esc(S.text) + '</div>'; }
+/* beside the buttons this box lets the island have the finger. This box is 190 high from 210 down, of 2600 */
+const down = new Set(), part = (t, e) => exp7.send(ISLAND, 'finger', { t, id: e.pointerId, x: e.clientX / innerWidth, y: (210 + e.clientY / innerHeight * 190) / 2600 }); document.addEventListener('pointerdown', e => { if (e.target.closest('.keep')) return; down.add(e.pointerId); $('v').setPointerCapture(e.pointerId); part('down', e); });
+for (const [n, t] of [['pointermove', 'move'], ['pointerup', 'up'], ['pointercancel', 'off']]) document.addEventListener(n, e => { if (!down.has(e.pointerId)) return; if (t !== 'move') down.delete(e.pointerId); part(t, e); });
+</script></body></html>
