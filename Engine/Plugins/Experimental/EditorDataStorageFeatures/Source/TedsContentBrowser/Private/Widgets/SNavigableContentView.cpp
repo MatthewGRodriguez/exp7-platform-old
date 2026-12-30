@@ -61,6 +61,7 @@
 #include "Elements/Framework/TypedElementSearcher.h"
 #include "Elements/Framework/TypedElementSorter.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformTime.h"
 #include "Styling/AppStyle.h"
@@ -252,6 +253,18 @@ namespace TedsContentBrowser::Private
 		RevisionId ParentRevision = UninitializedRevisionId;
 		RevisionId Revision = UninitializedRevisionId;
 	};
+
+	/** Returns the function which starts the inline rename of a row in the view of WeakView */
+	static TFunction<void(RowHandle)> MakeBeginRenameItem(const TWeakPtr<SNavigableContentView>& WeakView)
+	{
+		return [WeakView](RowHandle Row)
+		{
+			if (const TSharedPtr<SNavigableContentView> View = WeakView.Pin())
+			{
+				View->BeginRenameItem(Row);
+			}
+		};
+	}
 }
 
 void SNavigableContentView::Construct(const FArguments& Arguments)
@@ -345,6 +358,15 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 		}
 	});
 	ContentSource->OnItemsChanged().AddSP(this, &SNavigableContentView::OnContentSourceItemsChanged);
+	ItemCommands = TedsContentBrowser::Private::MakeItemEditCommands(SharedThis(this),
+		[WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this))]()
+		{
+			const TSharedPtr<SNavigableContentView> View = WeakView.Pin();
+			TArray<RowHandle> Rows = View ? View->GetSelectedRows() : TArray<RowHandle>();
+			Rows.Remove(View ? View->NewItemRow : InvalidRowHandle);
+			return Rows;
+		},
+		TedsContentBrowser::Private::MakeBeginRenameItem(SharedThis(this)));
 
 	if (!Hierarchy.IsSet())
 	{
@@ -537,19 +559,18 @@ void SNavigableContentView::UpdateFavoriteRows()
 		{
 			// The row of the favorite is gone, such as after a compile which replaced the rows of the content source, or has the path of
 			// another favorite. The row of the path takes its place, once the content source has one
-			// Two rows can share the key, such as a hidden child and an extra item, so a row which the Favorites list shows goes first
+			// The Favorites list hides a row which the view does not list, so the favorite keeps such a row only when its key has no other
 			const TArray<RowHandle> ItemRows = FindItemsByPathKey({ PathKey });
-			const RowHandle* ListedRow = ItemRows.FindByPredicate([this](RowHandle Row) { return IsListedAndNotExcluded(Row); });
-			Reference->Row = ListedRow ? *ListedRow : (ItemRows.IsEmpty() ? InvalidRowHandle : ItemRows[0]);
+			const RowHandle ListedRow = PickListedRow(ItemRows);
+			Reference->Row = ListedRow != InvalidRowHandle ? ListedRow : (ItemRows.IsEmpty() ? InvalidRowHandle : ItemRows[0]);
 		}
 		else if (!IsListedAndNotExcluded(Reference->Row))
 		{
 			// The row of the favorite keeps its path, but the Favorites list hides it, such as after a hide of the row. Another row of the
 			// key which the list shows takes its place
-			const TArray<RowHandle> ItemRows = FindItemsByPathKey({ PathKey });
-			if (const RowHandle* ListedRow = ItemRows.FindByPredicate([this](RowHandle Row) { return IsListedAndNotExcluded(Row); }))
+			if (const RowHandle ListedRow = PickListedRow(FindItemsByPathKey({ PathKey })); ListedRow != InvalidRowHandle)
 			{
-				Reference->Row = *ListedRow;
+				Reference->Row = ListedRow;
 			}
 		}
 		// The change of the columns of the favorite row moves its columns, so the item row is read before it
@@ -693,6 +714,8 @@ void SNavigableContentView::UpdateThumbnailSizeColumns()
 	{
 		StaticCastSharedPtr<STedsTableViewer>(TableViewer)->RequestListRefresh();
 	}
+	// A tile shows its name in another place at the Tiny size, so an inline rename moves there
+	TedsContentBrowser::Private::NotifyInlineRenameChanged();
 }
 
 void SNavigableContentView::ResizeThumbnails(int32 SizeSteps)
@@ -972,9 +995,14 @@ void SNavigableContentView::RestoreSavedFolders(TArray<FString> SavedFolderPaths
 	TArray<UE::Editor::DataStorage::RowHandle> Folders = ResolveHistoryFolders(HistoryIndex);
 	if (Folders.IsEmpty())
 	{
-		return;
+		// A saved location which is hidden, gone or not added yet. The entry keeps its paths with no rows, so OnNavigableRowsChanged
+		// goes to the location once the tree lists it, and moves the view to the location above it meanwhile
+		Folders = { FindLocationAbovePath(NavigationHistory[HistoryIndex].FolderPaths[0]) };
 	}
-	NavigationHistory[HistoryIndex].Folders = Folders;
+	else
+	{
+		NavigationHistory[HistoryIndex].Folders = Folders;
+	}
 	CurrentPath = BuildPathFromRoot(Folders[0]);
 	CurrentFolders = MoveTemp(Folders);
 }
@@ -1980,7 +2008,18 @@ void SNavigableContentView::NavigateToPath(FStringView Path)
 	{
 		Path.LeftChopInline(1);
 	}
-	BrowseToRow(FindItemByPath(Path));
+	const RowHandle Row = FindItemByPath(Path);
+	if (Row != InvalidRowHandle)
+	{
+		BrowseToRow(Row);
+		return;
+	}
+	// The view lists no row at Path when the location at Path is hidden, and NavigateToFolders then goes to the deepest location above it
+	const TArray<RowHandle> Locations = FindRowsByPath(Path).FilterByPredicate([this](RowHandle PathRow) { return IsNavigableRow(PathRow); });
+	if (!Locations.IsEmpty())
+	{
+		NavigateToFolders({ Locations[0] });
+	}
 }
 
 TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::FindItemsByPathKey(TConstArrayView<FString> Keys) const
@@ -1995,15 +2034,29 @@ TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::FindItemsByPat
 UE::Editor::DataStorage::RowHandle SNavigableContentView::FindItemByPath(FStringView Path, TedsContentBrowser::Private::EChildRowKind LastNameKind) const
 {
 	using namespace UE::Editor::DataStorage;
+
+	const TArray<RowHandle> MatchedRows = FindRowsByPath(Path, LastNameKind);
+	if (MatchedRows.Num() == 1 && MatchedRows[0] == RootLocation)
+	{
+		return RootLocation;
+	}
+	// PickListedRow takes a child before an extra item, so a location goes first here, also when it is the extra item
+	const RowHandle Location = PickListedRow(MatchedRows.FilterByPredicate([this](RowHandle Row) { return IsNavigableRow(Row); }));
+	return Location != InvalidRowHandle ? Location : PickListedRow(MatchedRows);
+}
+
+TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::FindRowsByPath(FStringView Path, TedsContentBrowser::Private::EChildRowKind LastNameKind) const
+{
+	using namespace UE::Editor::DataStorage;
 	using TedsContentBrowser::Private::EChildRowKind;
 
 	if (!Hierarchy.IsSet() || !Path.StartsWith(TEXT('/')) || !Storage->IsRowAssigned(RootLocation))
 	{
-		return InvalidRowHandle;
+		return {};
 	}
 	if (Path == TEXTVIEW("/"))
 	{
-		return RootLocation;
+		return { RootLocation };
 	}
 	TArray<FString> PathLabels;
 	FString(Path.RightChop(1)).ParseIntoArray(PathLabels, TEXT("/"), /*InCullEmpty=*/ false);
@@ -2015,13 +2068,12 @@ UE::Editor::DataStorage::RowHandle SNavigableContentView::FindItemByPath(FString
 		const bool bIsFollowedBySlash = LabelIndex < PathLabels.Num() - 1;
 		MatchedRows = FindChildRowsByName(MatchedRows, PathLabels[LabelIndex], bIsFollowedBySlash ? EChildRowKind::Folder : LastNameKind);
 	}
-	if (MatchedRows.IsEmpty())
-	{
-		return InvalidRowHandle;
-	}
-	// Two rows can share the path, such as a hidden child and an extra item, so a row which the item list shows goes first
-	const RowHandle* ListedRow = MatchedRows.FindByPredicate([this](RowHandle Row) { return IsListedAndNotExcluded(Row); });
-	return ListedRow ? *ListedRow : MatchedRows[0];
+	return MatchedRows;
+}
+
+UE::Editor::DataStorage::RowHandle SNavigableContentView::PickListedRow(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) const
+{
+	return Hierarchy.IsSet() ? GetRowTree().PickListedRow(Rows, ExcludedItems, QueryDescription) : UE::Editor::DataStorage::InvalidRowHandle;
 }
 
 TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::FindChildRowsByName(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows, const FString& Name, TedsContentBrowser::Private::EChildRowKind Kind) const
@@ -2037,12 +2089,12 @@ void SNavigableContentView::BrowseToRow(UE::Editor::DataStorage::RowHandle Row)
 	{
 		return;
 	}
-	if (Row == RootLocation || (IsNavigableRow(Row) && IsListedInFolder(Row)))
+	if (Row == RootLocation || (IsNavigableRow(Row) && IsListedAndNotExcluded(Row)))
 	{
 		NavigateTo(Row);
 		return;
 	}
-	if (IsListedInFolder(Row))
+	if (IsListedAndNotExcluded(Row))
 	{
 		TurnOffFiltersHidingRows({ Row });
 		NavigateTo(GetParentRow(Row));
@@ -2088,6 +2140,34 @@ TArray<FString> SNavigableContentView::GetItemPaths(TConstArrayView<UE::Editor::
 		}
 	}
 	return Paths;
+}
+
+TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::ResolveRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows, TConstArrayView<FString> PathKeys) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	TArray<RowHandle> ResolvedRows;
+	for (int32 Index = 0; Index < Rows.Num(); ++Index)
+	{
+		if (Storage->IsRowAvailable(Rows[Index]))
+		{
+			// A row which lives under another path key holds an item which was renamed or moved, and another item can have taken its old path
+			if (!GetItemPathKey(Rows[Index]).Equals(PathKeys[Index], ESearchCase::CaseSensitive))
+			{
+				return {};
+			}
+			ResolvedRows.Add(Rows[Index]);
+			continue;
+		}
+		// The root and a row with no path have an empty path key, so their item is gone with their row
+		const RowHandle KeyRow = PathKeys[Index].IsEmpty() ? InvalidRowHandle : PickListedRow(FindItemsByPathKey({ PathKeys[Index] }));
+		if (KeyRow == InvalidRowHandle)
+		{
+			return {};
+		}
+		ResolvedRows.Add(KeyRow);
+	}
+	return ResolvedRows;
 }
 
 TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::ResolveHistoryFolders(int32 Index) const
@@ -2159,6 +2239,19 @@ FReply SNavigableContentView::OnKeyDown(const FGeometry& MyGeometry, const FKeyE
 		StartEditingPath();
 		return FReply::Handled();
 	}
+	// A refresh can remove the row of the inline rename with no OnItemsChanged after it, so a key press also ends the inline rename of a
+	// removed row
+	EndItemRenameOfHiddenRow();
+	// Runs the item commands only for a key press while the item list has the focus and no inline rename is open, so Delete in a text box
+	// of the Details panel deletes no item
+	if (TableViewer && TableViewer->AsWidget()->HasFocusedDescendants() && !HasInlineRename())
+	{
+		AskItemEditsAgain();
+		if (ItemCommands->ProcessCommandBindings(InKeyEvent))
+		{
+			return FReply::Handled();
+		}
+	}
 	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
@@ -2224,6 +2317,9 @@ bool SNavigableContentView::IsListedAndNotExcluded(UE::Editor::DataStorage::RowH
 void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(ChangedItems.IsEmpty() ? TEXT("[TedsContentBrowser] OnContentSourceItemsChanged all") : TEXT("[TedsContentBrowser] OnContentSourceItemsChanged some"));
+	AskItemEditsAgain();
+	// Ends the rename when a refresh removes the row of the inline rename, which then has no item to rename
+	EndItemRenameOfHiddenRow();
 	// The walks up below read the locations of the extra items after the change
 	const TArray<UE::Editor::DataStorage::RowHandle> MovedExtraItems = UpdateExtraItemLocations(ChangedItems);
 	// The path of a row holds the names of the folders above it, so a renamed folder changes the path of each row below it, which a
@@ -2348,6 +2444,19 @@ void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Edit
 	if (!MovedExtraItems.IsEmpty())
 	{
 		OnExtraItemLocationsChanged.Broadcast();
+	}
+	// A location which the content source hides keeps its row and stays navigable, which changes no row of the navigation tree. A row
+	// which is gone is left to OnNavigableRowsChanged of the tree, as a compile can replace the rows of the current path later
+	const bool bIsCurrentLocationHidden = Algo::AnyOf(CurrentFolders, [this](UE::Editor::DataStorage::RowHandle Folder)
+	{
+		return Algo::AnyOf(MakeArrayView(BuildPathFromRoot(Folder)).RightChop(1), [this](UE::Editor::DataStorage::RowHandle PathRow)
+		{
+			return Storage->IsRowAssigned(PathRow) && Storage->HasColumns<FHideRowFromUITag>(PathRow);
+		});
+	});
+	if (bIsCurrentLocationHidden)
+	{
+		OnNavigableRowsChanged();
 	}
 	OnItemsChanged.Broadcast(ChangedItems);
 }
@@ -2611,6 +2720,7 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	}
 	ChangedRows = MakeShared<FChangedRowsNode>(Rows, FSimpleDelegate::CreateSPLambda(this, [this]()
 	{
+		EndItemRenameOfHiddenRow();
 		OnShownRowsChanged.Broadcast();
 	}));
 	Rows = ChangedRows.ToSharedRef();
@@ -3383,6 +3493,7 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	// shown row
 	ChangedRows = MakeShared<TedsContentBrowser::Private::FChangedRowsNode>(Rows, FSimpleDelegate::CreateSPLambda(this, [this]()
 	{
+		EndItemRenameOfHiddenRow();
 		OnShownRowsChanged.Broadcast();
 	}));
 	Rows = ChangedRows.ToSharedRef();
@@ -3459,20 +3570,61 @@ void SNavigableContentView::BindContextMenu(const TSharedRef<UE::Editor::DataSto
 			{
 				SelectedRows.Add(Row);
 			});
+			AskItemEditsAgain();
 			return MakeItemContextMenu(SelectedRows);
 		});
 	}
 }
 
-TSharedPtr<SWidget> SNavigableContentView::MakeItemContextMenu(TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) const
+TSharedPtr<SWidget> SNavigableContentView::MakeItemContextMenu(TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows,
+	TFunction<void(UE::Editor::DataStorage::RowHandle)> BeginRename)
 {
 	using namespace TedsContentBrowser::Private;
+
+	// The commands edit the items of SelectedRows, not the selection at the time of the click, as the selection can change while the menu
+	// is open. A refresh can
+	// replace the rows of the items meanwhile, so after each change of the items the commands find the rows of the same items again, and
+	// edit no row when one of the items is gone
+	struct FMenuRows
+	{
+		TArray<UE::Editor::DataStorage::RowHandle> SelectedRows;
+		TArray<FString> PathKeys;
+		TArray<UE::Editor::DataStorage::RowHandle> ResolvedRows;
+		uint32 ItemEditRevision = 0;
+	};
+	const TSharedRef<FMenuRows> MenuRows = MakeShared<FMenuRows>();
+	MenuRows->SelectedRows = SelectedRows;
+	MenuRows->ResolvedRows = SelectedRows;
+	MenuRows->ItemEditRevision = ItemEditRevision;
+	for (const UE::Editor::DataStorage::RowHandle Row : SelectedRows)
+	{
+		MenuRows->PathKeys.Add(GetItemPathKey(Row));
+	}
+	auto GetMenuRows = [WeakView = TWeakPtr<const SNavigableContentView>(SharedThis(this)), MenuRows]()
+	{
+		const TSharedPtr<const SNavigableContentView> View = WeakView.Pin();
+		// A refresh can remove a row with no OnItemsChanged after it, which keeps the same ItemEditRevision, so the rows are checked too
+		const bool bAreRowsOutOfDate = View && (View->ItemEditRevision != MenuRows->ItemEditRevision
+			|| !Algo::AllOf(MenuRows->ResolvedRows, [&View](UE::Editor::DataStorage::RowHandle Row) { return View->Storage->IsRowAvailable(Row); }));
+		if (bAreRowsOutOfDate)
+		{
+			MenuRows->ItemEditRevision = View->ItemEditRevision;
+			MenuRows->ResolvedRows = View->ResolveRows(MenuRows->SelectedRows, MenuRows->PathKeys);
+		}
+		return MenuRows->ResolvedRows;
+	};
+	const TSharedPtr<FUICommandList> MenuCommands = MakeItemEditCommands(SharedThis(this), MoveTemp(GetMenuRows),
+		BeginRename ? MoveTemp(BeginRename) : MakeBeginRenameItem(SharedThis(this)));
 
 	if (SelectedRows.IsEmpty())
 	{
 		return MakeAddNewMenu();
 	}
-	if (SelectedRows.Contains(NewItemRow))
+	const UE::Editor::DataStorage::RowHandle ListWidgetRow = TableViewer ? TableViewer->GetWidgetRowHandle() : UE::Editor::DataStorage::InvalidRowHandle;
+	if (SelectedRows.Contains(NewItemRow) || Algo::AnyOf(SelectedRows, [this, ListWidgetRow](UE::Editor::DataStorage::RowHandle Row)
+		{
+			return TedsContentBrowser::Private::FindInlineRename(*Storage, ListWidgetRow, Row).IsValid();
+		}))
 	{
 		return nullptr;
 	}
@@ -3480,7 +3632,7 @@ TSharedPtr<SWidget> SNavigableContentView::MakeItemContextMenu(TConstArrayView<U
 	// One folder adds new items in it, as the folder menu of the Content Browser
 	if (SelectedRows.Num() == 1 && IsNavigableRow(SelectedRows[0]))
 	{
-		if (UToolMenu* Menu = GenerateAddNewMenu({ SelectedRows[0] }))
+		if (UToolMenu* Menu = GenerateAddNewMenu({ SelectedRows[0] }, MenuCommands))
 		{
 			FToolMenuSection ItemSection;
 			ItemSection.InitSection("ItemEntries", FText::GetEmpty(), FToolMenuInsert());
@@ -3498,7 +3650,7 @@ TSharedPtr<SWidget> SNavigableContentView::MakeItemContextMenu(TConstArrayView<U
 			return UToolMenus::Get()->GenerateWidget(Menu);
 		}
 	}
-	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
+	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, MenuCommands);
 	return FillItemEntries(MenuBuilder, SelectedRows) ? MenuBuilder.MakeWidget() : TSharedPtr<SWidget>();
 }
 
@@ -3558,7 +3710,7 @@ TSharedPtr<SWidget> SNavigableContentView::MakeAddNewMenu() const
 	return Menu ? UToolMenus::Get()->GenerateWidget(Menu) : TSharedPtr<SWidget>();
 }
 
-UToolMenu* SNavigableContentView::GenerateAddNewMenu(TArray<UE::Editor::DataStorage::RowHandle> Folders) const
+UToolMenu* SNavigableContentView::GenerateAddNewMenu(TArray<UE::Editor::DataStorage::RowHandle> Folders, const TSharedPtr<FUICommandList>& Commands) const
 {
 	using namespace UE::Editor::ContentBrowser;
 
@@ -3593,12 +3745,120 @@ UToolMenu* SNavigableContentView::GenerateAddNewMenu(TArray<UE::Editor::DataStor
 		View->BeginNewItem(MoveTemp(Request));
 	};
 
-	UToolMenu* Menu = ToolMenus->GenerateMenu(MenuName, FToolMenuContext(Context));
+	UToolMenu* Menu = ToolMenus->GenerateMenu(MenuName, FToolMenuContext(Commands, TSharedPtr<FExtender>(), Context));
 	const bool bHasEntry = Menu && Algo::AnyOf(Menu->Sections, [](const FToolMenuSection& Section)
 	{
 		return !Section.Blocks.IsEmpty();
 	});
 	return bHasEntry ? Menu : nullptr;
+}
+
+void SNavigableContentView::BeginRenameItem(UE::Editor::DataStorage::RowHandle Row)
+{
+	using namespace UE::Editor::DataStorage;
+	using TedsContentBrowser::Private::FNewItem;
+
+	// The inline rename shows in the label of Row in the item list, so a row which a search or a refresh took out of the list has no rename
+	if (!TableViewer || !ShownRows || !ShownRows->GetRows().Contains(Row) || !ContentSource->CanRenameItem(Row, /*NewName=*/ nullptr))
+	{
+		return;
+	}
+	RemoveNewItemRow(/*bUpdatesRows=*/ true);
+	const TSharedRef<FNewItem> Item = MakeShared<FNewItem>();
+	Item->DefaultName = GetItemName(Row);
+	Item->CurrentName = Item->DefaultName;
+	Item->VerifyName = [WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), Row](const FString& Name, FText& OutError)
+	{
+		const TSharedPtr<SNavigableContentView> View = WeakView.Pin();
+		return View && TedsContentBrowser::Private::VerifyRenameName(*View, Row, Name, OutError);
+	};
+	// The inline rename ends before the rename runs, so the label shows the item again when the content source lists the renamed item
+	Item->Commit = [WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), Row, DefaultName = Item->DefaultName](const FString& Name)
+	{
+		if (const TSharedPtr<SNavigableContentView> View = WeakView.Pin())
+		{
+			View->EndItemRename();
+			// A rename to the same name changes no item, so the item is selected again, as after a cancel
+			if (Name.Equals(DefaultName, ESearchCase::CaseSensitive))
+			{
+				View->SelectRowsOnNextTick({ Row });
+			}
+			TedsContentBrowser::Private::RenameItem(*View, Row, Name);
+		}
+	};
+	// Selects the item again after a cancelled rename, as SAssetView does
+	Item->Cancel = [WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), Row]()
+	{
+		if (const TSharedPtr<SNavigableContentView> View = WeakView.Pin())
+		{
+			View->EndItemRename();
+			View->SelectRowsOnNextTick({ Row });
+		}
+	};
+	// An open inline rename ends first, so its text box cannot commit once the new one replaces it
+	EndItemRename();
+	Storage->ChangeColumns(TableViewer->GetWidgetRowHandle()).AddData(FContentBrowserInlineRenameColumn{ .Row = Row, .ItemRow = Row, .Item = Item }).Commit();
+	TedsContentBrowser::Private::NotifyInlineRenameChanged();
+	// A selected row keeps its details in the Details panel while the inline rename has the focus, so the view clears the selection and
+	// the pending selection
+	SelectRowsOnNextTick({});
+	TableViewer->ClearSelection();
+	TableViewer->ScrollIntoView(Row);
+}
+
+void SNavigableContentView::EndItemRename()
+{
+	using namespace UE::Editor::DataStorage;
+
+	const RowHandle WidgetRow = TableViewer ? TableViewer->GetWidgetRowHandle() : InvalidRowHandle;
+	const FContentBrowserInlineRenameColumn* Column = Storage->IsRowAvailable(WidgetRow) ? Storage->GetColumn<FContentBrowserInlineRenameColumn>(WidgetRow) : nullptr;
+	if (!Column)
+	{
+		return;
+	}
+	// The inline rename loses the focus when it goes, and bIsDone keeps that lost focus from a rename
+	if (Column->Item)
+	{
+		Column->Item->bIsDone = true;
+	}
+	Storage->ChangeColumns(WidgetRow).Remove<FContentBrowserInlineRenameColumn>().Commit();
+	TedsContentBrowser::Private::NotifyInlineRenameChanged();
+}
+
+void SNavigableContentView::EndItemRenameOfHiddenRow()
+{
+	using namespace UE::Editor::DataStorage;
+
+	const RowHandle WidgetRow = TableViewer ? TableViewer->GetWidgetRowHandle() : InvalidRowHandle;
+	const FContentBrowserInlineRenameColumn* Column = Storage->IsRowAvailable(WidgetRow) ? Storage->GetColumn<FContentBrowserInlineRenameColumn>(WidgetRow) : nullptr;
+	if (!Column)
+	{
+		return;
+	}
+	// ChangedRows lists the rows of the item list before the sort, which only orders them. A new ChangedRows lists no row until its first
+	// update
+	const bool bIsListed = ChangedRows
+		&& (ChangedRows->GetRevision() == QueryStack::IRowNode::UninitializedRevisionId || ChangedRows->GetRows().Contains(Column->Row));
+	if (!Storage->IsRowAvailable(Column->Row) || !bIsListed)
+	{
+		EndItemRename();
+	}
+}
+
+bool SNavigableContentView::HasInlineRename() const
+{
+	const UE::Editor::DataStorage::RowHandle WidgetRow = TableViewer ? TableViewer->GetWidgetRowHandle() : UE::Editor::DataStorage::InvalidRowHandle;
+	return Storage->IsRowAvailable(NewItemRow) || (Storage->IsRowAvailable(WidgetRow) && Storage->HasColumns<FContentBrowserInlineRenameColumn>(WidgetRow));
+}
+
+uint32 SNavigableContentView::GetItemEditRevision() const
+{
+	return ItemEditRevision;
+}
+
+void SNavigableContentView::AskItemEditsAgain()
+{
+	++ItemEditRevision;
 }
 
 void SNavigableContentView::BeginNewItem(UE::Editor::ContentBrowser::FNewItemRequest Request)
@@ -3607,6 +3867,7 @@ void SNavigableContentView::BeginNewItem(UE::Editor::ContentBrowser::FNewItemReq
 	using TedsContentBrowser::Private::FNewItem;
 
 	RemoveNewItemRow(/*bUpdatesRows=*/ false);
+	EndItemRename();
 	const TableHandle Table = Storage->FindTable(UContentBrowserNewItemFactory::TableName);
 	if (Table == InvalidTableHandle || !TableViewer)
 	{
@@ -3642,7 +3903,8 @@ void SNavigableContentView::BeginNewItem(UE::Editor::ContentBrowser::FNewItemReq
 	NewItemFolderKey = CurrentFolders.IsEmpty() ? FString() : GetItemPathKey(CurrentFolders[0]);
 	Storage->AddColumn(NewItemRow, FTypedElementLabelColumn{ .Label = Item->DefaultName });
 	Storage->AddColumn(NewItemRow, FContentBrowserNewItemColumn{ .Item = Item });
-	// A selected row would keep its details open while the name box has the focus, so a pending selection goes too
+	// A selected row keeps its details in the Details panel while the inline rename has the focus, so the view clears the selection and
+	// the pending selection
 	SelectRowsOnNextTick({});
 	TableViewer->ClearSelection();
 	UpdateShownRowsKeepingSelection(/*bHoldsLastRows=*/ true);
@@ -3680,7 +3942,7 @@ void SNavigableContentView::RemoveNewItemRow(bool bUpdatesRows)
 	NewItemRow = InvalidRowHandle;
 	if (Storage->IsRowAvailable(Row))
 	{
-		// The name box loses its focus when it goes, which must not create the item
+		// The inline rename loses the focus when its row goes, and bIsDone keeps that lost focus from a commit of the name
 		if (FContentBrowserNewItemColumn* Column = Storage->GetColumn<FContentBrowserNewItemColumn>(Row); Column && Column->Item)
 		{
 			Column->Item->bIsDone = true;
@@ -4938,28 +5200,29 @@ void SNavigableContentView::OnNavigableRowsChanged()
 			NavigateToFolders(MoveTemp(EntryFolders));
 			return;
 		}
+		// The saved locations which RestoreSavedFolders could not find yet keep their entry, so the view stays on the location above
+		// them with no new entry of the history
+		if (EntryFolders.IsEmpty() && NavigationHistory[HistoryIndex].Folders.IsEmpty())
+		{
+			const RowHandle LocationAbove = FindLocationAbovePath(NavigationHistory[HistoryIndex].FolderPaths[0]);
+			if (CurrentFolders != TArray<RowHandle>({ LocationAbove }))
+			{
+				CurrentPath = BuildPathFromRoot(LocationAbove);
+				CurrentFolders = { LocationAbove };
+				UpdateViewsForCurrentPath();
+			}
+			else
+			{
+				OnNavigationTreeChanged.Broadcast();
+			}
+			return;
+		}
 	}
 
-	// The navigable rows have changed: a row can be gone, no longer navigable, or under a new parent. We stay on the
+	// The navigable rows have changed: a row can be gone, no longer navigable, hidden, or under a new parent. We stay on the
 	// deepest row of CurrentPath that is still navigable, at its new place if it moved. RootLocation stays, even when it
 	// does not match NavigableConditions.
-	TArray<RowHandle> Folders = { RootLocation };
-	for (int32 Index = CurrentPath.Num() - 1; Index > 0; --Index)
-	{
-		if (IsFolderInTree(CurrentPath[Index]))
-		{
-			Folders[0] = CurrentPath[Index];
-			break;
-		}
-	}
-	for (const RowHandle Folder : MakeArrayView(CurrentFolders).RightChop(1))
-	{
-		if (IsFolderInTree(Folder))
-		{
-			Folders.AddUnique(Folder);
-		}
-	}
-
+	TArray<RowHandle> Folders = FindFoldersInTree(CurrentPath, CurrentFolders);
 	if (Folders != CurrentFolders || BuildPathFromRoot(Folders[0]) != CurrentPath)
 	{
 		NavigateToFolders(MoveTemp(Folders));
@@ -4978,8 +5241,49 @@ bool SNavigableContentView::IsFolderInTree(UE::Editor::DataStorage::RowHandle Ro
 	const TArray<RowHandle> Path = Storage->IsRowAssigned(Row) ? BuildPathFromRoot(Row) : TArray<RowHandle>();
 	return !Path.IsEmpty() && Algo::AllOf(MakeArrayView(Path).RightChop(1), [this](RowHandle PathRow)
 	{
-		return Storage->IsRowAssigned(PathRow) && IsNavigableRow(PathRow);
+		return Storage->IsRowAssigned(PathRow) && IsNavigableRow(PathRow) && !Storage->HasColumns<FHideRowFromUITag>(PathRow);
 	});
+}
+
+TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::FindFoldersInTree(TConstArrayView<UE::Editor::DataStorage::RowHandle> Path,
+	TConstArrayView<UE::Editor::DataStorage::RowHandle> Folders) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	TArray<RowHandle> FoldersInTree = { RootLocation };
+	for (int32 Index = Path.Num() - 1; Index > 0; --Index)
+	{
+		if (IsFolderInTree(Path[Index]))
+		{
+			FoldersInTree[0] = Path[Index];
+			break;
+		}
+	}
+	for (const RowHandle Folder : Folders.RightChop(1))
+	{
+		if (IsFolderInTree(Folder))
+		{
+			FoldersInTree.AddUnique(Folder);
+		}
+	}
+	return FoldersInTree;
+}
+
+UE::Editor::DataStorage::RowHandle SNavigableContentView::FindLocationAbovePath(FStringView Path) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	int32 SlashIndex = INDEX_NONE;
+	while (Path.FindLastChar(TEXT('/'), SlashIndex) && SlashIndex > 0)
+	{
+		Path.LeftInline(SlashIndex);
+		const RowHandle Location = FindItemByPath(Path);
+		if (IsFolderInTree(Location) && FStringView(GetItemPath(Location)).Equals(Path, ESearchCase::CaseSensitive))
+		{
+			return Location;
+		}
+	}
+	return RootLocation;
 }
 
 void SNavigableContentView::NavigateTo(UE::Editor::DataStorage::RowHandle Row)
@@ -5000,6 +5304,12 @@ void SNavigableContentView::NavigateToFolders(TArray<UE::Editor::DataStorage::Ro
 		SelectRowsOnNextTick({});
 	}
 	CurrentPath = Folders.IsEmpty() ? TArray<UE::Editor::DataStorage::RowHandle>() : BuildPathFromRoot(Folders[0]);
+	// The navigation tree lists no hidden location, so the view never shows the rows of one and goes to the deepest location above it
+	if (!CurrentPath.IsEmpty() && !Algo::AllOf(Folders, [this](UE::Editor::DataStorage::RowHandle Folder) { return IsFolderInTree(Folder); }))
+	{
+		Folders = FindFoldersInTree(CurrentPath, Folders);
+		CurrentPath = BuildPathFromRoot(Folders[0]);
+	}
 	CurrentFolders = CurrentPath.IsEmpty() ? TArray<UE::Editor::DataStorage::RowHandle>() : MoveTemp(Folders);
 
 	const bool bIsNewPlace = !CurrentFolders.IsEmpty()

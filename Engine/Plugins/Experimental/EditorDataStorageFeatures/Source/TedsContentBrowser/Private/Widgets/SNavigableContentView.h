@@ -24,6 +24,7 @@
 #include "Layout/Visibility.h"
 #include "Misc/Optional.h"
 #include "Palettes/ContentSourcePalettes.h"
+#include "Widgets/ContentSourceItemEdits.h"
 #include "Widgets/ContentSourceRowTree.h"
 #include "Styling/SlateColor.h"
 #include "Templates/Function.h"
@@ -38,6 +39,7 @@
 
 class FMenuBuilder;
 class FNavigableContentViewSpec;
+class FUICommandList;
 class SBox;
 class SSplitter;
 class SWidget;
@@ -218,12 +220,17 @@ public:
 	TOptional<FString> FindSearchedFolderPath(UE::Editor::DataStorage::RowHandle Folder, int32 Depth) const;
 
 	// Returns the row at Path, a path such as GetItemPath returns, by a walk from the root through the child rows with each name. Of a
-	// folder and an item with the same name, the walk takes the folder, unless LastNameKind is Item. InvalidRowHandle when no row is
-	// at Path
+	// folder and an item with the same name, the walk takes the folder, unless LastNameKind is Item. Of the locations at Path, else of the
+	// items at Path, PickListedRow picks one. InvalidRowHandle when the view lists no row at Path
 	UE::Editor::DataStorage::RowHandle FindItemByPath(FStringView Path,
 		TedsContentBrowser::Private::EChildRowKind LastNameKind = TedsContentBrowser::Private::EChildRowKind::FolderFirst) const;
 
-	// Goes to the row at Path, as BrowseToRow. Does nothing when no row of the navigation tree is at Path
+	// Returns each row at Path of the walk of FindItemByPath, also a row which the view does not list
+	TArray<UE::Editor::DataStorage::RowHandle> FindRowsByPath(FStringView Path,
+		TedsContentBrowser::Private::EChildRowKind LastNameKind = TedsContentBrowser::Private::EChildRowKind::FolderFirst) const;
+
+	// Goes to the row at Path, as BrowseToRow. For a hidden location at Path, goes to the deepest location above it which the navigation
+	// tree lists. Does nothing when no row is at Path
 	void NavigateToPath(FStringView Path);
 
 	// Goes to Row when it is a folder, or to the folder of Row with Row selected, after TurnOffFiltersHidingRows for Row. Does nothing
@@ -251,6 +258,9 @@ public:
 
 	// True for the view of a palette of the content sources bar, which lists the items of its palette with no navigation tree
 	bool IsPalette() const { return !PaletteId.IsNone(); }
+
+	// Returns true when the view lists the picked items of a palette. The view filters its rows by the picked items only with a hierarchy
+	bool ListsPalettePickedItems() const { return IsPalette() && Hierarchy.IsSet() && PalettePathKeys.IsSet(); }
 
 	// The content source whose favorites the view shows: the base content source of a palette
 	FName GetFavoritesSourceName() const { return FavoritesSourceName; }
@@ -372,12 +382,26 @@ public:
 
 	bool IsNavigableRow(UE::Editor::DataStorage::RowHandle Row) const;
 
-	// Shows a row with a name box first in the view, as the old Content Browser names a new asset. A valid name calls Request.Create,
+	// Adds the row of a new item with an inline rename, sorted by its default name with the other rows, as the old Content Browser names a
+	// new asset. A valid name calls Request.Create,
 	// Escape or a click elsewhere with an invalid name cancels. Replaces the pending new item, which a change of folder also cancels
 	void BeginNewItem(UE::Editor::ContentBrowser::FNewItemRequest Request);
 
 	// The row of the pending new item, else InvalidRowHandle
 	UE::Editor::DataStorage::RowHandle GetNewItemRow() const;
+
+	// Starts the inline rename of Row in place of its name, as F2 does in the old Content Browser. A valid name renames the item of Row, and
+	// Escape selects Row again. Does nothing when the item list does not show Row, or when the content source cannot rename its item. The
+	// inline rename ends when the item list no longer shows Row
+	void BeginRenameItem(UE::Editor::DataStorage::RowHandle Row);
+
+	// Returns a number which changes on each OnItemsChanged of the content source and on each AskItemEditsAgain. A new number makes the
+	// earlier answers of the Can functions of the item edits out of date
+	uint32 GetItemEditRevision() const;
+
+	// Makes the shortcuts and the menus of the item edits call the Can functions again. A content source can change its answers while its
+	// items stay the same
+	void AskItemEditsAgain();
 
 	// Returns the name of Row, from the searchers of NameColumn
 	FString GetItemName(UE::Editor::DataStorage::RowHandle Row) const;
@@ -451,6 +475,11 @@ public:
 	// Favorites list show it
 	bool IsListedAndNotExcluded(UE::Editor::DataStorage::RowHandle Row) const;
 
+	// Returns the first row of Rows which IsListedAndNotExcluded accepts, a row of the navigation hierarchy before an extra item. Rows are
+	// rows of one path, such as a child and an extra item of one name, which a content source can give. InvalidRowHandle when the view
+	// lists none
+	UE::Editor::DataStorage::RowHandle PickListedRow(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) const;
+
 	// Returns the item rows of the favorites of the content source which the view shows, in the order of the user. Every view of the
 	// content source shares its favorites
 	const TArray<UE::Editor::DataStorage::RowHandle>& GetFavoriteRows() const;
@@ -471,8 +500,11 @@ public:
 	void MoveFavorite(UE::Editor::DataStorage::RowHandle DroppedRow, UE::Editor::DataStorage::RowHandle TargetRow, bool bBelow);
 
 	// Returns the right-click menu of SelectedRows: the entries of FillItemEntries, then, for one folder, its Add menu. With no selected
-	// row, the menu of MakeAddNewMenu. Null for a menu with no entry
-	TSharedPtr<SWidget> MakeItemContextMenu(TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) const;
+	// row, returns MakeAddNewMenu. Returns null for a menu with no entry, and when SelectedRows holds the row of the inline rename. The
+	// item edit commands of the menu edit the items of SelectedRows, and edit no item when one of them is gone.
+	// BeginRename starts the inline rename of a row, and defaults to BeginRenameItem
+	TSharedPtr<SWidget> MakeItemContextMenu(TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows,
+		TFunction<void(UE::Editor::DataStorage::RowHandle)> BeginRename = nullptr);
 
 	// Adds the entries of IContentSource::FillItemContextMenu, then Add to Favorites or Remove from Favorites and the palette entries.
 	// Returns true if it added an entry
@@ -482,8 +514,9 @@ public:
 	TSharedPtr<SWidget> MakeAddNewMenu() const;
 
 	// Returns the Add menu of the content source (IContentSource::GetAddNewMenuName) for Folders. Its new items open in the first of
-	// Folders, which the view browses to first. Null when the menu is not registered or has no entry
-	UToolMenu* GenerateAddNewMenu(TArray<UE::Editor::DataStorage::RowHandle> Folders) const;
+	// Folders, which the view browses to first. Null when the menu is not registered or has no entry. Commands runs each entry of a
+	// legacy section which names a command
+	UToolMenu* GenerateAddNewMenu(TArray<UE::Editor::DataStorage::RowHandle> Folders, const TSharedPtr<FUICommandList>& Commands = nullptr) const;
 
 	// Removes the row of the pending new item, which then creates nothing. Shows the rows again when bUpdatesRows is true
 	void RemoveNewItemRow(bool bUpdatesRows);
@@ -559,7 +592,7 @@ protected:
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	// Ctrl+mouse wheel over the table viewer changes the thumbnail size, as in SAssetView
 	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	// Ctrl+L or F4 edits the path, as the Edit Path command of the Content Browser
+	// Ctrl+L or F4 edits the path, as the Edit Path command of the Content Browser. F2, Ctrl+D, Delete and Ctrl+C run on the selected items, and Ctrl+V pastes into the current location
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	// The mouse thumb buttons go back and forward, as in SContentBrowser
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
@@ -753,7 +786,8 @@ private:
 	// Returns the saved current folders of SettingsName, the current folder first
 	TArray<FString> GetSavedFolderPaths() const;
 
-	// Goes to SavedFolderPaths, from the current entry of the history, once the content source has their rows
+	// Goes to SavedFolderPaths, from the current entry of the history, once the navigation tree lists them, and to the location above
+	// the first of them until then
 	void RestoreSavedFolders(TArray<FString> SavedFolderPaths);
 
 	// Restores the search text which SaveSessionState kept for SettingsName
@@ -819,8 +853,16 @@ private:
 	// Shows the current folders in the table viewer, saves them, and broadcasts OnCurrentFoldersChanged
 	void UpdateViewsForCurrentPath();
 
-	// Returns true for the root, and for a navigable row with only navigable rows between it and the root
+	// Returns true for the root, and for a navigable row with only navigable rows between it and the root, none of them hidden with
+	// FHideRowFromUITag
 	bool IsFolderInTree(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Returns the deepest row of Path in the navigation tree, or the root, then each other row of Folders in the tree
+	TArray<UE::Editor::DataStorage::RowHandle> FindFoldersInTree(TConstArrayView<UE::Editor::DataStorage::RowHandle> Path,
+		TConstArrayView<UE::Editor::DataStorage::RowHandle> Folders) const;
+
+	// Returns the deepest location of the navigation tree above Path, with the case of Path, or the root
+	UE::Editor::DataStorage::RowHandle FindLocationAbovePath(FStringView Path) const;
 
 	// Returns the child rows of Rows of Kind with Name in the same case, or in any case when none has the same case
 	TArray<UE::Editor::DataStorage::RowHandle> FindChildRowsByName(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows, const FString& Name, TedsContentBrowser::Private::EChildRowKind Kind) const;
@@ -828,6 +870,11 @@ private:
 	// Returns the key of Row from MakeItemPathKey, which the selections of the history hold. Empty for the root and for a row with no
 	// path
 	FString GetItemPathKey(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Returns the current row of each item of Rows, with PathKeys as the path keys of Rows: the same row while its path key is the same,
+	// else the row which PickListedRow picks of the rows of its path key once the row is gone. Returns an empty array when the item of one
+	// of Rows is gone or lives under another path key
+	TArray<UE::Editor::DataStorage::RowHandle> ResolveRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows, TConstArrayView<FString> PathKeys) const;
 
 	// Returns the rows of Keys from GetItemPathKey, each a folder or an item as its key says, with the case of its key. A key which two
 	// rows share gives both
@@ -1067,8 +1114,23 @@ private:
 
 	FTSTicker::FDelegateHandle PendingSelectionTicker;
 
+	// Ends the inline rename of BeginRenameItem, which then renames nothing
+	void EndItemRename();
+
+	// Ends the inline rename of BeginRenameItem when the item list no longer shows its row, as after a search or a refresh
+	void EndItemRenameOfHiddenRow();
+
+	// Returns true while the item list shows a new item or an inline rename
+	bool HasInlineRename() const;
+
 	// The row of BeginNewItem, first in ShownRows while it lives
 	UE::Editor::DataStorage::RowHandle NewItemRow = UE::Editor::DataStorage::InvalidRowHandle;
+
+	// The item edit commands for the rows selected in the item list
+	TSharedRef<FUICommandList> ItemCommands = MakeShared<FUICommandList>();
+
+	// The number returned by GetItemEditRevision
+	uint32 ItemEditRevision = 0;
 
 	// The path key of the current folder of NewItemRow, which keeps the row when a refresh replaces the folder row
 	FString NewItemFolderKey;

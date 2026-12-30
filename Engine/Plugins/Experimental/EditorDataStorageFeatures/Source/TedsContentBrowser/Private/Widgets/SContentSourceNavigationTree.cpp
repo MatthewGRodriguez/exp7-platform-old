@@ -9,9 +9,11 @@
 #include "Algo/Compare.h"
 #include "CollectionManagerModule.h"
 #include "Columns/SlateDelegateColumns.h"
+#include "ContentBrowserNewItem.h"
 #include "ContentSourceCollectionMenus.h"
 #include "ContentSourceCollections.h"
 #include "ContentSourceFavorites.h"
+#include "ContentSourceItemEdits.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "DataStorage/Features.h"
 #include "DragAndDrop/Widgets/WidgetDropHandler.h"
@@ -289,6 +291,13 @@ namespace TedsContentBrowser::Private
 		CollectionCommands->MapAction(FGenericCommands::Get().Rename, FUIAction(
 			FExecuteAction::CreateSPLambda(this, [this]() { RequestCollectionRename(FindRenamableCollectionRow()); }),
 			FCanExecuteAction::CreateSPLambda(this, [this]() { return Storage->IsRowAvailable(FindRenamableCollectionRow()); })));
+		ItemCommands = MakeItemEditCommands(InView,
+			[WeakThis = TWeakPtr<SContentSourceNavigationTree>(SharedThis(this))]()
+			{
+				const TSharedPtr<SContentSourceNavigationTree> PinnedThis = WeakThis.Pin();
+				return PinnedThis ? PinnedThis->GetSelectedItemRows() : TArray<RowHandle>();
+			},
+			MakeBeginItemRename());
 		const bool bHasKeptExpansion = !InView->GetSettingsName().IsNone()
 			&& ExpandedTreePathsBySettingsName.RemoveAndCopyValue(InView->GetSettingsName(), PendingExpandedTreePaths);
 		// The first view of the editor session shows the folders below the All folder, so the tree does not start as one closed row
@@ -305,6 +314,7 @@ namespace TedsContentBrowser::Private
 		// such as the save of an item, leave the rows below the navigable extra items as they are
 		InView->OnItemsChanged.AddSPLambda(this, [this](TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems)
 		{
+			EndItemRenameOfRemovedRow();
 			const TSharedPtr<SNavigableContentView> PinnedView = View.Pin();
 			const bool bMovesExtraLocationRows = ChangedItems.IsEmpty() || (PinnedView && PinnedView->GetHierarchy().IsSet()
 				&& ChangedItems.ContainsByPredicate([this, &PinnedView](UE::Editor::DataStorage::RowHandle Row)
@@ -654,6 +664,8 @@ namespace TedsContentBrowser::Private
 
 	void SContentSourceNavigationTree::UpdateFavoriteRows()
 	{
+		// The view points a favorite at another item after OnItemsChanged, on its next update
+		EndItemRenameOfRemovedRow();
 		const TSharedPtr<SNavigableContentView> PinnedView = View.Pin();
 		const bool bShowsFavorites = PinnedView && PinnedView->ShowsFavorites();
 		const TArray<UE::Editor::DataStorage::RowHandle> NewRows = bShowsFavorites ? PinnedView->GetFavoriteEntryRows() : TArray<UE::Editor::DataStorage::RowHandle>();
@@ -912,22 +924,12 @@ namespace TedsContentBrowser::Private
 				{
 					return nullptr;
 				}
-				TArray<RowHandle, TInlineAllocator<8>> SelectedRows;
 				TArray<FCollectionRef> SelectedCollections;
-				NavigationTree->ForEachSelectedRow([this, &SelectedRows, &SelectedCollections](RowHandle Row)
+				NavigationTree->ForEachSelectedRow([this, &SelectedCollections](RowHandle Row)
 				{
-					if (Storage->HasColumns<FSourcesTreeCollectionColumn>(Row))
+					if (const TOptional<FCollectionRef> Collection = FindSourcesTreeCollection(*Storage, Row))
 					{
-						if (const TOptional<FCollectionRef> Collection = FindSourcesTreeCollection(*Storage, Row))
-						{
-							SelectedCollections.Add(Collection.GetValue());
-						}
-						return;
-					}
-					const RowHandle Target = GetTargetRow(Row);
-					if (!IsSourcesRow(Target) && Storage->IsRowAvailable(Target))
-					{
-						SelectedRows.AddUnique(Target);
+						SelectedCollections.Add(Collection.GetValue());
 					}
 				});
 				if (!SelectedCollections.IsEmpty())
@@ -942,7 +944,13 @@ namespace TedsContentBrowser::Private
 							}
 						});
 				}
-				return SelectedRows.IsEmpty() ? nullptr : CurrentView->MakeItemContextMenu(SelectedRows);
+				const TArray<RowHandle> SelectedRows = GetSelectedItemRows();
+				if (SelectedRows.IsEmpty())
+				{
+					return nullptr;
+				}
+				CurrentView->AskItemEditsAgain();
+				return CurrentView->MakeItemContextMenu(SelectedRows, MakeBeginItemRename());
 			});
 		}
 		UE::Editor::DataStorage::TableViewerUtils::SetHighlightText(Storage, NavigationTree->GetWidgetRowHandle(), FText::FromString(SearchText));
@@ -1159,7 +1167,8 @@ namespace TedsContentBrowser::Private
 		{
 			Synced.Reset();
 		}
-		// The name box of a new collection goes with the old tree, so the new collection goes too, as nothing can name it
+		// The rebuild destroys the inline rename of a new collection with the old tree, so the row of the new collection goes too, as the user
+		// can no longer name it
 		if (NewCollectionRow != UE::Editor::DataStorage::InvalidRowHandle)
 		{
 			NewCollectionRow = UE::Editor::DataStorage::InvalidRowHandle;
@@ -1605,11 +1614,17 @@ namespace TedsContentBrowser::Private
 			ParentsExpandedFolders = CurrentFolders;
 			ParentsExpandedFolderPaths = MoveTemp(CurrentFolderPaths);
 		}
-		// A selected favorite of a current folder stays selected in place of the folder, so a click on a favorite keeps it selected
-		TArray<RowHandle> KeptFavorites;
-		NavigationTree->ForEachSelectedRow([this, &CurrentFolders, &KeptFavorites](RowHandle SelectedRow)
+		// A selected favorite of a current location, or of an item in a current location, stays selected in place of the location. A click
+		// on a favorite therefore keeps the favorite selected, and the shortcuts of the tree edit the item of the favorite
+		auto FindFavoriteLocation = [this, &PinnedView](RowHandle Favorite)
 		{
-			if (SelectedRow != GetTargetRow(SelectedRow) && CurrentFolders.Contains(GetTargetRow(SelectedRow)))
+			const RowHandle Target = GetTargetRow(Favorite);
+			return PinnedView->IsNavigableRow(Target) ? Target : PinnedView->GetParentRow(Target);
+		};
+		TArray<RowHandle> KeptFavorites;
+		NavigationTree->ForEachSelectedRow([this, &CurrentFolders, &KeptFavorites, &FindFavoriteLocation](RowHandle SelectedRow)
+		{
+			if (SelectedRow != GetTargetRow(SelectedRow) && CurrentFolders.Contains(FindFavoriteLocation(SelectedRow)))
 			{
 				KeptFavorites.Add(SelectedRow);
 			}
@@ -1623,7 +1638,7 @@ namespace TedsContentBrowser::Private
 		for (const RowHandle Folder : CurrentFolders)
 		{
 			// The root is in the tree only as the All folder
-			const bool bHasSelectedFavorite = KeptFavorites.ContainsByPredicate([this, Folder](RowHandle Favorite) { return GetTargetRow(Favorite) == Folder; });
+			const bool bHasSelectedFavorite = KeptFavorites.ContainsByPredicate([&FindFavoriteLocation, Folder](RowHandle Favorite) { return FindFavoriteLocation(Favorite) == Folder; });
 			if ((Folder == RootLocation && !bShowAllFolder) || bHasSelectedFavorite)
 			{
 				continue;
@@ -1649,7 +1664,146 @@ namespace TedsContentBrowser::Private
 		{
 			return FReply::Handled();
 		}
+		EndItemRenameOfRemovedRow();
+		// Runs the item commands only for a key press while the tree has the focus and no inline rename is open, as in the item list, so a key
+		// press in the search box edits no item
+		const bool bIsRenaming = NavigationTree && Storage->HasColumns<FContentBrowserInlineRenameColumn>(NavigationTree->GetWidgetRowHandle());
+		if (NavigationTree && NavigationTree->AsWidget()->HasFocusedDescendants() && !bIsRenaming)
+		{
+			if (const TSharedPtr<SNavigableContentView> PinnedView = View.Pin())
+			{
+				PinnedView->AskItemEditsAgain();
+			}
+			if (ItemCommands->ProcessCommandBindings(InKeyEvent))
+			{
+				return FReply::Handled();
+			}
+		}
 		return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+	}
+
+	TArray<UE::Editor::DataStorage::RowHandle> SContentSourceNavigationTree::GetSelectedItemRows() const
+	{
+		TArray<UE::Editor::DataStorage::RowHandle> ItemRows;
+		if (NavigationTree)
+		{
+			NavigationTree->ForEachSelectedRow([this, &ItemRows](UE::Editor::DataStorage::RowHandle Row)
+			{
+				// The tree keeps the selection of a row which its search hides, and a key press or a menu must not edit an item which the user cannot see
+				if (!NavigationTreeRows || !NavigationTreeRows->GetRows().Contains(Row))
+				{
+					return;
+				}
+				const UE::Editor::DataStorage::RowHandle Target = GetTargetRow(Row);
+				if (!IsSourcesRow(Target) && Storage->IsRowAvailable(Target))
+				{
+					ItemRows.AddUnique(Target);
+				}
+			});
+		}
+		return ItemRows;
+	}
+
+	void SContentSourceNavigationTree::BeginItemRename(UE::Editor::DataStorage::RowHandle ItemRow)
+	{
+		const TSharedPtr<SNavigableContentView> PinnedView = View.Pin();
+		UE::Editor::DataStorage::RowHandle TreeRow = UE::Editor::DataStorage::InvalidRowHandle;
+		if (NavigationTree)
+		{
+			NavigationTree->ForEachSelectedRow([this, ItemRow, &TreeRow](UE::Editor::DataStorage::RowHandle Row)
+			{
+				if (GetTargetRow(Row) == ItemRow)
+				{
+					TreeRow = Row;
+				}
+			});
+		}
+		// A refresh can replace the selected tree row while a right-click menu is open, and the menu then gives the new item row
+		if (TreeRow == UE::Editor::DataStorage::InvalidRowHandle && NavigationTreeRows)
+		{
+			for (const UE::Editor::DataStorage::RowHandle Row : NavigationTreeRows->GetRows())
+			{
+				if (GetTargetRow(Row) == ItemRow)
+				{
+					TreeRow = Row;
+					break;
+				}
+			}
+		}
+		if (!PinnedView || TreeRow == UE::Editor::DataStorage::InvalidRowHandle || !PinnedView->GetContentSource()->CanRenameItem(ItemRow, /*NewName=*/ nullptr))
+		{
+			return;
+		}
+		const TSharedRef<FNewItem> Item = MakeShared<FNewItem>();
+		Item->DefaultName = PinnedView->GetItemName(ItemRow);
+		Item->CurrentName = Item->DefaultName;
+		Item->VerifyName = [WeakView = View, ItemRow](const FString& Name, FText& OutError)
+		{
+			const TSharedPtr<SNavigableContentView> CurrentView = WeakView.Pin();
+			return CurrentView && TedsContentBrowser::Private::VerifyRenameName(*CurrentView, ItemRow, Name, OutError);
+		};
+		// Ends the inline rename before the rename runs, as in the item list
+		Item->Commit = [WeakThis = TWeakPtr<SContentSourceNavigationTree>(SharedThis(this)), WeakView = View, ItemRow](const FString& Name)
+		{
+			if (const TSharedPtr<SContentSourceNavigationTree> PinnedThis = WeakThis.Pin())
+			{
+				PinnedThis->EndItemRename();
+			}
+			if (const TSharedPtr<SNavigableContentView> CurrentView = WeakView.Pin())
+			{
+				TedsContentBrowser::Private::RenameItem(*CurrentView, ItemRow, Name);
+			}
+		};
+		Item->Cancel = [WeakThis = TWeakPtr<SContentSourceNavigationTree>(SharedThis(this))]()
+		{
+			if (const TSharedPtr<SContentSourceNavigationTree> PinnedThis = WeakThis.Pin())
+			{
+				PinnedThis->EndItemRename();
+			}
+		};
+		// An open inline rename ends first, so its text box cannot commit once the new one replaces it
+		EndItemRename();
+		Storage->ChangeColumns(NavigationTree->GetWidgetRowHandle()).AddData(FContentBrowserInlineRenameColumn{ .Row = TreeRow, .ItemRow = ItemRow, .Item = Item }).Commit();
+		NotifyInlineRenameChanged();
+		// A selected row can be below a collapsed row, and only a visible row gets the inline rename, as for the rename of a collection
+		NavigationTree->ExpandWithParents(HierarchyData->GetParent(*Storage, TreeRow));
+		NavigationTree->ScrollIntoView(TreeRow);
+	}
+
+	TFunction<void(UE::Editor::DataStorage::RowHandle)> SContentSourceNavigationTree::MakeBeginItemRename()
+	{
+		return [WeakThis = TWeakPtr<SContentSourceNavigationTree>(SharedThis(this))](UE::Editor::DataStorage::RowHandle ItemRow)
+		{
+			if (const TSharedPtr<SContentSourceNavigationTree> PinnedThis = WeakThis.Pin())
+			{
+				PinnedThis->BeginItemRename(ItemRow);
+			}
+		};
+	}
+
+	void SContentSourceNavigationTree::EndItemRenameOfRemovedRow()
+	{
+		// A refresh can remove the tree row or the item row of the inline rename with no commit and no cancel. It can also point a favorite
+		// row at another item which has the same path key, and the inline rename then shows on the row of an item which it does not rename
+		const FContentBrowserInlineRenameColumn* Rename = NavigationTree ? Storage->GetColumn<FContentBrowserInlineRenameColumn>(NavigationTree->GetWidgetRowHandle()) : nullptr;
+		if (Rename && (!Storage->IsRowAvailable(Rename->Row) || !Storage->IsRowAvailable(Rename->ItemRow) || GetTargetRow(Rename->Row) != Rename->ItemRow))
+		{
+			EndItemRename();
+		}
+	}
+
+	void SContentSourceNavigationTree::EndItemRename()
+	{
+		if (NavigationTree)
+		{
+			// The inline rename loses the focus when it goes, and bIsDone keeps that lost focus from a rename
+			if (const FContentBrowserInlineRenameColumn* Column = Storage->GetColumn<FContentBrowserInlineRenameColumn>(NavigationTree->GetWidgetRowHandle()); Column && Column->Item)
+			{
+				Column->Item->bIsDone = true;
+			}
+			Storage->ChangeColumns(NavigationTree->GetWidgetRowHandle()).Remove<FContentBrowserInlineRenameColumn>().Commit();
+			NotifyInlineRenameChanged();
+		}
 	}
 
 	UE::Editor::DataStorage::RowHandle SContentSourceNavigationTree::FindRenamableCollectionRow() const
