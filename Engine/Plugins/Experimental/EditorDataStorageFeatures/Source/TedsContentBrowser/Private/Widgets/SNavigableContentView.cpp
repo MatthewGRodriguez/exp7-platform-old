@@ -64,6 +64,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformTime.h"
+#include "Internationalization/LocKeyFuncs.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
@@ -478,11 +479,11 @@ void SNavigableContentView::ToggleFavorite(UE::Editor::DataStorage::RowHandle Ro
 {
 	using namespace TedsContentBrowser::Private;
 
-	const TArray<FString> PathKeys = GetFavoritePathKeys({ Row });
-	if (PathKeys.IsEmpty())
+	if (!CanBeFavorites({ Row }))
 	{
 		return;
 	}
+	const TArray<FString> PathKeys = GetFavoritePathKeys({ Row });
 	const FName ContentSourceName = FavoritesSourceName;
 	// The click acts on the state which the star shows
 	if (IsFavorite(Row))
@@ -534,7 +535,16 @@ void SNavigableContentView::UpdateFavoriteRows()
 	}
 	const FName ContentSourceName = FavoritesSourceName;
 	const TArray<FString> OldPathKeys = Favorites::GetPathKeys(ContentSourceName);
-	TArray<FString> PathKeys = OldPathKeys;
+	// A favorite holds a location, so a key with no final '/' names the location at its path
+	TArray<FString> PathKeys;
+	for (const FString& OldPathKey : OldPathKeys)
+	{
+		FString PathKey = OldPathKey.IsEmpty() || OldPathKey.EndsWith(TEXT("/")) ? OldPathKey : OldPathKey + TEXT("/");
+		if (Favorites::FindPathKey(PathKeys, PathKey) == INDEX_NONE)
+		{
+			PathKeys.Add(MoveTemp(PathKey));
+		}
+	}
 	TArray<RowHandle> NewFavoriteRows;
 	TArray<RowHandle> NewFavoriteEntryRows;
 	for (FString& PathKey : PathKeys)
@@ -2003,22 +2013,37 @@ void SNavigableContentView::NavigateToPath(FStringView Path)
 	{
 		return;
 	}
-	// A path typed with a final '/' names the folder before it
-	if (Path.Len() > 1 && Path.EndsWith(TEXT('/')))
+	// A path with a final '/' names the location before it, as the copied path of a location
+	const bool bNamesLocation = Path.Len() > 1 && Path.EndsWith(TEXT('/'));
+	if (bNamesLocation)
 	{
 		Path.LeftChopInline(1);
 	}
-	const RowHandle Row = FindItemByPath(Path);
-	if (Row != InvalidRowHandle)
+	// One walk for the locations and the items, as a name of the same case goes before a name of another case, of either kind
+	const TArray<RowHandle> MatchedRows = FindRowsByPath(Path, bNamesLocation ? TedsContentBrowser::Private::EChildRowKind::Folder
+		: TedsContentBrowser::Private::EChildRowKind::FolderFirst);
+	if (MatchedRows.Num() == 1 && MatchedRows[0] == RootLocation)
 	{
-		BrowseToRow(Row);
+		BrowseToRows({ RootLocation });
 		return;
 	}
-	// The view lists no row at Path when the location at Path is hidden, and NavigateToFolders then goes to the deepest location above it
-	const TArray<RowHandle> Locations = FindRowsByPath(Path).FilterByPredicate([this](RowHandle PathRow) { return IsNavigableRow(PathRow); });
-	if (!Locations.IsEmpty())
+	const TArray<RowHandle> Locations = MatchedRows.FilterByPredicate([this](RowHandle Row) { return IsNavigableRow(Row); });
+	if (const RowHandle Location = PickListedRow(Locations); Location != InvalidRowHandle)
 	{
-		NavigateToFolders({ Locations[0] });
+		BrowseToRows({ Location });
+		return;
+	}
+	if (const TArray<RowHandle> Items = MatchedRows.FilterByPredicate([this](RowHandle Row) { return !IsNavigableRow(Row) && IsListedAndNotExcluded(Row); }); !Items.IsEmpty())
+	{
+		BrowseToRows(Items);
+		return;
+	}
+	// The view lists no row at Path when the location at Path is hidden, and NavigateToFolders then goes to the deepest location above it.
+	// A location which the content source excludes stays out of reach, as in BrowseToRows
+	const RowHandle* HiddenLocation = Locations.FindByPredicate([this](RowHandle Row) { return !(ExcludedItems && ExcludedItems(Row)); });
+	if (HiddenLocation)
+	{
+		NavigateToFolders({ *HiddenLocation });
 	}
 }
 
@@ -2031,18 +2056,41 @@ TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::FindItemsByPat
 	return GetRowTree().FindItemsByPathKey(Keys);
 }
 
-UE::Editor::DataStorage::RowHandle SNavigableContentView::FindItemByPath(FStringView Path, TedsContentBrowser::Private::EChildRowKind LastNameKind) const
+UE::Editor::DataStorage::RowHandle SNavigableContentView::FindLocationByPath(FStringView Path) const
 {
 	using namespace UE::Editor::DataStorage;
 
-	const TArray<RowHandle> MatchedRows = FindRowsByPath(Path, LastNameKind);
+	const TArray<RowHandle> MatchedRows = FindRowsByPath(Path, TedsContentBrowser::Private::EChildRowKind::Folder);
 	if (MatchedRows.Num() == 1 && MatchedRows[0] == RootLocation)
 	{
 		return RootLocation;
 	}
-	// PickListedRow takes a child before an extra item, so a location goes first here, also when it is the extra item
-	const RowHandle Location = PickListedRow(MatchedRows.FilterByPredicate([this](RowHandle Row) { return IsNavigableRow(Row); }));
-	return Location != InvalidRowHandle ? Location : PickListedRow(MatchedRows);
+	return PickListedRow(MatchedRows);
+}
+
+TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::AddLocationsOfSamePaths(TConstArrayView<UE::Editor::DataStorage::RowHandle> Locations) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	TArray<RowHandle> AllLocations;
+	for (const RowHandle Location : Locations)
+	{
+		AllLocations.AddUnique(Location);
+		if (Location == RootLocation || !Hierarchy.IsSet())
+		{
+			continue;
+		}
+		// FindRowsByPath also finds a location with another case, which is another location in a content source with case-sensitive names
+		const FString Path = GetItemPath(Location);
+		for (const RowHandle PathRow : FindRowsByPath(Path, TedsContentBrowser::Private::EChildRowKind::Folder))
+		{
+			if (IsListedLocation(PathRow) && GetItemPath(PathRow).Equals(Path, ESearchCase::CaseSensitive))
+			{
+				AllLocations.AddUnique(PathRow);
+			}
+		}
+	}
+	return AllLocations;
 }
 
 TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::FindRowsByPath(FStringView Path, TedsContentBrowser::Private::EChildRowKind LastNameKind) const
@@ -2071,6 +2119,14 @@ TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::FindRowsByPath
 	return MatchedRows;
 }
 
+TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::FindListedItemsByPath(FStringView Path) const
+{
+	return FindRowsByPath(Path, TedsContentBrowser::Private::EChildRowKind::Item).FilterByPredicate([this](UE::Editor::DataStorage::RowHandle Row)
+	{
+		return IsListedAndNotExcluded(Row);
+	});
+}
+
 UE::Editor::DataStorage::RowHandle SNavigableContentView::PickListedRow(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) const
 {
 	return Hierarchy.IsSet() ? GetRowTree().PickListedRow(Rows, ExcludedItems, QueryDescription) : UE::Editor::DataStorage::InvalidRowHandle;
@@ -2081,25 +2137,44 @@ TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::FindChildRowsB
 	return GetRowTree().FindChildRowsByName(Rows, Name, Kind);
 }
 
-void SNavigableContentView::BrowseToRow(UE::Editor::DataStorage::RowHandle Row)
+void SNavigableContentView::BrowseToRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (!Hierarchy.IsSet() || !Storage->IsRowAssigned(Row) || BuildPathFromRoot(Row).IsEmpty())
+	if (!Hierarchy.IsSet())
 	{
 		return;
 	}
-	if (Row == RootLocation || (IsNavigableRow(Row) && IsListedAndNotExcluded(Row)))
+	TArray<RowHandle> Items;
+	for (const RowHandle Row : Rows)
 	{
-		NavigateTo(Row);
+		if (!Storage->IsRowAssigned(Row) || BuildPathFromRoot(Row).IsEmpty())
+		{
+			continue;
+		}
+		if (Row == RootLocation || IsListedLocation(Row))
+		{
+			NavigateTo(Row);
+			return;
+		}
+		if (IsListedAndNotExcluded(Row))
+		{
+			Items.Add(Row);
+		}
+	}
+	if (Items.IsEmpty())
+	{
 		return;
 	}
-	if (IsListedAndNotExcluded(Row))
+	// The items of one path can sit in two locations of that path, such as a child and an extra location of one name
+	TArray<RowHandle> Locations;
+	for (const RowHandle Item : Items)
 	{
-		TurnOffFiltersHidingRows({ Row });
-		NavigateTo(GetParentRow(Row));
-		SelectRowsOnNextTick({ Row });
+		Locations.AddUnique(GetParentRow(Item));
 	}
+	TurnOffFiltersHidingRows(Items);
+	NavigateToFolders(MoveTemp(Locations));
+	SelectRowsOnNextTick(MoveTemp(Items));
 }
 
 void SNavigableContentView::TurnOffFiltersHidingRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)
@@ -2146,7 +2221,30 @@ TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::ResolveRows(TC
 {
 	using namespace UE::Editor::DataStorage;
 
+	// The number of rows of Rows for each path key with its case, as two items can share a path key, and the path keys with a row which
+	// still exists
+	TMap<FString, int32, FDefaultSetAllocator, FLocKeyMapFuncs<int32>> PathKeyCounts;
+	TSet<FString, FLocKeySetFuncs> PathKeysWithRow;
+	for (int32 Index = 0; Index < Rows.Num(); ++Index)
+	{
+		++PathKeyCounts.FindOrAdd(PathKeys[Index]);
+		if (Storage->IsRowAvailable(Rows[Index]))
+		{
+			PathKeysWithRow.Add(PathKeys[Index]);
+		}
+	}
 	TArray<RowHandle> ResolvedRows;
+	TSet<RowHandle> AddedRows;
+	TSet<FString, FLocKeySetFuncs> ResolvedPathKeys;
+	auto AddResolvedRow = [&ResolvedRows, &AddedRows](RowHandle Row)
+	{
+		bool bIsAdded = false;
+		AddedRows.Add(Row, &bIsAdded);
+		if (!bIsAdded)
+		{
+			ResolvedRows.Add(Row);
+		}
+	};
 	for (int32 Index = 0; Index < Rows.Num(); ++Index)
 	{
 		if (Storage->IsRowAvailable(Rows[Index]))
@@ -2156,16 +2254,32 @@ TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::ResolveRows(TC
 			{
 				return {};
 			}
-			ResolvedRows.Add(Rows[Index]);
+			AddResolvedRow(Rows[Index]);
 			continue;
 		}
 		// The root and a row with no path have an empty path key, so their item is gone with their row
-		const RowHandle KeyRow = PathKeys[Index].IsEmpty() ? InvalidRowHandle : PickListedRow(FindItemsByPathKey({ PathKeys[Index] }));
-		if (KeyRow == InvalidRowHandle)
+		if (PathKeys[Index].IsEmpty())
 		{
 			return {};
 		}
-		ResolvedRows.Add(KeyRow);
+		bool bIsResolved = false;
+		ResolvedPathKeys.Add(PathKeys[Index], &bIsResolved);
+		if (bIsResolved)
+		{
+			continue;
+		}
+		// The path key is the same for each item of one path, so the rows of a key stand for all its items. When one row of the key still
+		// exists, or the number of items differs, the other items of the key can hold an item which Rows never held, such as a third item
+		// of the path which the menu left out
+		const TArray<RowHandle> KeyRows = FindItemsByPathKey({ PathKeys[Index] }).FilterByPredicate([this](RowHandle Row) { return IsListedAndNotExcluded(Row); });
+		if (PathKeysWithRow.Contains(PathKeys[Index]) || KeyRows.Num() != PathKeyCounts.FindChecked(PathKeys[Index]))
+		{
+			return {};
+		}
+		for (const RowHandle KeyRow : KeyRows)
+		{
+			AddResolvedRow(KeyRow);
+		}
 	}
 	return ResolvedRows;
 }
@@ -2184,7 +2298,8 @@ TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::ResolveHistory
 			Folders.AddUnique(Folder);
 		}
 	}
-	return Folders;
+	// The paths of the entry name each location of a path once, as NavigateToFolders goes to all of them
+	return AddLocationsOfSamePaths(Folders);
 }
 
 UE::Editor::DataStorage::RowHandle SNavigableContentView::ResolveHistoryFolder(int32 Index, int32 FolderIndex) const
@@ -2197,8 +2312,8 @@ UE::Editor::DataStorage::RowHandle SNavigableContentView::ResolveHistoryFolder(i
 	// entry are in the order of its paths only while it has a row for each path
 	const RowHandle EntryRow = Entry.Folders.Num() == Entry.FolderPaths.Num() ? Entry.Folders[FolderIndex] : InvalidRowHandle;
 	const bool bIsEntryRowAtPath = IsFolderInTree(EntryRow) && GetItemPath(EntryRow).Equals(Path, ESearchCase::CaseSensitive);
-	const RowHandle Folder = bIsEntryRowAtPath ? EntryRow : FindItemByPath(Path);
-	// FindItemByPath also finds a folder with another case, which is another folder in a content source with case-sensitive names
+	const RowHandle Folder = bIsEntryRowAtPath ? EntryRow : FindLocationByPath(Path);
+	// FindLocationByPath also finds a folder with another case, which is another folder in a content source with case-sensitive names
 	if (IsFolderInTree(Folder) && GetItemPath(Folder).Equals(Path, ESearchCase::CaseSensitive))
 	{
 		return Folder;
@@ -2312,6 +2427,11 @@ bool SNavigableContentView::IsListedInFolder(UE::Editor::DataStorage::RowHandle 
 bool SNavigableContentView::IsListedAndNotExcluded(UE::Editor::DataStorage::RowHandle Row) const
 {
 	return IsListedInFolder(Row) && !(ExcludedItems && ExcludedItems(Row)) && GetRowTree().IsShownByQuery(Row, QueryDescription);
+}
+
+bool SNavigableContentView::IsListedLocation(UE::Editor::DataStorage::RowHandle Row) const
+{
+	return IsNavigableRow(Row) && IsListedAndNotExcluded(Row);
 }
 
 void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems)
@@ -2685,11 +2805,12 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	SearchChain.Reset();
 	// A palette shows each item picked by the user, even in a hidden location. The key of a picked item also gives each other row of its
 	// path, so the rows which the view hides everywhere go, such as a row which the query leaves out. A collection shows only the items
-	// which its content source shows in a location
+	// which its content source shows in a location. A palette and a collection hold items, not locations
 	TArray<RowHandle> PickedRows = InPickedRows;
 	PickedRows.RemoveAll([this](RowHandle Row)
 	{
-		return (ExcludedItems && ExcludedItems(Row))
+		return (Hierarchy.IsSet() && IsNavigableRow(Row))
+			|| (ExcludedItems && ExcludedItems(Row))
 			|| (Hierarchy.IsSet() && !GetRowTree().IsShownByQuery(Row, QueryDescription))
 			|| (ActiveCollection.IsSet() ? !IsListedInFolder(Row) : Storage->HasColumns<FHideRowFromUITag>(Row));
 	});
@@ -3209,6 +3330,7 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	}
 	if (IsPalette() && Hierarchy.IsSet() && PalettePathKeys.IsSet())
 	{
+		// Known limitation: a path key which two items share gives both, as the palette saves no more than the path key of the picked item
 		return MakeItemListQueryStack(FindItemsByPathKey(*PalettePathKeys), /*bKeepsPickedOrder=*/ true);
 	}
 	// A static collection has no order, so the view sorts it by name, as SAssetView
@@ -5277,7 +5399,7 @@ UE::Editor::DataStorage::RowHandle SNavigableContentView::FindLocationAbovePath(
 	while (Path.FindLastChar(TEXT('/'), SlashIndex) && SlashIndex > 0)
 	{
 		Path.LeftInline(SlashIndex);
-		const RowHandle Location = FindItemByPath(Path);
+		const RowHandle Location = FindLocationByPath(Path);
 		if (IsFolderInTree(Location) && FStringView(GetItemPath(Location)).Equals(Path, ESearchCase::CaseSensitive))
 		{
 			return Location;
@@ -5293,6 +5415,9 @@ void SNavigableContentView::NavigateTo(UE::Editor::DataStorage::RowHandle Row)
 
 void SNavigableContentView::NavigateToFolders(TArray<UE::Editor::DataStorage::RowHandle> Folders)
 {
+	// Two locations of one path, such as a child and an extra location of one name, are one location for the user, so the view lists the
+	// items of both
+	Folders = AddLocationsOfSamePaths(Folders);
 	SaveSelectionInHistory();
 	// TurnOffFiltersHidingRows can clear the active collection before this navigation, so the flag tells the selection of a collection
 	const bool bWasInCollection = bSelectionIsOfCollection;
@@ -5441,18 +5566,55 @@ const TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandl
 	return ExtraItemLocations;
 }
 
-bool SNavigableContentView::HasNavigableChildRows(UE::Editor::DataStorage::RowHandle Row) const
+TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::GetChildLocations(UE::Editor::DataStorage::RowHandle Row) const
 {
 	using namespace UE::Editor::DataStorage;
-	for (const RowHandle Child : GetChildRows(Row))
+
+	// The child locations of each location of the path of Row, as the view lists the items of all of them
+	TArray<RowHandle> Locations;
+	for (const RowHandle Location : AddLocationsOfSamePaths({ Row }))
 	{
-		// The navigation tree and the menu of a breadcrumb hide a row with FHideRowFromUITag, as each table viewer does
-		if (IsNavigableRow(Child) && !Storage->HasColumns<FHideRowFromUITag>(Child))
+		for (const RowHandle Child : GetChildRows(Location))
 		{
-			return true;
+			if (IsListedLocation(Child))
+			{
+				Locations.AddUnique(Child);
+			}
 		}
 	}
-	return false;
+	TBitArray<> ExtraItemFlags;
+	ExtraItemFlags.Reserve(Locations.Num());
+	for (const RowHandle Location : Locations)
+	{
+		ExtraItemFlags.Add(Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Location) == InvalidRowHandle);
+	}
+	// Two locations of one name lead to the same path, so the breadcrumb lists that path once, with a child of the hierarchy before an
+	// extra item, as PickListedRow takes. A name compares with its case, as two names of another case are two paths in a content source
+	// with case-sensitive names
+	TSet<FString, FLocKeySetFuncs> TakenNames;
+	TBitArray<> PickedFlags(false, Locations.Num());
+	for (const bool bPicksExtraItems : { false, true })
+	{
+		for (int32 Index = 0; Index < Locations.Num(); ++Index)
+		{
+			if (ExtraItemFlags[Index] != bPicksExtraItems)
+			{
+				continue;
+			}
+			bool bIsNameTaken = false;
+			TakenNames.Add(GetItemName(Locations[Index]), &bIsNameTaken);
+			PickedFlags[Index] = !bIsNameTaken;
+		}
+	}
+	TArray<RowHandle> PickedLocations;
+	for (int32 Index = 0; Index < Locations.Num(); ++Index)
+	{
+		if (PickedFlags[Index])
+		{
+			PickedLocations.Add(Locations[Index]);
+		}
+	}
+	return PickedLocations;
 }
 
 int32 SNavigableContentView::FindHistoryIndex(int32 Direction) const
@@ -5550,7 +5712,7 @@ FText SNavigableContentView::GetCrumbLabel(UE::Editor::DataStorage::RowHandle Ro
 
 UE::Editor::DataStorage::RowHandle SNavigableContentView::FindCrumbRow(FStringView Path) const
 {
-	// Two locations of one name in one location, such as a child and an extra item, share a path, which FindItemByPath resolves to one
+	// Two locations of one name in one location, such as a child and an extra item, share a path, which FindLocationByPath resolves to one
 	// of them. The breadcrumb shows the path of the current folder, so its rows go first
 	if (!CurrentFolders.IsEmpty())
 	{
@@ -5562,7 +5724,7 @@ UE::Editor::DataStorage::RowHandle SNavigableContentView::FindCrumbRow(FStringVi
 			}
 		}
 	}
-	return FindItemByPath(Path);
+	return FindLocationByPath(Path);
 }
 
 FText SNavigableContentView::GetRootDisplayName() const

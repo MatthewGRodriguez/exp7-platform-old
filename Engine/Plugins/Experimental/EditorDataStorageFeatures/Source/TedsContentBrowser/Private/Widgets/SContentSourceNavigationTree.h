@@ -5,6 +5,7 @@
 
 #include "CollectionManagerTypes.h"
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "DataStorage/Handles.h"
 #include "Delegates/IDelegateInstance.h"
@@ -41,6 +42,18 @@ namespace UE::Editor::DataStorage
 namespace TedsContentBrowser::Private
 {
 	class FSourcesTreeHierarchyData;
+
+	/**
+	 * The locations which the navigation tree shows as another location of their path, such as an extra location of the name of a child
+	 * location. The tree shows the children of both below the shown location
+	 */
+	struct FMergedTreeLocations
+	{
+		/** The location which the tree shows in place of each merged location */
+		TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle> ShownLocations;
+		/** The merged locations of each location which the tree shows in their place */
+		TMultiMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle> ByShownLocation;
+	};
 
 	/**
 	 * The navigation tree of SNavigableContentView, in the sources panel: one tree with a heading for each section, the favorites, the
@@ -229,6 +242,8 @@ namespace TedsContentBrowser::Private
 		TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle> ExtraLocationParents;
 		// The rows of ExtraLocationRowsNode with FReadOnlyNavigableRowTag, which show in the read-only section
 		TSet<UE::Editor::DataStorage::RowHandle> ReadOnlyExtraLocations;
+		// The locations which share their path with another location of their shown parent, which the tree shows in their place
+		TSharedRef<FMergedTreeLocations> MergedLocations = MakeShared<FMergedTreeLocations>();
 
 		// The collection rows by container, each container heading before its collections, then by name
 		TSharedRef<TArray<UE::Editor::DataStorage::RowHandle>> CollectionOrder = MakeShared<TArray<UE::Editor::DataStorage::RowHandle>>();

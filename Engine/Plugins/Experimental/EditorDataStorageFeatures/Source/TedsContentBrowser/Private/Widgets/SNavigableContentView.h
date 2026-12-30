@@ -219,23 +219,32 @@ public:
 	// The path of Folder in SearchedFolderPaths, which it adds with the folders above it. Unset for a folder below no root
 	TOptional<FString> FindSearchedFolderPath(UE::Editor::DataStorage::RowHandle Folder, int32 Depth) const;
 
-	// Returns the row at Path, a path such as GetItemPath returns, by a walk from the root through the child rows with each name. Of a
-	// folder and an item with the same name, the walk takes the folder, unless LastNameKind is Item. Of the locations at Path, else of the
-	// items at Path, PickListedRow picks one. InvalidRowHandle when the view lists no row at Path
-	UE::Editor::DataStorage::RowHandle FindItemByPath(FStringView Path,
-		TedsContentBrowser::Private::EChildRowKind LastNameKind = TedsContentBrowser::Private::EChildRowKind::FolderFirst) const;
+	// Returns the location at Path, a path such as GetItemPath returns, by a walk from the root through the child locations with each name.
+	// Of two locations at Path, PickListedRow picks one, as they are one location for the user. InvalidRowHandle when the view lists no
+	// location at Path
+	UE::Editor::DataStorage::RowHandle FindLocationByPath(FStringView Path) const;
 
-	// Returns each row at Path of the walk of FindItemByPath, also a row which the view does not list
+	// Returns Locations, each followed by the other locations of its path which the view lists, such as a child and an extra location of
+	// one name
+	TArray<UE::Editor::DataStorage::RowHandle> AddLocationsOfSamePaths(TConstArrayView<UE::Editor::DataStorage::RowHandle> Locations) const;
+
+	// Returns each row at Path of a walk from the root through the child rows with each name, also a row which the view does not list. Of
+	// a location and an item with the same name, the walk takes the location, unless LastNameKind is Item
 	TArray<UE::Editor::DataStorage::RowHandle> FindRowsByPath(FStringView Path,
 		TedsContentBrowser::Private::EChildRowKind LastNameKind = TedsContentBrowser::Private::EChildRowKind::FolderFirst) const;
 
-	// Goes to the row at Path, as BrowseToRow. For a hidden location at Path, goes to the deepest location above it which the navigation
-	// tree lists. Does nothing when no row is at Path
+	// Returns each item at Path which IsListedAndNotExcluded accepts, from the walk of FindRowsByPath, with no location
+	TArray<UE::Editor::DataStorage::RowHandle> FindListedItemsByPath(FStringView Path) const;
+
+	// Goes to the location at Path, else to the items of FindListedItemsByPath, as BrowseToRows. A Path with a final '/' names only a
+	// location. For a hidden location at Path, goes to the deepest location above it which the navigation tree lists. Does nothing when no
+	// row is at Path
 	void NavigateToPath(FStringView Path);
 
-	// Goes to Row when it is a folder, or to the folder of Row with Row selected, after TurnOffFiltersHidingRows for Row. Does nothing
-	// for a row other than the root which IsListedInFolder rejects, such as a folder with FHideRowFromUITag
-	void BrowseToRow(UE::Editor::DataStorage::RowHandle Row);
+	// Goes to the first location of Rows, else to the locations of the items of Rows with each item selected, after
+	// TurnOffFiltersHidingRows for them. Skips each row other than the root which IsListedAndNotExcluded rejects, such as a location with
+	// FHideRowFromUITag
+	void BrowseToRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows);
 
 	// Clears the search text if it hides one of Rows, and turns off each badge which hides one of them, so the table viewer lists
 	// them, as SContentBrowser clears its filters before it selects an asset
@@ -430,8 +439,9 @@ public:
 	// Returns the location of each item of FindExtraItems of the hierarchy below RootLocation
 	const TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle>& GetExtraItemLocations() const;
 
-	// Returns true if Row has a navigable child row with no FHideRowFromUITag, as the navigation tree shows
-	bool HasNavigableChildRows(UE::Editor::DataStorage::RowHandle Row) const;
+	// Returns the child rows of Row and of the other locations of its path which IsListedLocation accepts, one for each name with its case:
+	// the first child of the navigation hierarchy with that name, else the first extra item with that name
+	TArray<UE::Editor::DataStorage::RowHandle> GetChildLocations(UE::Editor::DataStorage::RowHandle Row) const;
 
 	// Returns the rows which the table viewer shows, in the order of the table viewer
 	UE::Editor::DataStorage::FRowHandleArrayView GetShownRows() const;
@@ -445,7 +455,8 @@ public:
 	// Returns the name of the given row, or GetRootDisplayName for RootLocation
 	FText GetCrumbLabel(UE::Editor::DataStorage::RowHandle Row) const;
 
-	// Returns the row of the breadcrumb at Path: the row of the path of the current folder with the path Path, else FindItemByPath of Path
+	// Returns the row of the breadcrumb at Path: the row of the path of the current folder with the path Path, else FindLocationByPath of
+	// Path
 	UE::Editor::DataStorage::RowHandle FindCrumbRow(FStringView Path) const;
 
 	// Returns the first folder of each entry of the navigation history, the latest first, each folder once
@@ -475,6 +486,9 @@ public:
 	// Favorites list show it
 	bool IsListedAndNotExcluded(UE::Editor::DataStorage::RowHandle Row) const;
 
+	// Returns true if Row is navigable and IsListedAndNotExcluded accepts it
+	bool IsListedLocation(UE::Editor::DataStorage::RowHandle Row) const;
+
 	// Returns the first row of Rows which IsListedAndNotExcluded accepts, a row of the navigation hierarchy before an extra item. Rows are
 	// rows of one path, such as a child and an extra item of one name, which a content source can give. InvalidRowHandle when the view
 	// lists none
@@ -489,8 +503,8 @@ public:
 
 	bool IsFavorite(UE::Editor::DataStorage::RowHandle Row) const;
 
-	// Adds Row to the favorites of the content source, or removes it when it is a favorite. Does nothing for the root and for a row
-	// outside the navigation tree
+	// Adds Row to the favorites of the content source, or removes it when it is a favorite. Does nothing for a row which CanBeFavorites
+	// rejects, such as an item or the root
 	void ToggleFavorite(UE::Editor::DataStorage::RowHandle Row);
 
 	// Whether the user can add Rows to the favorites: folders only, as items go in palettes
@@ -871,9 +885,10 @@ private:
 	// path
 	FString GetItemPathKey(UE::Editor::DataStorage::RowHandle Row) const;
 
-	// Returns the current row of each item of Rows, with PathKeys as the path keys of Rows: the same row while its path key is the same,
-	// else the row which PickListedRow picks of the rows of its path key once the row is gone. Returns an empty array when the item of one
-	// of Rows is gone or lives under another path key
+	// Returns the current row of each item of Rows, with PathKeys as the path keys of Rows: the same row while its path key is the same.
+	// Once every row of a path key is gone, returns each row of that path key which IsListedAndNotExcluded accepts, when their number is
+	// the number of rows of that path key in Rows. Returns an empty array when one of Rows lives under another path key, when a row is gone
+	// while another row of its path key still exists, or when the numbers differ
 	TArray<UE::Editor::DataStorage::RowHandle> ResolveRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows, TConstArrayView<FString> PathKeys) const;
 
 	// Returns the rows of Keys from GetItemPathKey, each a folder or an item as its key says, with the case of its key. A key which two

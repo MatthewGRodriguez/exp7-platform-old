@@ -14,6 +14,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Internationalization/LocKeyFuncs.h"
 #include "Misc/Optional.h"
 #include "SNavigableContentView.h"
 #include "Styling/AppStyle.h"
@@ -251,12 +252,24 @@ namespace TedsContentBrowser::Private
 		}
 	}
 
+	FString MakeItemPathText(const SNavigableContentView& View, UE::Editor::DataStorage::RowHandle Row)
+	{
+		FString Path = View.GetItemPath(Row);
+		// A location and an item can share a path, so the path of a location ends with a '/', as the path key of a location. The root is
+		// "/" already
+		if (!Path.IsEmpty() && View.IsNavigableRow(Row) && !Path.EndsWith(TEXT("/")))
+		{
+			Path.AppendChar(TEXT('/'));
+		}
+		return Path;
+	}
+
 	FString MakeItemPathsText(const SNavigableContentView& View, TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)
 	{
 		TArray<FString> Paths;
 		for (const UE::Editor::DataStorage::RowHandle Row : Rows)
 		{
-			FString Path = View.GetItemPath(Row);
+			FString Path = MakeItemPathText(View, Row);
 			if (!Path.IsEmpty())
 			{
 				Paths.Add(MoveTemp(Path));
@@ -273,24 +286,66 @@ namespace TedsContentBrowser::Private
 		{
 			return;
 		}
+		TArray<FString> Lines;
+		Text.ParseIntoArrayLines(Lines);
+		// The item paths of Lines in their order, each once, and the number of lines of each, with its case. A location path ends with a
+		// '/', and only items are pasted
 		TArray<FString> Paths;
-		Text.ParseIntoArrayLines(Paths);
+		TMap<FString, int32, FDefaultSetAllocator, FLocKeyMapFuncs<int32>> LineCounts;
+		TArray<FText> Reasons;
+		TArray<FString> LocationPaths;
+		for (FString& Line : Lines)
+		{
+			if (Line.EndsWith(TEXT("/")))
+			{
+				LocationPaths.AddUnique(MoveTemp(Line));
+				continue;
+			}
+			int32& LineCount = LineCounts.FindOrAdd(Line);
+			if (LineCount == 0)
+			{
+				Paths.Add(MoveTemp(Line));
+			}
+			++LineCount;
+		}
+		// One notification for each kind of skip, which lists the paths, so a long text shows no flood of notifications
+		if (!LocationPaths.IsEmpty())
+		{
+			Reasons.Add(FText::Format(LOCTEXT("PastedLocationError", "Paste copies items only, so it skips the copied {0}|plural(one=location,other=locations) {1}."),
+				LocationPaths.Num(), FText::FromString(FString::Join(LocationPaths, TEXT(", ")))));
+		}
+		TArray<FString> MissingPaths;
 		TArray<RowHandle> Rows;
-		TSet<RowHandle> FoundRows;
 		for (const FString& Path : Paths)
 		{
-			// FindItemByPath also finds an item with another case, which is another item in a content source with case-sensitive names
-			const RowHandle Row = View.FindItemByPath(Path);
-			if (Row != InvalidRowHandle && View.GetItemPath(Row).Equals(Path, ESearchCase::CaseSensitive))
+			// FindListedItemsByPath also finds an item with another case, which is another item in a content source with case-sensitive names
+			const TArray<RowHandle> PathRows = View.FindListedItemsByPath(Path).FilterByPredicate([&View, &Path](RowHandle Row)
 			{
-				bool bIsFound = false;
-				FoundRows.Add(Row, &bIsFound);
-				if (!bIsFound)
-				{
-					Rows.Add(Row);
-				}
+				return View.GetItemPath(Row).Equals(Path, ESearchCase::CaseSensitive);
+			});
+			// Each item of one path copies the same line, so the lines of a path stand for all its items, or for none when their number
+			// differs. Known limitation: after a copy of two items of one path, the delete of one of them and the add of another item at that
+			// path, the lines stand for the new item too
+			if (PathRows.IsEmpty())
+			{
+				MissingPaths.Add(Path);
+				continue;
 			}
+			const int32 LineCount = LineCounts.FindChecked(Path);
+			if (PathRows.Num() != LineCount)
+			{
+				Reasons.Add(FText::Format(LOCTEXT("PastedPathCountError", "Cannot paste {0}: {1} {1}|plural(one=item has,other=items have) this path, and the copied text names it {2} {2}|plural(one=time,other=times)."),
+					FText::FromString(Path), PathRows.Num(), LineCount));
+				continue;
+			}
+			Rows.Append(PathRows);
 		}
+		if (!MissingPaths.IsEmpty())
+		{
+			Reasons.Add(FText::Format(LOCTEXT("PastedMissingPathError", "Cannot paste {1}: no item has {0}|plural(one=this path,other=these paths)."),
+				MissingPaths.Num(), FText::FromString(FString::Join(MissingPaths, TEXT(", ")))));
+		}
+		ItemEdits::NotifyEditErrors(Reasons);
 		if (Rows.IsEmpty())
 		{
 			return;

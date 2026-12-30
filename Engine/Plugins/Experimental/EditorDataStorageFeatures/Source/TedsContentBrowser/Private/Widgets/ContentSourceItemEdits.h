@@ -44,13 +44,16 @@ namespace TedsContentBrowser::Private
 	 */
 	void RenameItem(SNavigableContentView& View, UE::Editor::DataStorage::RowHandle Row, const FString& Name);
 
-	/** Returns the path of each of Rows which has one, one path on each line */
+	/** Returns the path of Row, with a final '/' for a location, or empty for a row with no path */
+	FString MakeItemPathText(const SNavigableContentView& View, UE::Editor::DataStorage::RowHandle Row);
+
+	/** Returns MakeItemPathText of each of Rows which has a path, one path on each line */
 	FString MakeItemPathsText(const SNavigableContentView& View, TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows);
 
 	/**
-	 * Copies the items at the paths of Text, one path on each line, into the first current location of View. Of items which share a path,
-	 * SNavigableContentView::FindItemByPath picks one. Shows in a notification the reason of each item which the content source cannot copy
-	 * there
+	 * Copies the items at the paths of Text, one path on each line, into the first current location of View. Skips a line with a final '/',
+	 * the path of a location. Copies the items which share a path only when Text has that path once for each of them. Shows in a
+	 * notification each skipped path, with a path which no item has, and the reason of each item which the content source cannot copy there
 	 */
 	void PasteItemPaths(const SNavigableContentView& View, const FString& Text);
 
