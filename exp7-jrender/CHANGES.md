@@ -1322,3 +1322,8 @@
 ## 2026-12-29 — exp7-composer-mcp 0.14.0: a split makes a page for each state (tests)
 
 - `tests/layer-composer-mcp.mjs`: `split_box` with states, in a layout with pages and without, what it refuses, Undo; and among the random changes.
+
+## 2026-12-29 — exp7-platform 1.8.228 and exp7-composer-mcp 0.15.0: states of a group (tests)
+
+- `tests/layer-composer-mcp.mjs`: states made, named, briefed, filled, switched in Preview, taken away and undone; by a split too; and among the random changes.
+- `tests/layer-layouts.mjs`: an app's groups with states, what is shown, and what its boxes hear.
