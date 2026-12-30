@@ -613,6 +613,12 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-30 08:35 CT, Claude (a card game made in the composer)
+
+- `exp7-composer-mcp/examples/commander` is the game Matthew asked for in the composer: four players at a table in the Commander format, one person or two. Real Magic cards may not be
+  used in another game, so the names and pictures are Arcmage's (CC BY-SA 4.0, credited on each card and in Credits); what the cards do is the game's own.
+- A page of an app can't fetch anything, and one box holds at most 1 MiB, so pictures go in boxes of their own that send them to the box that needs them (`exp7.send`).
+
 ### 2026-12-30 02:12 CT, Claude (exp7-platform 1.8.231, exp7-composer-mcp 0.20.0: one app with another)
 
 - One app owns its data; others read what it lends and ask for what it offers (`exp7.lend`, `exp7.offer`, `exp7.app`). `examples/todo` owns a list, `examples/day` plans the day from it
