@@ -244,6 +244,7 @@ Verified by `git fetch origin main`, `release.json` on tip, and file SHA.
 | **1.8.229** | | From the review of 2026-12-30: a box of a layout app that is out of sight (another page or state) does not paint; what it asks to do at the next frame waits till it is seen. All else in it goes on. Language 15, no Rust change. |
 | **1.8.230** | | Step 2 of the plan Matthew agreed on 2026-12-30: what is built in a box of a layout app can ask the platform's planner (`exp7.ask('schedule', x)`, block `layout-planner`, `exp7-composer-mcp/screen/planner.js` word for word). Language 15, no Rust change. |
 | **1.8.231** | | Layout apps work with each other: the owner of the data lends keys and offers functions, and runs out of sight beside the app that uses it (`exp7.lend`, `exp7.offer`, `exp7.app`; `uses` in the app's file). A field's text reaches an app that reads it only on a press. Language 15, no Rust change. |
+| **1.8.232** | | An app made in the composer can have a circuit of its own: `circuit` in its file, called from a box with `exp7.ask('circuit', { call, with, atlas })`, which gives `{ value }` or `{ why }` and changes nothing. Language 15, no Rust change. |
 
 The 9 Nov 2026 overlay packet is recorded in [design/overlay-view-store.md](./design/overlay-view-store.md). Shell 1.8.28 plays it as the Fish app. Shell 1.8.29 plays the Lumen page the same way.
 

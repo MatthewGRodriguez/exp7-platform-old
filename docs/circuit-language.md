@@ -2609,9 +2609,9 @@ prompt has to be copied into the agent again for it to know. No Rust change.
 ### Layout apps (1.8.219)
 
 A layout made in the composer's MCP App (`exp7-composer-mcp`) runs as an app of the person's own, beside the apps made from views.
-It has no circuit: its boxes are built pages, and they share data through `exp7` (`exp7-composer-mcp/README.md` has the calls).
+Its boxes are built pages, and it can have one circuit of its own (1.8.232); they share data through `exp7` (`exp7-composer-mcp/README.md` has the calls).
 
-- **The file.** `finish_layout` writes `ID.exp7-app.json`: `{ format: "exp7-layout-app/1", id, name, board, pages?, shape?, groups?, boxes }`, each box
+- **The file.** `finish_layout` writes `ID.exp7-app.json`: `{ format: "exp7-layout-app/1", id, name, board, pages?, shape?, groups?, uses?, circuit?, boxes }`, each box
   `{ id, name, box, depth, group?, page?, kind, content }`. No brief, reference image or shared data is in it. Add an app from the
   composer (account menu) reads it whole, or not at all, and writes `layouts/ID.json` in the data repo, over the one of that id.
 - **Reading.** Each sync reads the folder as it does `apps/`. A file whose own fields fail is no app; a box that fails is left out
@@ -2637,6 +2637,11 @@ It has no circuit: its boxes are built pages, and they share data through `exp7`
   other app lends (`exp7.lend`), `ask(name, value)` for what it offers (`exp7.offer`). The first time, the shell runs that app out of sight beside the open one (`layoutOther`), with its own
   data, kept and sent as when it is open (`layoutRuns`); leaving the open app stops it, and the next app reads its data after it is kept (`LA.left`). It is not started when it has no
   data on this computer, and it reaches no third app. What can't be done is answered with `{ why }`. The code between them is the composer's `screen/apps.js`, word for word.
+- **Its own circuit (1.8.232).** An app's file may hold one circuit (`circuit`, its text, 262,144 characters at most): the rules and sums all of its boxes share. A box calls a `<computes>` or
+  `<reads>` function of it with `exp7.ask('circuit', { call, with, atlas })`: `with` is its parameters by name and `atlas` what it reads as `Atlas`, both given by the box. The answer is `{ value }`, or
+  `{ why }` with the line that failed. It is `Exp7Lang.score`: nothing is changed, so a box keeps what it wants kept with `exp7.set`, and a `<transacts>` handler has nobody to fire it. It owns no part of
+  an atlas and uses no other circuit. A declaration that is wrong is left out alone when it loads. The bounds are the language's (200,000 steps a call); 104 made-up items of 4 choices each, with 1,826
+  dated amounts over 60 months, take one call and about 0.12 s in Node on a cloud machine. The composer's server answers the same, with the same code (`screen/planner.js`).
 - **A low window (1.8.227).** In a window lower than the artboard, that rule makes boxes one under another down the middle meet or vanish. On a page
   where two boxes that are apart on the artboard would meet, or one would have less than half its share of the height, every box has its share of
   the height instead (`y` and `h` by the window's height over the artboard's), and a unit is smaller, 0.7 of what it was at the least.

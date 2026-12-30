@@ -51,13 +51,15 @@ export interface Built { kind: Kind; file: string; ask: string }
  * errors: what failed in the file built for a box when the composer ran it */
 /* what is in a finished app: its boxes, the pieces inside them, what was left out or is older than its brief, and the other apps it works with */
 export interface Finished { boxes: string[]; pieces: string[]; left: string[]; older: string[]; uses: string[] }
-export interface Read { layout: Layout; failed: Failed[]; rev: string; asks: Record<string, string>; results: Record<string, Built>; changes: Record<string, string[]>; errors: Record<string, string[]>; taken: string[] }
+/* circuit: true when the layout has one of its own (circuit.txt) */
+export interface Read { circuit?: true; layout: Layout; failed: Failed[]; rev: string; asks: Record<string, string>; results: Record<string, Built>; changes: Record<string, string[]>; errors: Record<string, string[]>; taken: string[] }
 const ERRORS = 'exp7-composer-errors/1';
 /* as the platform reads an app: what is in one box is at most this long */
 const MAX_IN_APP = 1398104;
 /* bound driven, as screen/link.js has them: a name is at most 80 characters, and all of a layout's shared data at most 1 MiB as
  * JSON; the file, laid out on lines and in UTF-8, at most 16 */
 export const APP_FORMAT = 'exp7-layout-app/1', MAX_APP = 8 * 1048576;
+export const MAX_CIRCUIT = 262144;
 export const DATA_FORMAT = 'exp7-composer-data/1', MAX_DATA = 1048576, MAX_FILE_DATA = 16 * MAX_DATA;
 const KEY = /^[A-Za-z][A-Za-z0-9_.]{0,79}$/;
 /* passed: the entries of the file's list that passed, as the file has them */
@@ -221,7 +223,19 @@ export class Layouts {
     const mine = new Set([...L.boxes.flatMap(b => [b.id, ...(b.from ? [b.from.box] : [])]), ...(L.groups || []).flatMap(g => g.from ? [g.from.box] : [])]), results = Object.fromEntries(Object.entries(all).filter(([k]) => mine.has(k)));
     L.boxes.forEach(b => { const e = Object.hasOwn(results, b.id) ? this.errors(l.value.folder, b.id, results[b.id].file) : []; if (e.length) errors[b.id] = e; });
     c.value.layout.boxes.forEach(b => { asks[b.id] = askOf(b, c.value.layout); const w = Object.hasOwn(results, b.id) ? waiting(b, c.value.layout, results[b.id].ask) : null; if (w) changes[b.id] = w; });
-    return { ok: true, value: { layout: c.value.layout, failed: c.value.failed, rev: l.value.rev, asks, results, changes, errors, taken: Object.keys(all).filter(k => !mine.has(k)) } };
+    const own = this.circuit(id);
+    return { ok: true, value: { layout: c.value.layout, failed: c.value.failed, rev: l.value.rev, asks, results, changes, errors, taken: Object.keys(all).filter(k => !mine.has(k)), ...(own.ok && own.value ? { circuit: true as const } : {}) } };
+  }
+  /* circuit(id) -> the layout's own circuit, circuit.txt in its folder, or '' when it has none. writeCircuit: over it; an empty text takes it away */
+  circuit(id: string): Result<string> {
+    const f = this.folder(id); if (!f.ok) return f; const at = path.join(f.value, 'circuit.txt'), st = fs.lstatSync(at, { throwIfNoEntry: false });
+    if (!st) return { ok: true, value: '' }; if (!st.isFile() || st.size > 4 * MAX_CIRCUIT) return fail('the circuit of ' + id + ' is not a plain file of at most ' + MAX_CIRCUIT + ' characters');
+    const text = fs.readFileSync(at, 'utf8'); return text.length > MAX_CIRCUIT ? fail('the circuit of ' + id + ' is over ' + MAX_CIRCUIT + ' characters') : { ok: true, value: text.trim() ? text : '' };
+  }
+  writeCircuit(id: string, text: string): Result<null> {
+    const l = this.read(id); if (!l.ok) return l; const f = this.folder(id); if (!f.ok) return f; if (text.length > MAX_CIRCUIT) return fail('a circuit is at most ' + MAX_CIRCUIT + ' characters');
+    if (!text.trim()) { fs.rmSync(path.join(f.value, 'circuit.txt'), { force: true }); return { ok: true, value: null }; }
+    const w = atomicWrite(f.value, 'circuit.txt', text); return w ? fail(w) : { ok: true, value: null };
   }
 
   /* write(layout, rev) -> the layout as read back; it must pass whole (no failed box) to be written, over the file that rev
@@ -406,7 +420,8 @@ export class Layouts {
     const stated = (layout.groups || []).filter(g => g.states).map(g => ({ id: g.id, states: g.states!.map(s => s.id) }));
     const uses = [...new Set(boxes.flatMap(b => b.kind === 'html' ? apps().uses(b.content as string) : []))];
     if (uses.includes(id)) return fail('not finished: a box of ' + id + ' asks its own app with exp7.app: its boxes share data as they are'); if (uses.length > apps().MOST) return fail('not finished: it works with ' + uses.length + ' other apps, and ' + apps().MOST + ' is the most');
-    const text = JSON.stringify({ format: APP_FORMAT, id, name: layout.name, board: layout.board, ...(layout.pages ? { pages: layout.pages } : {}), ...(layout.shape ? { shape: layout.shape } : {}), ...(stated.length ? { groups: stated } : {}), ...(uses.length ? { uses } : {}), boxes }, null, 1) + '\n';
+    const own = this.circuit(id); if (!own.ok) return fail('not finished: ' + own.why);
+    const text = JSON.stringify({ format: APP_FORMAT, id, name: layout.name, board: layout.board, ...(layout.pages ? { pages: layout.pages } : {}), ...(layout.shape ? { shape: layout.shape } : {}), ...(stated.length ? { groups: stated } : {}), ...(uses.length ? { uses } : {}), ...(own.value ? { circuit: own.value } : {}), boxes }, null, 1) + '\n';
     if (Buffer.byteLength(text) > MAX_APP) return fail('the app would be over ' + MAX_APP + ' bytes');
     return { ok: true, value: { text, boxes: boxes.map(b => b.id as string), pieces: inside, left, older, uses } };
   }

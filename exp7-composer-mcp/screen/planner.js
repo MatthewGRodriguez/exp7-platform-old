@@ -1,5 +1,6 @@
-/* Exp7Planner: what a built box can ask Exp7 itself (exp7.ask in link.js). One thing so far: schedule, the platform's own planner (FindSchedule, in the circuit language).
- *   ask(L, F, what, x) -> the answer, or { why }. L, F: Exp7Lang and Exp7Fail, ready
+/* Exp7Planner: what a built box can ask Exp7 itself (exp7.ask in link.js). Two things: schedule, the platform's own planner (FindSchedule, in the circuit language), and circuit, a function of the app's own circuit.
+ *   ask(L, F, what, x, src) -> the answer, or { why }. L, F: Exp7Lang and Exp7Fail, ready; src: the app's circuit, or undefined when it has none
+ *   read(L, F, src) -> { calls, invalid } of a circuit, or { why }: what can be called, each as { name, params, result }, and what is wrong in it, each as a line of text
  * The platform answers its apps with it, and the composer's server the boxes that are being built, both with the circuit language of the platform's lean file, so a
  * box gets the same answer in both. This file is in the lean word for word (block layout-planner).
  *   schedule { slots, jobs, free, early?, effort?, seed? } -> { jobs: { id: { start, end, choice } | { skipped: true } }, given: ranks given up }
@@ -12,7 +13,11 @@
  *       skip: what it costs to leave it out, when it may be (not for a job that others come after); without it a job that can't be fitted leaves no schedule at all
  *     early: true: each job then starts as early as it can with the rest where they are; the search itself does not care when, inside a window. One with a pin, or found where it was, stays
  *     It gives up as little rank as it can, then moves as few jobs as it can. It is a search: effort 1 to 10 (1) looks longer. The same question has the same answer.
- * Strict fail: a question that is not one is answered with why, and nothing is guessed. Bound driven: 200 jobs, 16 choices of one, 5000 slots, 50 of free. */
+ *   circuit { call, with?, atlas? } -> { value }
+ *     call: a <computes> or <reads> function of the app's circuit (M.F for a <public> one of a module); with: { its parameters by name }; atlas: what the circuit reads as Atlas
+ *     It works an answer out and changes nothing: the box keeps what it wants kept with exp7.set. A whole number does for a float; an int takes nothing else
+ * Strict fail: a question that is not one is answered with why, and nothing is guessed. Bound driven: 200 jobs, 16 choices of one, 5000 slots, 50 of free;
+ * a circuit of 256 KiB, and the language's own bounds for each call (200,000 steps). */
 (function (root) {
   'use strict';
   var SRC = 'need := struct{of:string, choices:[]int}\nchoice := struct{rank:int, miss:int, length:int, uses:[string]int, needs:[]need}\nwindow := struct{from:int, to:int}\nplace := struct{choice:int, start:int}\njob := struct{choices:[]choice, after:[]string, windows:[]window, only:?int, pin:?int, was:?place}\nspot := struct{job:string, choice:int, start:int}\nGo(Jobs:[string]job, Free:[string][]int, Seed:int, Changes:int)<computes><decides>:[]spot =\n  R := FindSchedule[Jobs, Free, Seed, Changes]\n  for (K : Keys(Jobs), P := R[K]) { spot{job := K, choice := P(0), start := P(1)} }\n';
@@ -88,6 +93,28 @@
     a.forEach(function (s) { var o = q.jobs[s.job].choices[s.choice], out = x.jobs[s.job].skip !== undefined && s.choice === q.jobs[s.job].choices.length - 1; given += o.rank; jobs[s.job] = out ? { skipped: true } : { start: s.start, end: s.start + o.length, choice: s.choice }; });
     return { jobs: jobs, given: given };
   }
-  function ask(L, F, what, x) { return what === 'schedule' ? schedule(L, F, x) : { why: 'there is no ' + String(what).slice(0, 40) + ' to ask' }; }
-  root.Exp7Planner = Object.freeze({ ask: ask });
+  /* the app's own circuit, loaded once for each text: the last few, as an app may run beside another */
+  var MAX_CIRCUIT = 262144, KEPT = 4, own1 = new WeakMap();
+  function loaded(L, F, src) {
+    if (typeof src !== 'string' || !src.trim()) return { why: 'this app has no circuit' }; if (src.length > MAX_CIRCUIT) return { why: 'a circuit is at most ' + MAX_CIRCUIT + ' characters' };
+    var all = own1.get(L); if (!all) own1.set(L, all = []);
+    var at = all.filter(function (k) { return k.src === src; })[0]; if (at) return at;
+    var why = 'the circuit did not load', c = F.context('app-circuit', function () { return L.load('app', src, [], [], []); }, function (f) { why = f.detail || why; }); if (c === F.FAIL) return { why: why };
+    at = { src: src, c: c }; all.unshift(at); all.length = Math.min(all.length, KEPT); return at;
+  }
+  function callable(d) { return d.kind === 'function' && (d.effects.indexOf('computes') >= 0 || d.effects.indexOf('reads') >= 0) && d.effects.indexOf('suspends') < 0; }
+  function read(L, F, src) {
+    var k = loaded(L, F, src); if (k.why) return k;
+    return { calls: k.c.decls.filter(callable).map(function (d) { var p = {}; d.params.forEach(function (n, i) { p[n] = d.types[i]; }); (d.named || []).forEach(function (n, i) { p[n] = d.named_types[i]; }); return { name: d.name, params: p, result: d.result }; }),
+      invalid: k.c.invalid.map(function (b) { return 'line ' + b.line + ', col ' + b.col + (b.name ? ', ' + b.name : '') + ': ' + b.code + ', ' + b.detail; }) };
+  }
+  function circuit(L, F, x, src) {
+    if (!rec(x) || typeof x.call !== 'string') return { why: 'a circuit is asked with { call, with, atlas }' }; var odd = only(x, ['call', 'with', 'atlas']); if (odd) return { why: 'a circuit\'s question has no ' + odd };
+    if (x.with !== undefined && !rec(x.with)) return { why: 'with is { parameter: value }' }; if (x.atlas !== undefined && !rec(x.atlas)) return { why: 'atlas is { part: value }' };
+    var k = loaded(L, F, src); if (k.why) return { why: k.why };
+    var why = 'it could not be worked out', v = F.context('app-circuit:' + x.call.slice(0, 80), function () { return L.score(k.c, x.call, x.with || {}, x.atlas || {}); }, function (f) { why = f.detail || why; });
+    return v === F.FAIL ? { why: x.call.slice(0, 80) + ': ' + why.replace('fault at line 0, col 0: UNKNOWN_SCORE, ', '') } : { value: v };
+  }
+  function ask(L, F, what, x, src) { return what === 'schedule' ? schedule(L, F, x) : what === 'circuit' ? circuit(L, F, x, src) : { why: 'there is no ' + String(what).slice(0, 40) + ' to ask' }; }
+  root.Exp7Planner = Object.freeze({ ask: ask, read: read, MOST: MAX_CIRCUIT });
 })(globalThis);

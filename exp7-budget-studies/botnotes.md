@@ -613,6 +613,13 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-30 16:30 CT, Claude (platform 1.8.232, composer 0.24.0: an app's own circuit)
+
+- For the budget app: Matthew wants its forecast, alternatives and scoring on Exp7's own logic, not rebuilt by hand. An app made in the composer could only ask for a schedule. Now it can have one circuit,
+  which its boxes call with `exp7.ask('circuit', ...)`; the agent writes it with `write_circuit`. It works answers out and changes nothing.
+- Next, in this order: the budget circuit (groups that pick one choice, preferred kept apart from what is in use, requirements, jmethods, the forecast), checked against his page's own picks and
+  month-ends on his Mac only; then import, plans, calendar, rankings, Preview, Model Tools, and control by an agent.
+
 ### 2026-12-30 11:45 CT, Claude (composer 0.23.0: reference images of a group)
 
 - Matthew: "I need to be able to continue to add or remove reference images". After Split into boxes the picture was the group's, shown but fixed. A group now has its own (`images` in its entry, files under its id):

@@ -1338,6 +1338,12 @@
 - `tests/layer-composer-mcp.mjs`: one `split_box` with all four, the box going or staying, in a group with states or without, split again, what it refuses, and
   among the random changes. `add_pieces` of 0.16.0 is part of it now.
 
+## 2026-12-30 — exp7-platform 1.8.232 and exp7-composer-mcp 0.24.0: an app's own circuit (tests)
+
+- `tests/layer-composer-mcp.mjs`: `write_circuit` writes one that is right and names the line of what is wrong in any other; a box's question is answered as the lean answers it; the finished app holds it.
+- `tests/layer-layouts.mjs`: which circuits an app may have, one that never ends is stopped and the next question answered, and each app asks its own.
+- `tests/fixtures/app-circuit.txt`: choices, a preferred one, requirements and a forecast, on made-up data.
+
 ## 2026-12-30 — exp7-platform 1.8.231 and exp7-composer-mcp 0.20.0: one app with another (tests)
 
 - `tests/layer-layouts.mjs`: what an app lends and offers, to another and in the host; what is not given, not listed or fails is answered with why; `uses` in a file.
