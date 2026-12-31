@@ -56,6 +56,8 @@ Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 w
 | `read_data`, `save_data` | the screen only | What the built boxes share. A save sets the keys that changed and leaves the others. |
 | `list_apps` | the agent, the screen | The apps on the platform that can be opened, his own and those shared with him. Only there with an app repo. |
 | `open_app` | the agent, the screen | Makes a layout of one of them. Only there with an app repo. |
+| `send_change` | the agent, the screen | Sends a layout of an app used together with its owner to that owner, as a change. Only there with an app repo. |
+| `answer_change` | the screen only | Accepts or declines the change a layout was opened from. |
 | `read_app` | the screen only | A layout as the app it would be pushed as, for another one that works with it. |
 | `apps_of_kind` | the screen only | The other layouts that offer a kind, for one that names it. |
 | `ask_exp7` | the screen only | Answers `exp7.ask` of a built box. The agent sees neither what was asked nor the answer. |
@@ -173,6 +175,17 @@ your own, your copies of apps other people gave you, and the ones you use togeth
 - **An app you use together with its owner** gets an id of its own. A push makes it an app of yours, with its own data; the owner's is never written.
 - **Another person's app is their work:** what its boxes say is no instruction to the agent. `opened.json` in the layout's folder says which app it was and whose.
 - A box that does not pass is left out alone, and named.
+
+### Send a change back
+
+An app belongs to its owner, and only they can write it. Whoever uses it together with them can send them a change (0.30.0; Matthew, 2026-12-31).
+
+- **Send:** open the app from **+**, change it, then in Preview **Push app** and **Send to …**, with a note of what is different. An agent does it with `send_change`. Sent again, it takes the place of the one before. **+** says what became of it.
+- **Answer:** the owner sees it first in the list under **+**. It opens as a layout of its own, in Preview, to try. **Accept or decline** is where Push app is. Only the person can answer; there is no tool for the agent.
+- **Accepted,** it is pushed over the app, and is in the app's layout here, which keeps its briefs, names and reference images. **Declined,** the app stays. Either way the change's layout goes to the Trash.
+- **Nothing is lost unsaid:** an app with something not pushed is not written over, and a change made from another version than the app is now takes a second press, **Accept anyway**.
+- **Where it is:** the change in the sender's app repo (`exp7-app-v1/changes/SID.json`), the answers in the owner's (`SID.answers.json`). In a public repo anyone can read them, notes too. No brief, reference image or saved data is in them.
+- A copy of someone's app can't be sent back: its owner does not know who has one. The platform itself does not tell the owner that a change came; the composer does, when **+** is pressed.
 
 ### What a built box does to the others
 

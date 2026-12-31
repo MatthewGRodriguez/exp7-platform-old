@@ -119,7 +119,7 @@
   function glance() { return st.phone && st.mode === 'inline' && st.modes.indexOf('fullscreen') >= 0; }
   function shape() {
     /* what is in the line at the bottom comes first: the artboard gets the height that is left */
-    $('changeThis').hidden = !st.preview || !here().some(function (b) { return Lk.own(st.results, b.id); }); $('changeThis').textContent = st.picking ? 'Cancel' : 'Change this'; $('changeThis').setAttribute('aria-pressed', String(st.picking)); realButton(); $('pushThis').hidden = !st.preview || st.picking || !st.platform || !st.layout.boxes.some(function (b) { return Lk.own(st.results, b.id); });
+    $('changeThis').hidden = !st.preview || !here().some(function (b) { return Lk.own(st.results, b.id); }); $('changeThis').textContent = st.picking ? 'Cancel' : 'Change this'; $('changeThis').setAttribute('aria-pressed', String(st.picking)); realButton(); $('pushThis').textContent = isChange() ? 'Accept or decline' : 'Push app'; $('pushThis').hidden = !st.preview || st.picking || !st.platform || !st.layout.boxes.some(function (b) { return Lk.own(st.results, b.id); });
     var full = st.mode === 'fullscreen', C = document.documentElement.classList, look = glance(), n = full ? st.inset : { top: 0, right: 0, bottom: 0, left: 0 }, v = window.visualViewport;
     /* the keyboard covers the page without making it smaller: what is left is the visual viewport's. While it is up, the field has the room */
     var keys = full && st.phone && !!v && window.innerHeight - v.height > 120, typing = keys && /^(INPUT|TEXTAREA)$/.test(document.activeElement ? document.activeElement.tagName : '');
@@ -135,7 +135,7 @@
     /* a phone's artboard has the height to itself: the numbers and the order go under the brief, in the sheet or the panel */
     if (inPanel !== ($('place').parentNode === $('panel'))) { if (inPanel) $('panel').appendChild($('place')); else $('left').insertBefore($('place'), $('openIt')); }
     $('place').hidden = !full || (inPanel && !selBoxes().length); $('groups').hidden = !full; $('sheetTop').hidden = !sheet; $('openIt').hidden = !look; $('dropIt').hidden = !full; $('dropIt').disabled = st.layouts.length < 2;
-    if (sheet) { var b = selBox(), g = selGroup(); $('sheetAdd').hidden = st.pushing; $('sheetName').textContent = st.pushing ? { app: 'Push app', new: 'New layout', drop: 'Delete layout' }[st.pushing] : b ? b.name : g ? g.name + (selState() ? ': ' + selState().name : ' (group)') : 'Page ' + (Md.pages(st.layout).indexOf(st.page) + 1); $('sheetIt').setAttribute('aria-expanded', String(st.up)); $('sheetIt').setAttribute('aria-label', $('sheetName').textContent + (st.up ? ': close' : ': name, brief and more')); $('sheetIcon').setAttribute('d', st.up ? 'M4 7l5 5 5-5' : 'M4 11l5-5 5 5'); }
+    if (sheet) { var b = selBox(), g = selGroup(); $('sheetAdd').hidden = st.pushing; $('sheetName').textContent = st.pushing ? { app: 'Push app', new: 'New layout', drop: 'Delete layout', answer: 'A change' }[st.pushing] : b ? b.name : g ? g.name + (selState() ? ': ' + selState().name : ' (group)') : 'Page ' + (Md.pages(st.layout).indexOf(st.page) + 1); $('sheetIt').setAttribute('aria-expanded', String(st.up)); $('sheetIt').setAttribute('aria-label', $('sheetName').textContent + (st.up ? ': close' : ': name, brief and more')); $('sheetIcon').setAttribute('d', st.up ? 'M4 7l5 5 5-5' : 'M4 11l5-5 5 5'); }
     $('panel').style.maxHeight = sheet && !typing ? Math.round(midH * 0.6) + 'px' : ''; $('panel').style.height = typing ? '100%' : '';
     var left = stacked || look || sheet ? W : full ? W - (st.phone ? Math.max(220, W - Math.round((midH - 32) * ratio) - 32) : W < WIDE ? PANEL : 320) : Math.min(W - PANEL, Math.max(180, Math.round((midH - 32) * ratio) + 32));
     $('left').style.width = left + 'px'; $('stage').style.flex = stacked || look ? 'none' : ''; $('stage').style.height = stacked || look ? Math.round(Math.min(look ? 420 : 480, (left - 32) / ratio + 32)) + 'px' : '';
@@ -442,7 +442,7 @@
     $('briefLabel').textContent = b ? 'Brief' : s ? 'Brief for ' + s.name + ': what it is, and when it shows' : g ? 'Brief for the whole group' : 'Brief for page ' + (Md.pages(st.layout).indexOf(st.page) + 1);
     if (b || g) fill($('boxName'), (b || s || g).name);
     fill($('brief'), b ? b.brief : s ? s.brief || '' : g ? g.brief || '' : Md.pageBrief(st.layout, st.page)); if (b || (g && !s)) images(b, g);
-    drawn(b); $('pushField').hidden = st.pushing !== 'app'; $('newField').hidden = st.pushing !== 'new'; $('dropField').hidden = st.pushing !== 'drop'; var bad = b ? failsOf(b) : []; $('fixField').hidden = !bad.length; $('fixWhy').textContent = bad.length ? 'It fails: ' + bad[0] : ''; var c = changing(); $('changeIt').hidden = !b || !Lk.own(st.results, b.id); $('changeField').hidden = !c; if (c) asked(c);
+    drawn(b); $('pushField').hidden = st.pushing !== 'app'; $('answerField').hidden = st.pushing !== 'answer'; $('newField').hidden = st.pushing !== 'new'; $('dropField').hidden = st.pushing !== 'drop'; var bad = b ? failsOf(b) : []; $('fixField').hidden = !bad.length; $('fixWhy').textContent = bad.length ? 'It fails: ' + bad[0] : ''; var c = changing(); $('changeIt').hidden = !b || !Lk.own(st.results, b.id); $('changeField').hidden = !c; if (c) asked(c);
   }
   /* drawn(b): which box draws this one: itself, or one it is a piece of. Asked only where another could */
   function drawn(b) {
@@ -512,21 +512,24 @@
   });
   $('newName').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); $('newGo').click(); } });
   /* ---- Open an app: the ones on the platform, his own and those shared with him, under New layout ---- */
-  function appSays(a) { return (a.how === 'own' ? 'Yours' + (a.people ? ', used together with ' + a.people.join(', ') : '') : a.how === 'copy' ? 'Your copy, from ' + a.by : 'By ' + a.by + ', used together') + (a.here ? '. Open in the composer already' : ''); }
+  function appSays(a) { return (a.how === 'own' ? 'Yours' + (a.people ? ', used together with ' + a.people.join(', ') : '') : a.how === 'copy' ? 'Your copy, from ' + a.by : 'By ' + a.by + ', used together') + (a.here ? '. Open in the composer already' : '') + (a.sent ? '. Your change: ' + { waiting: 'not answered yet', accepted: 'accepted', declined: 'declined' }[a.sent] : ''); }
   function appsIn() {
     $('appsField').hidden = !st.platform; if (!st.platform) return; var list = $('appsList'), note = $('appsNote'); list.replaceChildren(); note.textContent = 'Looking on the platform…';
     var asked = st.appsAsked = {};
     tool('list_apps', {}).then(function (r) {
       if (st.appsAsked !== asked) return; if (r.isError) { note.textContent = 'The apps could not be read: ' + text(r); return; } var v = r.structuredContent;
       note.textContent = [v.apps.length ? '' : 'There is no app on the platform yet.', v.left.length ? 'Could not be read: ' + v.left.join(', ') + '.' : ''].filter(Boolean).join(' ');
-      v.apps.forEach(function (a) { var b = button('', a.name, function () { appOpen(a); }), s = document.createElement('small'); s.textContent = appSays(a); b.appendChild(s); b.dataset.app = a.id; list.appendChild(b); });
+      /* changes that wait for an answer come first */
+      var turn = 0; v.apps.forEach(function (a) { var b = button('', a.name, function () { appOpen(a); }), s = document.createElement('small'); s.textContent = appSays(a); b.appendChild(s); b.dataset.app = a.id; list.appendChild(b);
+        (a.changes || []).forEach(function (c) { var d = button('', 'A change to ' + a.name + ' by ' + c.by, function () { appOpen(a, c.by); }), e = document.createElement('small'); e.textContent = (c.note || 'With no note') + (c.older ? ' (from an older version of the app)' : ''); d.appendChild(e); d.dataset.change = a.id + '/' + c.by; list.insertBefore(d, list.children[turn++] || null); }); });
     }, function (e) { if (st.appsAsked === asked) note.textContent = 'The apps could not be read: ' + e.message; });
   }
-  function appOpen(a) {
+  function appOpen(a, by) {
     if (busy()) return; var all = [].slice.call($('appsList').children); all.forEach(function (b) { b.disabled = true; }); say('Opening ' + a.name + '…');
-    tool('open_app', { app: a.id }).then(function (r) {
+    tool('open_app', by ? { app: a.id, by: by } : { app: a.id }).then(function (r) {
       all.forEach(function (b) { b.disabled = false; }); if (r.isError) { say('Not opened: ' + text(r), true); return; } if (busy()) return; var v = r.structuredContent; askOut(); st.typing = null; show(v.read); layouts();
-      say(v.was === 'here' ? a.name + ' was in the composer already: this is it, as you left it here.' : 'Opened ' + a.name + '. ' + (v.left.length ? 'Not opened: ' + v.left.map(function (f) { return f.box + ' (' + f.why + ')'; }).join(', ') + '. ' : '') + 'It has no briefs, since an app does not hold them.' + (a.how === 'together' ? ' Pushed, it is an app of your own; ' + a.by + '\'s stays as it is.' : ''), v.left.length > 0);
+      if (by) { st.preview = true; draw(); say('This is ' + a.name + ' as ' + by + ' would have it. Try it, then press Accept or decline.' + (v.left.length ? ' A part of it could not be opened, so it can only be declined.' : '')); return; }
+      say(v.was === 'here' ? a.name + ' was in the composer already: this is it, as you left it here.' : 'Opened ' + a.name + '. ' + (v.left.length ? 'Not opened: ' + v.left.map(function (f) { return f.box + ' (' + f.why + ')'; }).join(', ') + '. ' : '') + 'It has no briefs, since an app does not hold them.' + (a.how === 'together' ? ' Pushed, it is an app of your own; ' + a.by + '\'s stays as it is, but you can send your change there.' : ''), v.left.length > 0);
     }, function (e) { all.forEach(function (b) { b.disabled = false; }); say('Not opened: ' + e.message, true); });
   }
   /* ---- Delete layout: full screen only. It asks first, saying what goes; then the whole folder is in the Trash, and the layout beside it is open ---- */
@@ -546,11 +549,26 @@
   /* ---- Push app: the layout as it is built, put in the person's app repo, from Preview. It asks once, with the name it will have there ---- */
   $('appName').maxLength = G.NAME;
   function shut() { st.pushing = false; st.up = false; st.preview = true; if (document.activeElement === $('appName')) $('appName').blur(); draw(); }
+  function isChange() { return !!st.opened && st.opened.how === 'change'; }
   $('pushThis').addEventListener('click', function () {
+    if (isChange()) { var o = st.opened; $('answerLabel').textContent = 'A change by ' + o.by; $('answerWhat').textContent = 'Accept: this becomes your app ' + o.name + ' on the platform and in your composer, for everyone who uses it with you. Your briefs stay.' + ' Decline: your app stays as it is. Either way ' + o.by + ' can see your answer, and this layout goes to the Trash.'; st.over = false; $('answerGo').textContent = 'Accept'; askIn('answer'); say('Accept the change by ' + o.by + '?'); return; }
     take(true); test(); st.pushing = 'app'; st.preview = false; st.picking = false; st.changing = null; st.up = true; st.grouping = false; if (glance()) mode('fullscreen');
     $('appName').value = st.layout.name; $('appKeep').checked = st.layout.shape === 'keep'; var none = st.layout.boxes.filter(function (b) { return !Lk.own(st.results, b.id); }).length;
     $('pushNote').textContent = 'It goes to your repo ' + st.platform.split('/')[1] + '. If that is public, anyone can see the app; your briefs and saved data stay here.' + (none ? ' ' + none + (none === 1 ? ' box has' : ' boxes have') + ' nothing built, and will be left out.' : '') + (!st.opened || !st.opened.by ? '' : st.opened.how === 'copy' ? ' This is your copy of an app by ' + st.opened.by + ': once you push a change, it no longer takes their updates.' : ' It began as an app by ' + st.opened.by + ': this is one of your own, with its own data, and theirs stays as it is.');
+    var to = st.opened && st.opened.how === 'together' ? st.opened.by : ''; $('sendField').hidden = !to; $('sendLabel').textContent = 'Or send it to ' + to + ', to accept or decline'; $('sendIt').textContent = 'Send to ' + to;
     draw(); $('panel').scrollTop = 0; say('Push ' + st.layout.name + ' to the platform?');
+  });
+  function answer(yes) {
+    if (busy()) return; [$('answerGo'), $('answerNo')].forEach(function (b) { b.disabled = true; }); say(yes ? 'Accepting…' : 'Declining…');
+    tool('answer_change', yes && st.over ? { layout: st.layout.id, accept: true, over: true } : { layout: st.layout.id, accept: yes }).then(function (r) { [$('answerGo'), $('answerNo')].forEach(function (b) { b.disabled = false; }); if (r.isError && r.structuredContent && r.structuredContent.changed) { st.over = true; $('answerGo').textContent = 'Accept anyway'; say('Not accepted yet: ' + text(r) + '. Press Accept anyway to do it all the same.', true); return; } if (r.isError) { say((yes ? 'Not accepted: ' : 'Not declined: ') + text(r), true); return; } askOut(); st.typing = null; show(r.structuredContent.read); layouts(); say(text(r)); },
+      function (e) { [$('answerGo'), $('answerNo')].forEach(function (b) { b.disabled = false; }); say('It is not known if that went through (' + e.message + '). Press it again.', true); });
+  }
+  $('answerGo').addEventListener('click', function () { answer(true); }); $('answerNo').addEventListener('click', function () { answer(false); });
+  $('answerLater').addEventListener('click', function () { shut(); say('Nothing was answered. The change waits.'); });
+  /* Send to the owner: the layout, opened from an app used together with them, as a change to it */
+  $('sendIt').addEventListener('click', function () {
+    if (busy()) return; var b = $('sendIt'); b.disabled = true; say('Sending it to ' + st.opened.by + '…');
+    tool('send_change', { layout: st.layout.id, note: $('sendNote').value.trim() }).then(function (r) { b.disabled = false; if (r.isError) { say('Not sent: ' + text(r), true); return; } $('sendNote').value = ''; shut(); say(text(r)); }, function (e) { b.disabled = false; say('It is not known if it was sent (' + e.message + '). Send it again: the same change twice is one.', true); });
   });
   $('pushNo').addEventListener('click', function () { shut(); say('Nothing was pushed.'); });
   $('pushGo').addEventListener('click', function () {
