@@ -1366,3 +1366,8 @@
 - `tests/layer-layouts.mjs`: which kinds a file may list; only a kind named outright counts, and only an offer by a name written out; one of a kind is asked for that kind whatever is named; the shell lists the
   apps in Apps of a kind, never the one that asks.
 - `tests/layer-composer-mcp.mjs`: a finished app lists its kinds; `apps_of_kind`; the screen lists the layouts of a kind and asks one of them for that only.
+
+## 2026-12-30 — exp7-apps-mcp 0.2.0 and exp7-composer-mcp 0.26.0: what an app says of what it gives (tests)
+
+- `tests/layer-apps-mcp.mjs` (new with 0.1.0): a sealed backup opened, an app asked, what it can't do; and an offer's third argument read, held to its size and shape, and made a tool of its own.
+- `tests/layer-composer-mcp.mjs`: the agent is told to write it.
