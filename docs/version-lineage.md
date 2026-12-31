@@ -249,6 +249,7 @@ Verified by `git fetch origin main`, `release.json` on tip, and file SHA.
 | **1.8.234** | | An app from the composer takes in a newer backup by itself when nothing changed here since its last one, so a change made on another device or by an agent just comes; when both changed, the person picks. Language 15, no Rust change. |
 | **1.8.235** | | A change made elsewhere comes within seconds while the app is open: a look every 4 seconds and at a press, by the tag of the last answer; not stopped by a window that says it is hidden, another sign-in or an answer that never comes. Language 15, no Rust change. |
 | **1.8.236** | | A box or a group on every page: one box, `all: true`, there on each page but those in its `but`; every box hears the page shown (`exp7.on('page', f)`). Composer 0.27.0: **On every page**, and a page's own version. Language 15, no Rust change. |
+| **1.8.237** | | The Apps screen Matthew made in the composer: one bar on every page, app cards as pieces, and Delete: an app and its saved data, in one commit, after it is asked; other devices follow. Language 15, no Rust change. |
 
 The 9 Nov 2026 overlay packet is recorded in [design/overlay-view-store.md](./design/overlay-view-store.md). Shell 1.8.28 plays it as the Fish app. Shell 1.8.29 plays the Lumen page the same way.
 

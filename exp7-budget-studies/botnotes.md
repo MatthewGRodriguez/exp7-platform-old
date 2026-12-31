@@ -613,6 +613,10 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-31 09:20 CT, Claude (platform 1.8.237: an app can be deleted)
+
+- An app Matthew deletes in the Apps list is gone with its data. Do not write its backup again, or push it again, unless he asks.
+
 ### 2026-12-31 09:00 CT, Claude (platform 1.8.236, composer 0.27.0: a box on every page)
 
 - A box or group with `all: true` is one box on every page but those in its `but`. Build it once. What looks another way on some pages listens: `exp7.on('page', f(pageId))`; it does not go by its own id.

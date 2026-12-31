@@ -2656,6 +2656,9 @@ Its boxes are built pages, and it can have one circuit of its own (1.8.232); the
 - **Saving.** The shared data is the app's data, under the id `layout_ID`: E7C2 in `exp7-app-layout_ID-v1` on this computer, then
   sealed to `exp7-app-v1/apps/layout_ID/atlas.sealed.json`, at most every 5 seconds, by the same code as every user app's backup
   (key code, Restore and Replace too). What was kept while GitHub was out of reach is sent when the app opens again.
+- **An app deleted (1.8.237).** Delete, in the Apps list, asks, then takes the app's file and its sealed backup out of the data repo in one commit (`repoDrop`: both or neither, never forced),
+  and then its data on this computer (`layoutWipe`). The commit leaves `exp7-app-v1/deleted/layout_ID.json`, `{ format: "exp7-app-deleted/1", app, at }`, so another device lets go of its
+  copy at its next sync (`layoutGone`), unless something was kept there after `at`. The layout in the composer stays; pushed again, the app begins with nothing. Earlier commits keep the sealed backup.
 - **A change made elsewhere (1.8.234).** The record of the last backup says what that held (`is`, a SHA-256 of the data with its names in order; `ubIs`). The open app's backup is looked at every
   4 seconds, and when the window is seen, turned to or pressed (`ubLook`: its folder's listing, not the file, with the tag of the last answer; 1.8.235, once a minute before). A newer one is taken in when the data here is still what was last sent (`ubTake`): the boxes hear it by
   `exp7.watch`, nothing starts over, and what was here is kept as `atlas.beforeRestore`. When both changed it is a conflict as before: Restore or Replace.
