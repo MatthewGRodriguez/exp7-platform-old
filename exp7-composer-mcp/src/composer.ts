@@ -13,7 +13,7 @@ import { shape, type RealApps } from './real.js';
 import { ask, readCircuit } from './planner.js';
 
 export const NAME = 'exp7-composer';
-export const VERSION = '0.28.0';
+export const VERSION = '0.28.1';
 export const SCREEN_URI = 'ui://exp7-composer/composer.html';
 
 export const INSTRUCTIONS = [
@@ -28,7 +28,7 @@ export const INSTRUCTIONS = [
   'A layout can have a circuit of its own (circuit in read_layout says so; read_circuit gives it): the rules and sums its boxes share, which they call with exp7.ask. When what a layout does rests on such rules, write it first with write_circuit, then the boxes; when a change is to a rule, change it there and not in a box.',
   'When it says to change a box, what is built there stays but for what he asked: read it with read_result, make the changes read_layout gives for that box in changes and nothing else (its look, its words and the shared data names it uses stay), and write the whole file back with write_result. A box\'s own changes, in the order he asked, belong to its brief: when a box is built afresh, all of them count.',
   'What is built runs in the composer, and what fails in it is told: errors, in read_layout, gives by box id what failed in the file it has now, once the composer has run it. When a message asks to fix a box, read its errors and its result, mend that and nothing else, and write the whole file back. After you build, look at errors once with read_layout, and mend what you find.',
-  'He can run what is built on his own real data in Preview, when the composer is on his computer and he set that up. You never see that data. read_shape, when it is there, tells how much there is of each thing in an app\'s real data and how long its texts are: before you build something that works with an app, read it, so that what you build fits it (a hundred items, say, and not the 3 of a test). What failed on real data is told in errors without its words.',
+  'He can run what is built on his own real data in Preview, when he set that up. You never see that data. read_shape, when it is there, tells how much there is of each thing in an app\'s real data and how long its texts are: before you build something that works with an app, read it, so that what you build fits it (a hundred items, say, and not the 3 of a test). What failed on real data is told in errors without its words.',
   'Build only the boxes the message says to build or change; name the ones it says were skipped for having no brief.',
   'Build each box with write_result, one call a box, in one pass, without asking for approval box by box; he sees each one in its box as it is written. Then say in the chat, in a line or two, what you built and what you left out. The boxes are parts of one design: give them one look, and keep to what each brief and its reference images say.'
 ].join(' ');
@@ -40,7 +40,7 @@ function readResult(r: Read, lead: string) {
   return { content: [text(lead + '\n' + JSON.stringify(r))], structuredContent: r as unknown as Record<string, unknown> };
 }
 
-export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string, platform: Platform | null = null, real: RealApps | null = null): McpServer {
+export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string, platform: Platform | null = null, real: RealApps | null = null, online = false): McpServer {
   const server = new McpServer({ name: NAME, version: VERSION }, { instructions: INSTRUCTIONS });
   const layoutId = z.string().describe('The layout\'s id: a letter, then letters, digits or _, 40 characters at most (for example proof).');
 
@@ -205,11 +205,11 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string, pl
 
   registerAppTool(server, 'list_layouts', {
     title: 'List the layouts',
-    description: 'Screen only. Every layout that reads: its id and name; platform, the app repo a push goes to, or null; and real, whether Preview can run on real data here.',
+    description: 'Screen only. Every layout that reads: its id and name; platform, the app repo a push goes to, or null; and real, whether Preview can run on real data: here, online (it comes over the internet), or null.',
     inputSchema: z.object({}),
     annotations: { readOnlyHint: true },
     _meta: { ui: { visibility: ['app'] } }
-  }, async () => { const l = layouts.list(); return { content: [text(l.length + ' layouts.')], structuredContent: { layouts: l, platform: platform ? platform.repo : null, real: !!real } }; });
+  }, async () => { const l = layouts.list(); return { content: [text(l.length + ' layouts.')], structuredContent: { layouts: l, platform: platform ? platform.repo : null, real: real ? online ? 'online' : 'here' : null } }; });
 
   registerAppTool(server, 'save_errors', {
     title: 'Say what failed in a built box',
@@ -226,7 +226,7 @@ export function makeServer(G: Geometry, layouts: Layouts, screenHtml: string, pl
     _meta: { ui: { visibility: ['app'] } }
   }, async ({ layout }) => { const r = layouts.readData(layout); return r.ok ? { content: [text('The shared data.')], structuredContent: { data: r.value } } : failed(r.why); });
 
-  /* only with --apps, so only on the person's own computer */
+  /* only with --apps */
   if (real) {
     registerAppTool(server, 'read_real', {
       title: 'Read an app\'s real data',

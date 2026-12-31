@@ -33,8 +33,8 @@ export async function layerComposerOnline() {
   const sha = s => createHash('sha256').update(s).digest('base64url'), ask = verifier => ({ client_id: 'claude', redirect_uri: BACK[0], response_type: 'code', code_challenge: sha(verifier), code_challenge_method: 'S256', state: 'a state', resource: URL_ });
   let log = '', child;
   const run = more => spawnSync(process.execPath, [dist('server.js'), ...more], { encoding: 'utf8', timeout: 10000 });
-  const start = async () => {
-    child = spawn(process.execPath, [dist('server.js'), '--dir', dir, '--online', URL_, '--port', String(port), '--door', doorDir], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const start = async (more = []) => {
+    child = spawn(process.execPath, [dist('server.js'), '--dir', dir, '--online', URL_, '--port', String(port), '--door', doorDir, ...more], { stdio: ['ignore', 'ignore', 'pipe'] });
     child.stderr.on('data', d => { log += d; }); const n = log.length;
     for (let i = 0; i < 200 && !log.slice(n).includes('online at'); i++) await new Promise(r => setTimeout(r, 25));
   };
@@ -125,6 +125,13 @@ export async function layerComposerOnline() {
       const b = sign(); setPasscode(D, 'another made up one'); C.ok('a new passcode ends the sign-ins and the old passcode, with the door open', !d.allows(b.access_token) && S([PASS, 'me']) === 'out' && S(['another made up one', 'me']) === 'in');
       fs.writeFileSync(path.join(D, 'sessions.json'), '{"half'); C.ok('a sessions file that does not read lets nobody in', !d.allows(b.access_token));
       fs.chmodSync(D, 0o755); let why = ''; try { new Door(D, URL_, () => {}); } catch (e) { why = e.message; } C.ok('a door folder others can read is refused', /can be read by others/.test(why)); }
+
+    /* ---- 0.28.1: real data online, only when it is said outright (what it gives and never writes is in the composermcp layer) ---- */
+    { const sign = async () => { const w = randomBytes(32).toString('base64url'), t = (await swap(await codeFor(ask(w)), w)).json(); return composer(t.access_token); }, off = await sign(), names = async c => (await c.listTools()).tools.map(t => t.name).filter(n => /real|shape/.test(n)).sort().join(), plain = await names(off), flag = (await off.callTool({ name: 'list_layouts', arguments: {} })).structuredContent.real;
+      const home = path.join(tmp, 'apps'), gh = path.join(tmp, 'gh'); fs.mkdirSync(home, { mode: 0o700 }); fs.writeFileSync(gh, '#!/bin/sh\necho "gh: Not Found (HTTP 404)" >&2; exit 1\n', { mode: 0o755 }); const apps = ['--platform', 'someone/apps', '--gh', gh, '--apps', home];
+      await stop(); await start([...apps, '--online-real']); const on = await sign(), has = await names(on), said = (await on.callTool({ name: 'list_layouts', arguments: {} })).structuredContent.real, got = await on.callTool({ name: 'read_real', arguments: { app: 'shop' } });
+      C.ok('without it there is no real data online; with it there is, and the screen is told that it comes over the internet', plain === '' && flag === null && has === 'read_real,read_shape' && said === 'online' && got.structuredContent?.no === 'none', [plain, flag, has, said, JSON.stringify(got)].join(' '));
+      C.ok('and it is behind the sign-in like all else', (await hit('POST', '/mcp', { headers: { 'content-type': 'application/json' }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_real","arguments":{"app":"shop"}}}' })).status === 401); C.ok('nothing of it is in the log', !/shop|someone/.test(log), log.slice(-300)); }
 
     /* ---- two composers, one layout ---- */
     { const code = `const [,, dist, dir, who] = process.argv; const { Layouts } = await import(dist + '/layouts.js'), { loadGeometry } = await import(dist + '/geometry.js'); const L = new Layouts(await loadGeometry(), dir); let bad = 0;

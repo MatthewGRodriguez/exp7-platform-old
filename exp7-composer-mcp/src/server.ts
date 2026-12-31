@@ -7,7 +7,7 @@
  *   node dist/server.js --door ... --set-passcode      asks for the passcode, unseen, twice; ends every sign-in
  *   node dist/server.js --door ... --sign-out          ends every sign-in
  *   node dist/server.js --dir ... --platform owner/name --gh /path/to/gh      with either: apps can be pushed to that repo (platform.ts)
- *   node dist/server.js --dir ... --platform owner/name --gh /path/to/gh --apps /path/to/apps-mcp      over stdio only: Preview can run on the person's real data (real.ts)
+ *   node dist/server.js --dir ... --platform owner/name --gh /path/to/gh --apps /path/to/apps-mcp      Preview can run on the person's real data (real.ts). With --online too only when --online-real says so
  *   node dist/server.js --dir ... --trash /path/to/program      with either: another program than /usr/bin/trash puts a deleted layout in the Trash
  * --dir is the folder the layouts live in; it must already exist. There is no default: without it the server does not start,
  * and says why on stderr. The screen (dist/composer.html) and the composer's functions (dist/composer-geometry.js) come from
@@ -58,8 +58,9 @@ const screen = fs.readFileSync(screenFile, 'utf8');
 /* with no --platform there is no push: no tool for it, and no button */
 const platform = has('--platform') ? attempt(() => new Platform(value('--platform') || '', value('--gh') || '')) : null;
 
-/* real data stays on this computer: the online composer does not start with it */
-if (has('--apps') && has('--online')) stop('--apps is for the composer on this computer: real data does not go online');
+/* real data leaves this computer only when it is said outright: the online composer does not start with --apps alone */
+if (has('--apps') && has('--online') && !has('--online-real')) stop('--apps alone is for the composer on this computer. Online, real data goes to each screen that is signed in, over the internet: say so with --online-real');
+if (has('--online-real') && !(has('--online') && has('--apps'))) stop('--online-real goes with --online and --apps');
 if (has('--apps') && !platform) stop('--apps needs --platform and --gh, the app repo the backups are in');
 const real: RealApps | null = has('--apps') ? await realApps(path.resolve(value('--apps') || stop('--apps names the --home folder of exp7-apps-mcp')), value('--platform')!, value('--gh')!).catch((e: Error) => stop(e.message)) : null;
 
@@ -69,6 +70,6 @@ if (has('--online')) {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) stop('--port is a port from 1024 to 65535'); if (!door) stop('name the door folder with --door');
   if (!fs.existsSync(door)) stop('there is no passcode yet: run it with --set-passcode first');
   const inside = path.relative(layouts.root, attempt(() => fs.realpathSync(path.resolve(door)))); if (!inside.startsWith('..') && !path.isAbsolute(inside)) stop('the door folder can\'t be in the layouts\' folder');
-  const s = serveOnline(() => makeServer(G, layouts, screen, platform), attempt(() => new Door(door, address.href, log)), address, port, log);
+  const s = serveOnline(() => makeServer(G, layouts, screen, platform, real, true), attempt(() => new Door(door, address.href, log)), address, port, log);
   s.on('error', e => stop(e.message)); s.on('listening', () => log('online at ' + address.href));
 } else serveStdio(() => makeServer(G, layouts, screen, platform, real), { onerror: e => process.stderr.write('exp7-composer-mcp: ' + e.message + '\n') });
