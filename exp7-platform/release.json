@@ -1,14 +1,15 @@
 {
   "format": "exp7-platform-release/1",
-  "version": "1.8.235",
+  "version": "1.8.236",
   "file": "exp7-platform/exp7-platform-lean.html",
-  "sha256": "0e2862a62f3ea1e3aa72596a301955b145c11f927dbf6acd8aa0f5e0d0545643",
+  "sha256": "54128f47c8f873e510b5eb83293486c95839e178747099b3278155cdff5aa004",
   "paused": {
     "file": "exp7-platform/exp7-paused-apps.json",
     "sha256": "108a0e444ff63bec3dba8ab4d6a0f459684fa02697c310616a1fa209dc21c0dd"
   },
   "minLauncherMajor": 1,
   "contains": {
+    "1.8.236": "A box or a group can be on every page (2026-12-31), language 15, no Rust change. Matthew: \"The composer needs a check box for a group / layer to be in every page, and if a page wants to change it for a specific one it can.\" In an app from the composer a box may say all: true, and but: the pages it is not on. It is one box: it is there on each of those pages, runs on while they turn, and turns them from any of them. Every box hears which page is shown, when it starts and at each turn: exp7.on('page', f). An app that has such a box needs this version; an older one leaves the box out and says so.",
     "1.8.235": "A change made elsewhere comes while you watch (2026-12-30), language 15, no Rust change. Matthew, on his agent changing his budget: \"I have to relaunch the launcher and app every time it makes a change, it should be live\". The open app's backup is looked at every 4 seconds, and at a press, not once a minute. A window that says it is hidden while it is seen is looked at too, the app is checked again after another sign-in, and a look that gets no answer is given up after 10 seconds, so none of these stops it. A look that finds nothing new is asked so that it does not count toward what GitHub allows in an hour. The launcher, the viewer and the paused file are unchanged.",
     "1.8.234": "A change made elsewhere just comes (2026-12-30), language 15, no Rust change. Matthew, on his agent making changes to his apps, not just reading them: \"yes\". An app from the composer that is open looks at its backup once a minute, and when its window is seen or turned to. When the backup changed on another device, or by an agent (exp7-apps-mcp 0.3.0), and nothing changed here since this one's last backup, the app takes it in where it is: no question, nothing reloaded, a form that is open stays. What was here is kept beside it. When both changed, neither is replaced and the person picks, as before. The launcher, the viewer and the paused file are unchanged.",
     "1.8.233": "Your own apps can work with any app of a kind (2026-12-30), language 15, no Rust change. Matthew: \"the composer can make apps that can be part of the model and interop through multiple apps too\", and OK to an app listing a kind of app it uses. An app names a kind outright (exp7.apps('score')) and its file lists it (kinds). It may then list the apps in your Apps that offer that, and ask one of them for that and nothing else, so you pick which, and an app made later can be picked with no rebuild. Four other apps at a time. The launcher and viewer carry the same code.",

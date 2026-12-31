@@ -2626,6 +2626,9 @@ Its boxes are built pages, and it can have one circuit of its own (1.8.232); the
   box keeps its distance from the artboard's edge it is nearer to (`host.fill`, as the platform's own screens). `unit` says how large a unit of the
   artboard is there: its full width on a phone, a phone's size (932 tall, at most 1280 across) in a wider window. A file with `shape: "keep"` keeps
   its artboard's shape instead: its full width on a phone, scrolling, and whole in a window. Any other `shape` is no app.
+- **A box on every page (1.8.236).** `all: true` on a box, in an app with `pages`, and `but`, the pages it is not on. It is one box: one frame, one worker, shown on each of those
+  pages, so it keeps what it is doing while they turn, and may turn them (`exp7.page`) from any of them. `page` is still one of the app's, the one it was made on. Each box hears the page
+  shown when it starts and at each turn: `exp7.on('page', f(id))`. In a low window it is as large as the page shown has its boxes. An older platform leaves such a box out, and says so.
 - **States of a group (1.8.228).** `groups` lists the groups that have states: `{ id, states: [state ids] }`, 2 or more, and a box of such a group may
   name one (`state`). One is shown at a time, the first to begin with; a box that names none is in every one. `exp7.show(group, state)` switches it,
   from any box on any page. A box out of sight keeps running, as on another page, but does not paint: `requestAnimationFrame` waits till it is seen (1.8.229); each box of the group hears `state`, with the state's id, when it

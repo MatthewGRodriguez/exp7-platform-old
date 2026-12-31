@@ -81,6 +81,7 @@
   .item.in > button.pick { padding-left: 34px; } .item.picked > button.pick { color: var(--pickink); font-weight: 600; } .item.off > button.pick { color: var(--quiet); }
   .item > button.fold { flex: none; width: 26px; height: 33px; padding: 0; border: 0; background: transparent; margin-left: 4px; } .item.group > button.pick { padding-left: 4px; font-weight: 500; }
   .item > span { flex: none; padding-right: 14px; font-size: 12px; color: var(--warn); } .item > span.at { color: var(--quiet); max-width: 45%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .item.note > .gone { flex: 1; min-width: 0; color: var(--quiet); font-size: inherit; padding-right: 8px; } #allNote { color: var(--quiet); } #allField { gap: 2px; } #allField .row { flex-wrap: wrap; } #allField .row > button.plain { padding: 0; }
   .item.note { min-height: 33px; padding-left: 14px; color: var(--quiet); }
   /* the pages, as Matthew's box Box list of layout composer has them (2026-12-28): numbers, minus at the far left, plus at the far right */
   #pageRow { flex: none; height: 42px; padding: 0 8px; display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--rule); }
@@ -110,7 +111,7 @@
   #changes div { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--rule); } #changes span { flex: 1; min-width: 0; overflow-wrap: anywhere; } #changes small { font-size: inherit; color: var(--quiet); } #changes button { flex: none; padding: 0 4px; }
   .phone #bar { gap: 0; padding-right: 8px; } .touch.touch .phone #bar .icon { width: 38px; padding: 0; }
   .side #pushField .two, .side #dropField .two { display: flex; flex-direction: column-reverse; }
-  .changing #stateField, .changing #nameField, .changing #briefField, .changing #imageField, .changing #changeIt, .changing #none, .changing #byField, .changing #fixField { display: none; }
+  .changing #allField, .changing #stateField, .changing #nameField, .changing #briefField, .changing #imageField, .changing #changeIt, .changing #none, .changing #byField, .changing #fixField { display: none; }
   #newField, #dropField { gap: 10px; } #dropWhat { overflow-wrap: anywhere; } #fixWhy { overflow-wrap: anywhere; }
   .side #changeField .two { grid-template-columns: 1fr; display: flex; flex-direction: column-reverse; }
   #pushField { gap: 10px; } #pushNote { color: var(--quiet); overflow-wrap: anywhere; }
@@ -192,6 +193,11 @@
         <div id="stateField" class="field" hidden><span class="label" id="stateLabel"></span>
           <div id="stateRow" role="group" aria-labelledby="stateLabel"><button id="stateLess" class="plain" aria-label="Remove this state" title="Remove this state">−</button><div id="states"></div><button id="stateMore" class="plain" aria-label="Add a state" title="Add a state">+</button></div>
           <div id="everyRow" class="row"><label><input id="every" type="checkbox">In every state</label></div>
+        </div>
+        <div id="allField" class="field" hidden>
+          <div id="allRow" class="row"><label><input id="allPages" type="checkbox"><span id="allLabel">On every page</span></label></div>
+          <div id="ownRow" class="row" hidden><span id="allNote"></span><button id="likeIt" class="plain">Use the shared one</button></div>
+          <div id="hereRow" class="row" hidden><button id="ownIt" class="plain">Change on this page only</button><button id="leaveIt" class="plain">Leave out here</button></div>
         </div>
         <div id="nameField" class="field"><label for="boxName">Name</label><input id="boxName"></div>
         <div id="byField" class="field" hidden><label for="by">Drawn by</label><select id="by"></select></div>

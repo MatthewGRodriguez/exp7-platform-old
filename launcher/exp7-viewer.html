@@ -31,6 +31,7 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
  *   exp7.watch(key, f)          f(value) now, and each time any box changes it
  *   exp7.send(to, name, v)      to a box, or to every box of a group, on any page
  *   exp7.on(name, f)            f(v, from) when a box sends that here
+ *   exp7.on('page', f)          f(id) with the page that is shown, when it starts and at each turn: for a box on every page, that looks another way on some
  *   exp7.ask(what, x)           a promise of what Exp7 itself answers (planner.js), a schedule or a function of the app's own circuit: the answer, or { why } when there is none; it never fails
  * One app with another (apps.js). The app that has the data gives, and the other one takes; it names it outright, exp7.app('todo'):
  *   exp7.lend(key)              other apps may read that key of the shared data, and hear each change
@@ -214,11 +215,13 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
   function keys(o, want, may) { if (o === null || typeof o !== 'object' || Array.isArray(o)) return false; var k = Object.keys(o); return want.every(function (w) { return k.indexOf(w) >= 0; }) && k.every(function (x) { return want.indexOf(x) >= 0 || may.indexOf(x) >= 0; }); }
   function named(n) { return typeof n === 'string' && n.trim().length > 0 && n.length <= C.NAME; }
   function boxWhy(b, pages, seen, stated) {
-    if (!keys(b, ['id', 'name', 'box', 'depth', 'kind', 'content'], ['group', 'page', 'state'])) return 'a box is exactly { id, name, box, depth, kind, content }, and group, page and state when it has them';
+    if (!keys(b, ['id', 'name', 'box', 'depth', 'kind', 'content'], ['group', 'page', 'state', 'all', 'but'])) return 'a box is exactly { id, name, box, depth, kind, content }, and group, page, state, all and but when it has them';
     if (typeof b.id !== 'string' || !IDS.test(b.id)) return 'its id is not one';
     if (Object.prototype.hasOwnProperty.call(seen, b.id)) return 'there is another box ' + b.id;
     if (!named(b.name)) return 'its name is not 1 to ' + C.NAME + ' characters';
     if (pages ? pages.indexOf(b.page) < 0 : b.page !== undefined) return 'its page is not one of the app\'s';
+    if (b.all !== undefined && !(b.all === true && pages)) return 'it is on every page (all: true) of an app with pages, or all is not there';
+    if (b.but !== undefined && !(b.all === true && Array.isArray(b.but) && b.but.length > 0 && b.but.every(function (p, i) { return pages.indexOf(p) >= 0 && b.but.indexOf(p) === i; }))) return 'its but is not some of the app\'s pages, each once';
     if (b.group !== undefined && (typeof b.group !== 'string' || !IDS.test(b.group))) return 'its group is not an id';
     if (b.state !== undefined && !stated.some(function (g) { return g.id === b.group && g.states.indexOf(b.state) >= 0; })) return 'its state is not one of its group\'s';
     if (!Number.isInteger(b.depth) || b.depth < 1) return 'its depth is not a whole number from 1';
@@ -256,6 +259,8 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
       return { id: id, name: v.name, board: v.board, pages: pages || [''], boxes: boxes, left: left, keep: v.shape === 'keep', stated: stated, uses: v.uses || [], kinds: v.kinds || [], circuit: v.circuit };
     }, function (f) { F.record(f); return F.FAIL; });
   }
+  /* isOn(b, p): whether page p has box b: its own page, or every one (all: true, 1.8.236) but those in its but. Such a box is one box, that runs on while the pages turn */
+  function isOn(b, p) { return b.all === true ? (b.but || []).indexOf(p) < 0 : (b.page === undefined ? '' : b.page) === p; }
   /* host(el, app, data, on) -> the app running in el, from its first page. on.changed(data): a box changed the shared data;
    * on.said(line): a call that could not be done, and why; on.turned(page). Every box runs from the start and keeps running while
    * another page is shown, but for painting (requestAnimationFrame waits till it is in sight). { page(id), page(), data(), take(data), fit(width), free() }
@@ -269,12 +274,11 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
    * on.unseen true: the app is beside another one, and none of it is in sight.
    * on.quiet(): no box has run after 3 seconds, so nothing here runs them. */
   function host(el, app, data, on) {
-    var doc = el.ownerDocument, win = doc.defaultView, a = C.boardRect(app.board), page = app.pages[0], frames = [], els = [], ran = false, state = {}, asking = Promise.resolve(), gone = false;
+    var doc = el.ownerDocument, win = doc.defaultView, a = C.boardRect(app.board), page = app.pages[0], frames = [], els = [], ran = false, state = {}, filled = null, asking = Promise.resolve(), gone = false;
     var desk = Ap.desk(function () { return data; }, function (id, m) { frames.forEach(function (f) { if (f.b.id === id) post(f, m); }); });
     /* which state each group with states is at; a box in another one is out of sight, and keeps running */
     (app.stated || []).forEach(function (g) { state[g.id] = g.states[0]; });
-    function shows(b) { return on.unseen !== true && pageOf(b) === page && (b.state === undefined || state[b.group] === b.state); }
-    function pageOf(b) { return b.page === undefined ? '' : b.page; }
+    function shows(b) { return on.unseen !== true && isOn(b, page) && (b.state === undefined || state[b.group] === b.state); }
     el.textContent = '';
     app.boxes.slice().reverse().forEach(function (b, i) {
       var d = doc.createElement('div'), m; d.className = 'layoutBox'; d.dataset.id = b.id;
@@ -286,13 +290,15 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
     /* a box that comes in sight or goes out of it hears so, once it runs: out of sight it does not paint (1.8.229) */
     function sight(f) { var is = shows(f.b); if (f.up && f.seen !== is) { f.seen = is; post(f, { exp7: 'seen', seen: is }); } }
     function show() { els.forEach(function (x) { x.el.style.visibility = shows(x.b) ? 'visible' : 'hidden'; }); frames.forEach(sight); }
-    function turn(p) { if (app.pages.indexOf(p) < 0 || p === page) return; page = p; show(); on.turned(p); }
+    function turn(p) { if (app.pages.indexOf(p) < 0 || p === page) return; page = p; if (filled) filled(); show(); if (app.pages[0] !== '') frames.forEach(function (f) { if (f.up) told(f); }); on.turned(p); }
+    /* a box hears which page is shown, from when it runs: exp7.on('page', f) */
+    function told(f) { post(f, { exp7: 'got', name: 'page', value: page, from: f.b.id }); }
     function post(f, m) { if (f.run) f.run.post(m); else if (!on.apart) f.el.contentWindow.postMessage(m, '*'); }
     function hear(ev) { var from = frames.filter(function (f) { return f.el.contentWindow === ev.source; })[0]; if (from && !on.apart) said(from, ev.data); }
     function said(from, m) {
       if (!m || typeof m !== 'object' || typeof m.exp7 !== 'string') return;
       function no(why) { on.said(from.b.name + ': ' + why + '.'); }
-      if (m.exp7 === 'hello') { ran = true; from.up = from.seen = true; post(from, { exp7: 'data', data: data }); sight(from); if (state[from.b.group] !== undefined) post(from, { exp7: 'got', name: 'state', value: state[from.b.group], from: from.b.id }); }
+      if (m.exp7 === 'hello') { ran = true; from.up = from.seen = true; post(from, { exp7: 'data', data: data }); sight(from); if (state[from.b.group] !== undefined) post(from, { exp7: 'got', name: 'state', value: state[from.b.group], from: from.b.id }); if (app.pages[0] !== '') told(from); }
       else if (m.exp7 === 'set') {
         var next = Lk.set(data, m), bad = typeof next === 'string', moved = !bad && JSON.stringify(next) !== JSON.stringify(data);
         if (bad) no(next + ', so it was not set'); else data = next;
@@ -311,12 +317,12 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
         var n = m.n; asking = asking.then(function () { return on.ask ? on.ask(m.what, m.value) : { why: 'nothing here answers that' }; }).then(null, function () { return { why: 'it could not be answered' }; }).then(function (a) { if (!gone) post(from, { exp7: 'answer', n: n, answer: a }); });
       } else if (desk.hear(from.b.id, m) || Ap.reach(m, app.id, function (id, kind) { return on.other ? on.other(id, kind) : Promise.resolve({ why: 'nothing here reaches another app' }); }, function (a) { if (!gone) post(from, a); }, on.kind)) {
         /* done there */
-      } else if (m.exp7 === 'page') { if (app.pages.indexOf(m.page) < 0) no('there is no page ' + String(m.page)); else if (pageOf(from.b) === page) turn(m.page); }
+      } else if (m.exp7 === 'page') { if (app.pages.indexOf(m.page) < 0) no('there is no page ' + String(m.page)); else if (isOn(from.b, page)) turn(m.page); }
     }
     win.addEventListener('message', hear); show();
     if (on.own === true) frames.forEach(function (f) { var o = f.el.contentDocument; o.open(); o.write(Lk.wrap(f.b.content, f.b.id, data)); o.close(); });
     else if (on.apart) frames.forEach(function (f) { f.run = on.apart(f.el, f.b.content, f.b.id, data, { said: function (m) { said(f, m); }, failed: function (why) { on.said(f.b.name + ': ' + why + '.'); } }); });
-    return {
+    var me = {
       page: function (p) { if (p !== undefined) turn(p); return page; },
       data: function () { return data; },
       desk: desk,
@@ -330,7 +336,8 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
        * the artboard's edge it is nearer to, so a box as wide as the artboard is as wide as the window. An edge on the artboard's own
        * is on the window's; any other keeps clear of safe { top, right, bottom, left }, what a notch covers. squeeze: see below. -> each box's rect by id */
       fill: function (w, h, s, safe, squeeze) {
-        var at = {};
+        var at = {}; /* a box on every page is as large as the page shown has its boxes, so it is placed again when the page turns */
+        if (!filled && app.boxes.some(function (b) { return b.all === true; })) filled = function () { me.fill.apply(null, filled.with); }; if (filled) filled.with = [w, h, s, safe, squeeze];
         function edge(u, whole, size, near, far, s) { return u * 2 <= whole ? (u > 0 ? near : 0) + u * s : size - (u < whole ? far : 0) - (whole - u) * s; }
         function across(b, s) { var l = edge(b.x, a[2], w, safe.left, safe.right, s), r = edge(b.x + b.w, a[2], w, safe.left, safe.right, s); return { left: l, width: Math.max(0, r - l) }; }
         function kept(b) { var t = edge(b.y, a[3], h, safe.top, safe.bottom, s), e = edge(b.y + b.h, a[3], h, safe.top, safe.bottom, s); return Object.assign(across(b, s), { top: t, height: Math.max(0, e - t) }); }
@@ -341,11 +348,11 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
         function meet(p, q, r) { return p.left < q.left + q.width - r && q.left < p.left + p.width - r && p.top < q.top + q.height - r && q.top < p.top + p.height - r; }
         function drawn(b) { return { left: b.x, top: b.y, width: b.w, height: b.h }; }
         if (squeeze && part < 1) app.pages.forEach(function (n) {
-          var bs = els.map(function (x) { return x.b; }).filter(function (b) { return pageOf(b) === n; }), ps = bs.map(function (b) { return kept(b.box); });
+          var bs = els.map(function (x) { return x.b; }).filter(function (b) { return isOn(b, n); }), ps = bs.map(function (b) { return kept(b.box); });
           tight[n] = bs.some(function (b, i) { return ps[i].height < b.box.h * s * part / 2 || bs.some(function (c, j) { return j < i && !(b.group !== undefined && b.group === c.group && b.state !== undefined && c.state !== undefined && b.state !== c.state) && !meet(drawn(b.box), drawn(c.box), 0.5) && meet(ps[i], ps[j], 0.5); }); });
         });
         els.forEach(function (x) {
-          var b = x.b.box, now = tight[pageOf(x.b)] ? small : s, p = at[x.b.id] = now === s ? kept(b) : Object.assign(across(b, now), { top: b.y * h / a[3], height: b.h * h / a[3] });
+          var b = x.b.box, now = tight[isOn(x.b, page) ? page : x.b.page === undefined ? '' : x.b.page] ? small : s, p = at[x.b.id] = now === s ? kept(b) : Object.assign(across(b, now), { top: b.y * h / a[3], height: b.h * h / a[3] });
           Object.assign(x.el.style, { left: p.left + 'px', top: p.top + 'px', width: p.width + 'px', height: p.height + 'px', transform: b.turn ? 'rotate(' + b.turn + 'deg)' : '' });
           Object.assign(x.el.firstChild.style, { position: 'absolute', left: 0, top: 0, width: p.width / now + 'px', height: p.height / now + 'px', transform: 'scale(' + now + ')' });
         });
@@ -353,9 +360,10 @@ const RUN={Exp7Fail:{},Exp7Composer:{boardRect:b=>[0,0,1200,Math.round(120000*b.
       },
       free: function () { gone = true; win.clearTimeout(quiet); win.removeEventListener('message', hear); frames.forEach(function (f) { if (f.run) f.run.free(); }); el.textContent = ''; }
     };
+    return me;
   }
   /* shownPages(app) -> the pages that have a box, in order */
-  function shownPages(app) { return app.pages.filter(function (p) { return app.boxes.some(function (b) { return (b.page === undefined ? '' : b.page) === p; }); }); }
+  function shownPages(app) { return app.pages.filter(function (p) { return app.boxes.some(function (b) { return isOn(b, p); }); }); }
   /* gives(app) -> the kinds it is: what its boxes offer by a name written out */
   function gives(app) { return app.boxes.reduce(function (l, b) { return b.kind === 'html' ? l.concat(Ap.gives(b.content)) : l; }, []); }
   /* turns(app): its boxes turn its pages themselves (exp7.page), so it needs no numbers for them */

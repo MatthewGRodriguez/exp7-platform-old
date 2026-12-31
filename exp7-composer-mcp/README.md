@@ -104,6 +104,10 @@ for. A composer older than 0.15.0 refuses a layout with states.
 A box that another box draws has `"by": "<box id>"`: a box on the same page that is drawn by none itself. It is part of what the box asks for, and no part of
 what the one that draws it does. A composer older than 0.16.0 leaves out such a box.
 
+A box can be on every page: `"all": true`, and `"but": [page ids]` for the pages it is not on (`page` is the one it was made on). It is one box. What goes together is so
+together: a group, and pieces with the box that draws them. A page's own version of it is a box of that page alone with `"like": "<its id>"`; it begins as a copy, with what was built and the
+reference images, and the names of the boxes and groups that went with it are its own there. A composer older than 0.27.0 leaves these boxes out, and a platform older than 1.8.236 does too.
+
 A box in a group also has `"group": "<group id>"`, and the layout then has `"groups": [{ "id", "name" }]`; a box with reference
 images has `"images": [names]`. With none, those fields are not there. Removing an image or a box leaves its image files, so Undo
 can bring them back.
@@ -349,6 +353,10 @@ You need Node 22 or newer (`node --version`) and the fork on your Mac with `exp7
 12. **States** (under States, with a box or a group picked): plus adds one, a number shows it and picks it, for its name and a brief that says what it is
     and when it shows, minus takes it away with its boxes. Add box puts a box in the state shown; **In every state** keeps a box in all of them. A built box
     switches them with `exp7.show(group, state)`; try it in Preview.
+
+13. **On every page** (with a box or a group picked, in a layout with 2 pages or more): it is one box on all of them, so a change to it shows on each. **Change on this page only** gives the page
+    you are on its own version, and **Use the shared one** takes that away again; **Leave out here** takes it off this page, and **Bring back**, in the list, puts it back. What is built in it
+    hears which page is shown: `exp7.on('page', f)`.
 
 A built box shows what is behind it where its page has no background, on the artboard as on the platform; the artboard is white.
 
