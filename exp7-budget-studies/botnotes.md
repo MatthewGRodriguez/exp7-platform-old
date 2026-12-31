@@ -613,6 +613,12 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-31 17:30 CT, Claude (composer 0.29.0: open an app of the platform in the composer)
+
+- **+** in the composer lists Matthew's apps and those shared with him; a press makes a layout of one. For agents: `list_apps` and `open_app`, only when he asks. No briefs come with it; read what is built.
+- An app he uses together with its owner opens as one of his own; the owner's is never written. Sending a change back to the owner is not built.
+- Platform unchanged (1.8.240).
+
 ### 2026-12-31 16:55 CT, Claude (composer 0.28.1: real data in the online composer, when it is said outright)
 
 - Matthew wants to preview on his real data in the chat he works in, so the online composer can have **My real data** too, with `--online-real`. It is still read only, and no agent gets the data. His data then goes over the internet to his own signed-in screens.

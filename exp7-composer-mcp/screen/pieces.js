@@ -65,5 +65,22 @@
     var t = -h.box.turn * Math.PI / 180, dx = b.box.x + b.box.w / 2 - h.box.x - h.box.w / 2, dy = b.box.y + b.box.h / 2 - h.box.y - h.box.h / 2, r = function (v) { return Math.round(v * 100) / 100; };
     return Object.assign({ id: b.id, name: b.name, x: r(h.box.w / 2 + dx * Math.cos(t) - dy * Math.sin(t)), y: r(h.box.h / 2 + dx * Math.sin(t) + dy * Math.cos(t)), w: b.box.w, h: b.box.h, turn: r(b.box.turn - h.box.turn) }, b.state === undefined ? {} : { state: b.state });
   }
-  root.Exp7ComposerPieces = Object.freeze({ source: source, draws: draws, page: page, place: place });
+  /* apart(html) -> what page made it of: { html, list: [{ place, html }] }, or null for a page with nothing put in it. An app's page is taken apart so when it is opened in the
+   * composer. The code put in is found by its shape and not word for word, since an older composer's is a little different; one that does not come apart throws */
+  function apart(html) {
+    var end = '<\/script>', solo = /^<!doctype html><title>A piece<\/title>/.test(html), at = /^(\s|<!--[\s\S]*?-->)*<!doctype[^>]*>/i.exec(html), n = at ? at[0].length : 0, list = [], places = [];
+    function take() { var m = /^<script>exp7Piece\(("[A-Za-z][A-Za-z0-9_]*"), function \(exp7\) \{/.exec(html.slice(n, n + 200)); if (!m) return null; var e = html.indexOf(end, n), s = html.slice(n + m[0].length, e), t = s.lastIndexOf('\n});\n//# sourceURL='); if (e < 0 || t < 0) throw new Error('its pieces do not come apart'); n = e + end.length; return { id: JSON.parse(m[1]), html: '<script>' + s.slice(0, t) + end }; }
+    if (solo) { n = html.indexOf('<script>exp7Piece('); var p = n < 0 ? null : take(); if (!p || n !== html.length || source(p.html) === null) throw new Error('its piece does not come apart'); return { html: p.html, list: [] }; }
+    if (html.slice(n, n + 28) !== '<script>(function host(list)') return null;
+    var e = html.indexOf(end, n), s = html.slice(n, e), c = s.indexOf('})(['); if (e < 0 || c < 0 || s.slice(-1) !== ')') throw new Error('its pieces do not come apart');
+    places = JSON.parse(s.slice(c + 3, -1)); n = e + end.length;
+    for (var i = 0; i < places.length; i++) { var q = take(); if (!q || q.id !== places[i].id || source(q.html) === null) throw new Error('its pieces do not come apart'); list.push({ place: places[i], html: q.html }); }
+    return { html: html.slice(0, at ? at[0].length : 0) + html.slice(n), list: list };
+  }
+  /* back(h, p): the box of a piece from where it is in box h: place, the other way, finer than place rounds so it gives the same again */
+  function back(h, p) {
+    var t = -h.turn * Math.PI / 180, x = p.x - h.w / 2, y = p.y - h.h / 2, r = function (v) { return Math.round(v * 10000) / 10000; }, u = p.turn + h.turn;
+    return { x: r(h.x + h.w / 2 + x * Math.cos(t) + y * Math.sin(t) - p.w / 2), y: r(h.y + h.h / 2 - x * Math.sin(t) + y * Math.cos(t) - p.h / 2), w: p.w, h: p.h, turn: r(u - 360 * Math.round(u / 360)) };
+  }
+  root.Exp7ComposerPieces = Object.freeze({ apart: apart, back: back, source: source, draws: draws, page: page, place: place });
 })(globalThis);

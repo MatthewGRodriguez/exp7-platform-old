@@ -114,7 +114,8 @@
   .phone #bar { gap: 0; padding-right: 8px; } .touch.touch .phone #bar .icon { width: 38px; padding: 0; }
   .side #pushField .two, .side #dropField .two { display: flex; flex-direction: column-reverse; }
   .changing #allField, .changing #stateField, .changing #nameField, .changing #briefField, .changing #imageField, .changing #changeIt, .changing #none, .changing #byField, .changing #fixField { display: none; }
-  #newField, #dropField { gap: 10px; } #dropWhat { overflow-wrap: anywhere; } #fixWhy { overflow-wrap: anywhere; }
+  #newField, #dropField { gap: 10px; } #appsField { gap: 6px; margin-top: 12px; } #appsNote { color: var(--quiet); overflow-wrap: anywhere; } #appsNote:empty { display: none; } #appsList { display: flex; flex-direction: column; gap: 6px; }
+  #app #appsList button { height: auto; min-height: 44px; padding: 6px 12px; text-align: left; white-space: normal; overflow-wrap: anywhere; } #appsList small { display: block; font-size: 12px; line-height: 16px; color: var(--quiet); } #dropWhat { overflow-wrap: anywhere; } #fixWhy { overflow-wrap: anywhere; }
   .side #changeField .two { grid-template-columns: 1fr; display: flex; flex-direction: column-reverse; }
   #pushField { gap: 10px; } #pushNote { color: var(--quiet); overflow-wrap: anywhere; }
   .phone.changing #place, .phone.changing #list, .phone.changing #groups, .phone.changing #pageRow, .phone.changing #head { display: none !important; }
@@ -159,7 +160,7 @@
   <div id="bar">
     <div id="tabs" role="group" aria-label="Layouts"></div>
     <button id="dropIt" class="icon" aria-label="Delete this layout" title="Delete this layout" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 9h12"/></svg></button>
-    <button id="newIt" class="icon" aria-label="New layout" title="New layout" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M9 3v12M3 9h12"/></svg></button>
+    <button id="newIt" class="icon" aria-label="New layout, or open an app" title="New layout, or open an app" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M9 3v12M3 9h12"/></svg></button>
     <button id="undo" class="icon" aria-label="Undo" title="Undo" hidden disabled><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 4 3 7.5 6.5 11"/><path d="M3.5 7.5H11a3.5 3.5 0 0 1 0 7H8"/></svg></button>
     <button id="preview" class="icon" aria-label="Preview" title="Preview" aria-pressed="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M1.5 9S4.2 4 9 4s7.500 5 7.500 5-2.700 5-7.500 5S1.500 9 1.500 9z"/><circle cx="9" cy="9" r="2.200"/></svg></button>
     <button id="mode" class="icon" aria-label="Fullscreen" title="Fullscreen" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path id="modeIcon" d="M11 3h4v4M7 15H3v-4M15 3l-5 5M3 15l5-5"/></svg></button>
@@ -219,6 +220,7 @@
           <label for="newName">Name of the new layout</label>
           <input id="newName">
           <div class="two"><button id="newNo">Cancel</button><button id="newGo" class="main">Make it</button></div>
+          <div id="appsField" class="field" hidden><span class="label" id="appsLabel">Or open an app from the platform</span><div id="appsNote"></div><div id="appsList" role="group" aria-labelledby="appsLabel"></div></div>
         </div>
         <div id="dropField" class="field" hidden>
           <span class="label">Delete this layout</span>

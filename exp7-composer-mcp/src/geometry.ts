@@ -38,7 +38,8 @@ export interface Model { split(l: unknown, b: unknown, boxes: Part[], states: St
 export function model(): Model { const m = (globalThis as { Exp7ComposerModel?: Model }).Exp7ComposerModel; if (!m) throw new Error('composer-model.js is missing: run npm run build'); return m; }
 /* and of screen/pieces.js: what is a piece's script, and a built page with its pieces in it */
 interface Placed { id: string; box: Box }
-export interface Pieces { source(html: string): string | null; draws(html: string): boolean; place(h: Placed, b: Placed): unknown; page(html: string, id: string, list: { place: unknown; html: string }[]): string }
+export interface Piece { place: { id: string; name: string; x: number; y: number; w: number; h: number; turn: number; state?: string }; html: string }
+export interface Pieces { apart(html: string): { html: string; list: Piece[] } | null; back(h: Box, p: Piece['place']): Box; source(html: string): string | null; draws(html: string): boolean; place(h: Placed, b: Placed): unknown; page(html: string, id: string, list: { place: unknown; html: string }[]): string }
 export function pieces(): Pieces { const p = (globalThis as { Exp7ComposerPieces?: Pieces }).Exp7ComposerPieces; if (!p) throw new Error('composer-pieces.js is missing: run npm run build'); return p; }
 /* and of screen/apps.js: the other apps a built page works with */
 export interface Apps { uses(content: string): string[]; kinds(content: string): string[]; gives(content: string): string[]; MOST: number }
