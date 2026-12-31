@@ -370,7 +370,8 @@ it and not fit what is really there. In Preview, **My real data** runs what is b
 - It is set up on this computer: `--apps` names the `--home` folder of `exp7-apps-mcp` (0.5.0, built, beside this one), with `--platform` and `--gh`. That server opens the backups, with the key its
   owner typed there, and only of the apps its owner switched on there (`--on budget`). Without `--apps` there is no button.
 - **Only read.** What the pages change is kept in memory till real data ends, and saved nowhere: not here, not in the repo, whether or not an agent may change the app.
-- **Only on this computer.** The online composer does not start with `--apps`.
+- **On this computer, unless you say otherwise.** The online composer does not start with `--apps` alone. With `--online-real` too it has the button, and then your data goes over the internet, through your
+  tunnel and Claude, to each screen where the composer is open. Everyone who has the passcode can open it. The last argument of `mac/composer-online.sh install`, the folder of `exp7-apps-mcp`, turns it on; install again without it to turn it off.
 - It begins off each time, and ends with Preview, with another layout, and with Change this or Push app. While it is on, the artboard is framed and says Real data.
 - The code that runs is the composer's; the data is the real one. An app beside it (`exp7.app`) runs on its real data too; one that is switched off, or has no backup, is not run on test data in its place.
 - **The agent never gets the data.** `read_real` is for the screen alone. `read_shape` gives the agent how many there are of each thing and how long the texts are, and names a part only when that name is in

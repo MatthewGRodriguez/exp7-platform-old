@@ -12,7 +12,7 @@
   var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600, ASK_MS = 3000, ASK_FOR = 30 * 60000, DATA_MS = 400, TAP = 'Tap the layout to edit it.', DRAG = 'Drag a box to move it. Changes save as you make them.';
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
-    asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, canReal: false, real: null, pushing: false, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {}, at: {}, taken: [], fails: {} };
+    asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, canReal: null, real: null, pushing: false, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {}, at: {}, taken: [], fails: {} };
   var app = new M.App({ name: 'Exp7 composer', version: '0.23.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
@@ -323,8 +323,8 @@
     var id = st.layout.id; $('realThis').disabled = true; say('Opening your data…');
     Promise.resolve(store()).then(function () { return tool('read_real', { app: id }); }).then(function (r) {
       $('realThis').disabled = false; if (st.layout.id !== id || !st.preview || st.real) return; if (r.isError) { say('Your data did not open: ' + text(r) + '. This is still test data.', true); return; }
-      var x = r.structuredContent; st.real = { n: ++reals, had: st.data }; st.data = {}; st.data[id] = x.no ? {} : x.data; alone(); draw();
-      say(x.no === 'off' ? 'Your real data, but not of this app: ' + x.why + '. Nothing you do here is kept.' : x.no ? 'Your real data. This app has none yet, so it starts empty. Nothing you do here is kept.' : 'Your real data, as saved ' + when(x.saved) + '. Nothing you do here is kept.');
+      var x = r.structuredContent, end = ' Nothing you do here is kept.' + (st.canReal === 'online' ? ' It came to this screen over the internet.' : ''); st.real = { n: ++reals, had: st.data }; st.data = {}; st.data[id] = x.no ? {} : x.data; alone(); draw();
+      say(x.no === 'off' ? 'Your real data, but not of this app: ' + x.why + '.' + end : x.no ? 'Your real data. This app has none yet, so it starts empty.' + end : 'Your real data, as saved ' + when(x.saved) + '.' + end);
     }, function (e) { $('realThis').disabled = false; say('Your data did not open: ' + e.message + '. This is still test data.', true); });
   }
   function when(t) { var d = new Date(t); return isNaN(d) ? 'last' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
@@ -752,7 +752,7 @@
   $('preview').addEventListener('click', function () { take(true); test(); st.preview = !st.preview; st.picking = false; st.changing = null; st.pushing = false; st.from = false; st.grouping = false; draw(); say(st.preview ? 'Preview: what is built, live. Press the eye again to edit.' : 'Back to editing.'); });
 
   /* ---- layouts: a tab each ---- */
-  function layouts() { tool('list_layouts', {}).then(function (r) { if (!r.isError) { st.layouts = r.structuredContent.layouts; st.platform = r.structuredContent.platform; st.canReal = r.structuredContent.real === true; tabs(); draw(); } }, function () { /* the open one is shown all the same */ }); }
+  function layouts() { tool('list_layouts', {}).then(function (r) { if (!r.isError) { st.layouts = r.structuredContent.layouts; st.platform = r.structuredContent.platform; st.canReal = r.structuredContent.real || null; tabs(); draw(); } }, function () { /* the open one is shown all the same */ }); }
   function tabs() {
     var all = st.layouts.some(function (l) { return l.id === st.layout.id; }) ? st.layouts : [{ id: st.layout.id, name: st.layout.name }].concat(st.layouts), key = JSON.stringify([st.layout.id, all]), box = $('tabs');
     /* the open one stays in sight when the bar gets narrower too */

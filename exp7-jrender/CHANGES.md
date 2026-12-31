@@ -1410,3 +1410,7 @@
 ## 2026-12-31 — exp7-composer-mcp 0.28.0, exp7-apps-mcp 0.5.0: My real data (tests)
 
 - `tests/layer-composer-mcp.mjs`: Preview on real data, with a made-up sealed backup: it is read and never written, a waiting save of test data stays test data, the agent gets the shape and the kind of a failure and no more, an app that is off is not run on test data, and the online composer does not start with it. The layer needs `exp7-apps-mcp` built. Its bare client reads answers as UTF-8 across chunks.
+
+## 2026-12-31 — exp7-composer-mcp 0.28.1: real data online (tests)
+
+- `tests/layer-composer-online.mjs`: the online composer has real data only when started with `--online-real`, behind the sign-in, and tells the screen that it comes over the internet.

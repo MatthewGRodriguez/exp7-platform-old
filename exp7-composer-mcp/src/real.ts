@@ -1,7 +1,8 @@
 /* My real data: Preview can run what is built on the person's own data, as their app repo has it backed up, instead of the composer's test data.
  * Matthew 2026-12-31: "further develop the platform / composer in a way where the composer can get the real data".
  * exp7-apps-mcp beside this one opens the backups, with the key its owner typed there, and only of the apps its owner switched on there (--on). Here they are only read: nothing
- * in this file can write, and the screen saves nothing while it runs on them. It is for the composer on this computer alone: server.ts does not start online with it.
+ * in this file can write, and the screen saves nothing while it runs on them. It is for the composer on this computer; the online one has it only when it is started with --online-real
+ * (Matthew 2026-12-31: yes to real data in the online composer), and then it goes to each screen that is signed in.
  * What is read goes to the screen (read_real, visibility ["app"]). The agent is given no more than its shape (shape): how many, how long, and names that are in the app's own code. */
 import fs from 'node:fs';
 import path from 'node:path';

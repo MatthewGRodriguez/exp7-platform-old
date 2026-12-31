@@ -613,6 +613,11 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-31 16:55 CT, Claude (composer 0.28.1: real data in the online composer, when it is said outright)
+
+- Matthew wants to preview on his real data in the chat he works in, so the online composer can have **My real data** too, with `--online-real`. It is still read only, and no agent gets the data. His data then goes over the internet to his own signed-in screens.
+- Platform unchanged (1.8.240).
+
 ### 2026-12-31 16:20 CT, Claude (composer 0.28.0, exp7-apps-mcp 0.5.0: My real data in Preview)
 
 - Matthew paused Plan Simulator so the composer can preview on his real data. In Preview, **My real data** runs what is built on his apps' backups, opened by `exp7-apps-mcp` on his Mac. It is read only and saved nowhere, and works only in the composer on his computer (`--apps`), never the online one.
