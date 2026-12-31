@@ -2653,8 +2653,8 @@ Its boxes are built pages, and it can have one circuit of its own (1.8.232); the
 - **Saving.** The shared data is the app's data, under the id `layout_ID`: E7C2 in `exp7-app-layout_ID-v1` on this computer, then
   sealed to `exp7-app-v1/apps/layout_ID/atlas.sealed.json`, at most every 5 seconds, by the same code as every user app's backup
   (key code, Restore and Replace too). What was kept while GitHub was out of reach is sent when the app opens again.
-- **A change made elsewhere (1.8.234).** The record of the last backup says what that held (`is`, a SHA-256 of the data with its names in order; `ubIs`). The open app's backup is looked at once a
-  minute and when the window is seen or turned to (`ubLook`, its folder's listing, not the file). A newer one is taken in when the data here is still what was last sent (`ubTake`): the boxes hear it by
+- **A change made elsewhere (1.8.234).** The record of the last backup says what that held (`is`, a SHA-256 of the data with its names in order; `ubIs`). The open app's backup is looked at every
+  4 seconds, and when the window is seen, turned to or pressed (`ubLook`: its folder's listing, not the file, with the tag of the last answer; 1.8.235, once a minute before). A newer one is taken in when the data here is still what was last sent (`ubTake`): the boxes hear it by
   `exp7.watch`, nothing starts over, and what was here is kept as `atlas.beforeRestore`. When both changed it is a conflict as before: Restore or Replace.
 - **A public data repo.** The platform makes a new data repo public (private from 1.8.62 to 1.8.218). An existing one stays as it is.
   In the open there: apps, views, screens, layouts, art, and the GitHub names in a share. Sealed: Budget's data and every app's.

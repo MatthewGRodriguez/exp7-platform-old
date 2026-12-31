@@ -1376,3 +1376,7 @@
 
 - `tests/layer-userapps.mjs`: a newer backup taken in when nothing changed here, at a look and when the app opens; both changed; one on its way, out of sight, cut, or read while something changes; a record from before.
 - `tests/layer-apps-mcp.mjs`: an agent's change sealed and opened by the platform's own code; done again on a backup that changed; an answer that was lost; what may not be changed; the log.
+
+## 2026-12-30 — exp7-platform 1.8.235: a change made elsewhere comes within seconds (tests)
+
+- `tests/layer-userapps.mjs`: a window that says it is hidden is looked at too; the tag of the last answer; a look waits for nothing that is being sent; the shell's looks.
