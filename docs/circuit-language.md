@@ -2612,8 +2612,8 @@ A layout made in the composer's MCP App (`exp7-composer-mcp`) runs as an app of 
 Its boxes are built pages, and it can have one circuit of its own (1.8.232); they share data through `exp7` (`exp7-composer-mcp/README.md` has the calls).
 
 - **The file.** `finish_layout` writes `ID.exp7-app.json`: `{ format: "exp7-layout-app/1", id, name, board, pages?, shape?, groups?, uses?, kinds?, circuit?, boxes }`, each box
-  `{ id, name, box, depth, group?, page?, kind, content }`. No brief, reference image or shared data is in it. Add an app from the
-  composer (account menu) reads it whole, or not at all, and writes `layouts/ID.json` in the data repo, over the one of that id.
+  `{ id, name, box, depth, group?, page?, kind, content }`. No brief, reference image or shared data is in it. Push app in the
+  composer writes `layouts/ID.json` in the data repo, over the one of that id; the platform reads it whole, or not at all.
 - **Reading.** Each sync reads the folder as it does `apps/`. A file whose own fields fail is no app; a box that fails is left out
   alone, recorded in context `layouts:ID:BOX`.
 - **Running.** Every box runs from the start, apart from this page ("How a person's app runs"; in a sealed frame until 1.8.223). A built page can load
@@ -2652,10 +2652,15 @@ Its boxes are built pages, and it can have one circuit of its own (1.8.232); the
   where two boxes that are apart on the artboard would meet, or one would have less than half its share of the height, every box has its share of
   the height instead (`y` and `h` by the window's height over the artboard's), and a unit is smaller, 0.7 of what it was at the least.
 - **What is not the app's own.** Numbers for the pages that have a box, unless a box turns pages itself (`exp7.page`). What the backup says is in the
-  account menu, and under the app only when it failed or asks for something. A message is over the app's bottom edge.
+  Account page, and under the app only when it failed or asks for something. A message is over the app's bottom edge.
 - **Saving.** The shared data is the app's data, under the id `layout_ID`: E7C2 in `exp7-app-layout_ID-v1` on this computer, then
   sealed to `exp7-app-v1/apps/layout_ID/atlas.sealed.json`, at most every 5 seconds, by the same code as every user app's backup
   (key code, Restore and Replace too). What was kept while GitHub was out of reach is sent when the app opens again.
+- **The Account page (1.8.238).** What was the shell's account menu is page 3 of the platform's own layout, and what an app's backup asks is the box Needs you on page 2, there only while
+  it asks (`layoutUnder`, `asksShow`); the app has the room above it. The shell shares `platform.sync`, `platform.key`, `platform.people`, `platform.backup`, `platform.needs` and `platform.version`;
+  a press is `platform.ask { do, n, text }` (`platAsk`), done once for each `n`; `platform.done { do, ok, n }` answers a copy. The GitHub key and a key code are typed in the shell's own two fields,
+  laid over the frame a box draws (`platform.field`, `platform.codeField`), and a key code is copied by the shell: none is ever shared with a box. In a window too low for the page, its boxes
+  scroll over the one behind them (`host`'s `on.reel`). Still drawn by the shell: page numbers of an app that does not turn its own pages, and an app's short messages over its bottom edge.
 - **An app deleted (1.8.237).** Delete, in the Apps list, asks, then takes the app's file and its sealed backup out of the data repo in one commit (`repoDrop`: both or neither, never forced),
   and then its data on this computer (`layoutWipe`). The commit leaves `exp7-app-v1/deleted/layout_ID.json`, `{ format: "exp7-app-deleted/1", app, at }`, so another device lets go of its
   copy at its next sync (`layoutGone`), unless something was kept there after `at`. The layout in the composer stays; pushed again, the app begins with nothing. Earlier commits keep the sealed backup.
@@ -2700,10 +2705,10 @@ as any layout app does, `exp7` its boxes' way out. Four things are the platform'
 - **The shell keeps its shared data.** It sets `platform.apps` (`[{ id, name, line }]`), `platform.open` (`{ id, name }`), `platform.me`
   (`{ initials, photo }`), `platform.safe` (`{ top, right, bottom, left }`, artboard units) and `platform.status` (why there is no app). A
   box setting `platform.open` and turning to page 2 opens that app; turning to page 1 is Back; `platform.account` true or false
-  opens and closes the account menu. No other app's boxes reach these: each layout has its own shared data.
+  opens and closes the Account page (page 3 since 1.8.238). No other app's boxes reach these: each layout has its own shared data.
 - **The open app is over the box `box1`** of page 2, wherever the layout puts it. With no app there, the box itself shows.
 
-The GitHub key is never in a box: its field is in the account menu, the shell's own. How the screens look is that layout's alone: it
+The GitHub key is never in a box: its field is the shell's own, over the frame a box draws. How the screens look is that layout's alone: it
 is not a theme, and no colour of it is in the platform's page or in any other app. To change them: change the layout in the composer,
 `finish_layout`, put the file in `exp7-platform/screens/` and in the lean, and release. Page and box ids the shell names are in `PLAT`.
 

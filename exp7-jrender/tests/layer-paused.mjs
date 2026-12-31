@@ -76,7 +76,7 @@ export async function layerPaused(load) {
   C.ok('only the paused apps (the demo, Budget\'s page and Budget\'s mount) load the paused file', (sh.match(/await pausedLoad\(\)/g) || []).length === 3 && /async function builtinText\(\)\{if\(BUILTIN_TEXT===null\)\{const g=await pausedLoad\(\)/.test(sh) && /async function appHtml\(appId\)\{if\(appId==="budget"\)\{const g=await pausedLoad\(\)/.test(sh)
     && /if\(slot==="budget"\)\{const P=await pausedLoad\(\);if\(P\.why\)/.test(sh));
   C.ok('the shell names Exp7Journal only after loading the paused file', [...sh.matchAll(/window\.Exp7Journal/g)].every(m => /pausedLoad|pausedRun|budgetRunFor/.test(sh.slice(Math.max(0, sh.lastIndexOf('\nasync function', m.index), sh.lastIndexOf('\nfunction', m.index)), m.index))));
-  C.ok('the fingerprint line says it is not read yet until a paused app opens (no MISMATCH before)', /M\.builtinDigestOK===true\?"ok":M\.builtinDigestOK===false\?"MISMATCH":"not read yet \(read when a paused app opens\)"/.test(sh) && /builtinDigestOK:null\}/.test(sh));
+  C.ok('the fingerprint is not known until a paused app opens (its line went with the old account menu, 1.8.238)', /builtinDigestOK:null\}/.test(sh) && !/id="pkginfo"/.test(sh));
   C.ok('opening Budget\'s page that could not be read fails that app, saying why; the demo\'s missing package fails its mount', /t=await appHtml\("budget"\);st=\{active:\{label:g\.label\}\};if\(t==null\)\{M\.appMount=\{[^}]*error:"Budget's page could not be read \(see the failure records\)"/.test(sh) && /t=await pkgText\(st\.active\);if\(t==null\)\{rec\("app_mount","fail","package data missing"\);return\}/.test(sh));
 
   /* the shell's own functions, with stand-ins */

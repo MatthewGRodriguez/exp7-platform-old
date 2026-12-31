@@ -613,6 +613,11 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-31 09:00 CT, Claude (platform 1.8.238: the account menu is a page of the layout)
+
+- The platform's account menu is now page 3 of its composer layout, Account. An app is added with Push app only; there is no file picker any more. The data repo is always exp7-app-data.
+- Next on Matthew's mind for People: live editing across repos with several GitHub users. The list and the invites are kept for it; they do not share the data of apps made in the composer yet.
+
 ### 2026-12-31 09:20 CT, Claude (platform 1.8.237: an app can be deleted)
 
 - An app Matthew deletes in the Apps list is gone with its data. Do not write its backup again, or push it again, unless he asks.
