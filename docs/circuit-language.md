@@ -2656,7 +2656,19 @@ Its boxes are built pages, and it can have one circuit of its own (1.8.232); the
 - **Saving.** The shared data is the app's data, under the id `layout_ID`: E7C2 in `exp7-app-layout_ID-v1` on this computer, then
   sealed to `exp7-app-v1/apps/layout_ID/atlas.sealed.json`, at most every 5 seconds, by the same code as every user app's backup
   (key code, Restore and Replace too). What was kept while GitHub was out of reach is sent when the app opens again.
-- **An app shared (1.8.239).** Two things are kept apart: sharing an app gives someone their own copy with their own data; adding a person to an app, so both change the same data, is to come.
+- **An app more than one person changes (1.8.240).** The owner adds someone in People, by their GitHub name, and sends an invite, `exp7-with:OWNER/REPO/SID`, with no key in it. Who joins has the
+  app in Apps beside any of their own of that name, under an id of its own, `APP_with_OWNER_abcd`; it runs the owner's file as it is now. Up to 8 people.
+  - *Where it is.* Each person writes only to their own data repo and reads the others'. `exp7-app-v1/with/SID.json`: the owner's lists the people, each with the app's key wrapped for them alone; one
+    who joined has `{ sid, id, app, by, repo }`. `with/SID/data.sealed.json` is that person's copy of the whole, sealed with the app's key. `exp7-app-v1/me.json` is the public half of a P-256 pair that
+    everyone's Exp7 makes once, when signed in; `me.sealed.json` is the other half, sealed as a backup is, so another device needs the key code. Anyone can read who shares an app with whom, and its id;
+    no one can read its data.
+  - *Putting it together* is the lean's block `together` (`Exp7Together`), which `exp7-apps-mcp` runs too. Each value has when and by whom it was last changed (a Lamport count), and the later one is
+    kept; a list whose things have ids of their own is kept thing by thing; what was taken away stays away. It comes out the same in any order. When two changed one thing without having seen each
+    other's, the one whose change was not kept is asked under the app, and can put it back. A key that begins with `my.` stays with each person.
+  - *When.* A change is sent 2 seconds after it, and everyone's copies are looked at every 4 seconds while the app is open, by tags, so what did not change costs nothing.
+  - *An agent* reads all the copies and writes its own person's (`LOGIN/agent` in the marks), so each person has their own. The app's usual backup is not written while it is shared.
+  - *Taking someone off* gives the app a new key, wrapped for those who stay. Who left keeps what they had. An owner who deletes the app ends it for all, and each keeps what they have.
+- **An app shared (1.8.239).** Two things are kept apart: sharing an app gives someone their own copy with their own data; adding a person to an app is for changing the same data (1.8.240, above).
   Share this app copies words that end in `exp7-app:LOGIN/REPO/ID` (`appInvite`): no key, nothing of the data. Given in People (`appTake`), the file `layouts/ID.json` is read from that person's
   public data repo, read whole, and put in one's own in one commit (`repoCommit`), with `exp7-app-v1/from/ID.json`, `{ format: "exp7-app-from/1", app, from, repo, is }`, `is` the SHA-256 of the
   file as it came. Given again, a copy that still is that file is brought up to date and keeps its data. One changed since, or an app of one's own of that id, is left alone. A private data repo

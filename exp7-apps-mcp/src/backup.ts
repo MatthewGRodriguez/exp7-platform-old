@@ -20,8 +20,8 @@ export function parseCode(s: string): Key | null {
 export const backupPath = (id: string) => 'exp7-app-v1/apps/layout_' + id + '/atlas.sealed.json';
 
 /* openBackup(lean, id, text, key) -> what the app kept; throws, saying why, with nothing of it in the words */
-export async function openBackup(lean: Lean, id: string, text: string, key: Key): Promise<Backup> {
-  const app = 'layout_' + id; type Head = { format: string; app: string; key: { id: string }; cipher: { name: string; iv: string }; z?: string; ct: string };
+export async function openBackup(lean: Lean, id: string, text: string, key: Key, app = 'layout_' + id): Promise<Backup> {
+  type Head = { format: string; app: string; key: { id: string }; cipher: { name: string; iv: string }; z?: string; ct: string };
   let h: Head | null = null; try { h = JSON.parse(text) as Head; } catch { /* said below */ }
   if (!h || h.format !== SEALED || h.app !== 'userapp:' + app || !h.key || !h.cipher || typeof h.ct !== 'string') throw new Error('the file in your app repo is not a sealed backup of this app');
   if (h.key.id !== key.id) throw new Error('the backup was made with another key than the one here');

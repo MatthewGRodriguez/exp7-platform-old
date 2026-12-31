@@ -1,5 +1,6 @@
 /* The person's app repo, through GitHub's own program gh and the sign-in this computer has already. No key of GitHub's is seen, asked for or kept here.
- * It is read; and one kind of file is written, an app's sealed backup (put), over the one it was made from and no other. */
+ * It is read; and one kind of file is written, an app's sealed backup (put), this person's copy of an app they share too, over the one it was made from and no other. Other people's app repos
+ * are read (of), when they share an app with this person. */
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -15,6 +16,8 @@ export class Repo {
     if (!REPO.test(name)) throw new Error('--platform is your app repo, as owner/name');
     if (!fs.statSync(gh, { throwIfNoEntry: false })?.isFile()) throw new Error('--gh is where GitHub\'s program gh is: ' + gh + ' is not a file');
   }
+  /* of(name) -> another person's app repo, which is read alone */
+  of(name: string): Repo { return new Repo(name, this.gh); }
   private get(path: string, args: string[]): Promise<Got> { return this.api('GET', path, args); }
   private api(method: string, path: string, args: string[], body?: string): Promise<Got> {
     return new Promise(done => {
@@ -32,9 +35,9 @@ export class Repo {
   }
   /* put(path, text, sha) -> the file's sha now; changed: it is not the one with that sha any more, so nothing was written */
   async put(path: string, text: string, sha: string): Promise<{ ok: true; sha: string } | { ok: false; changed: boolean; why: string }> {
-    if (!/^exp7-app-v1\/apps\/layout_[A-Za-z][A-Za-z0-9_]{0,39}\/atlas\.sealed\.json$/.test(path)) throw new Error('only an app\'s backup is written');
+    const which = /^exp7-app-v1\/(?:apps\/(layout_[A-Za-z][A-Za-z0-9_]{0,39})\/atlas|with\/(w[0-9a-f]{16})\/data)\.sealed\.json$/.exec(path); if (!which) throw new Error('only an app\'s backup is written');
     const bytes = Buffer.from(text), mine = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
-    const r = await this.api('PUT', path, ['--input', '-', '--jq', '.content.sha'], JSON.stringify({ message: 'exp7 app ' + path.split('/')[2] + ' data (sealed)', content: bytes.toString('base64'), sha }));
+    const r = await this.api('PUT', path, ['--input', '-', '--jq', '.content.sha'], JSON.stringify({ message: 'exp7 app ' + (which[1] || which[2]) + ' data (sealed' + (which[2] ? ', shared)' : ')'), content: bytes.toString('base64'), sha }));
     if (r.ok) return r.text.trim() === mine ? { ok: true, sha: mine } : { ok: false, changed: false, why: 'GitHub has another file than the one sent' };
     if (r.status === 409 || r.status === 422) return { ok: false, changed: true, why: 'its backup changed meanwhile' };
     /* no answer is not a no: it may be there all the same */

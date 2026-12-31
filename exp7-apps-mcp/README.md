@@ -21,6 +21,12 @@ What an app gives is what it offers other apps, `exp7.offer(name, f)` (`exp7-com
 What it says of each is the offer's third argument, `{ says, takes, changes }`, which the composer's agent writes with the app. One that is not whole is left out, and `list_apps` says why (`why_not`). What says that it
 `changes` the app has a tool only when you allow changes. The tools are as the apps last said when they ran; an agent's host is told when they change.
 
+## An app more than one person changes
+
+When you add someone to an app in Exp7 (platform 1.8.240), or join one, each of you can use an agent of your own, set up as below on your own computer, with your own key code. Yours reads
+everyone's copies out of their app repos, puts them together with the platform's own code, and writes only your copy, in your repo. The others get it as they get what you change by hand. An app you
+joined has an id of its own, such as `budget_with_someone_1a2b` (`list_apps` says it), and is switched on by that. Once you are taken off, your agent is refused too.
+
 ## Set it up
 
 You need Node 22 or newer, GitHub's program `gh` signed in (`gh auth login`), and an app you opened in Exp7 while signed in, so that it has a backup. It runs on a Mac or on Linux.
