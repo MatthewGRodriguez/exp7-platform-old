@@ -5,6 +5,7 @@
  *                                            result-<what is in it>.<kind>
  *   DIR/<layout id>/<layout id>.exp7-app.json   the layout finished: one file the platform runs as an app
  *   DIR/<layout id>/data.json     what its built boxes share (exp7-composer-data/1), one value a key; only the screen reads it
+ *   DIR/<layout id>/opened.json   the app it was opened from (exp7-composer-opened/1), when it was
  *   DIR/<layout id>/<box id>/errors.json     what failed in that file when the composer ran it (exp7-composer-errors/1)
  * The fields follow the composer's view drafts (exp7-view-draft/6): a box is { id, name, box, depth } as a layer is, plus its
  * brief, and, when it has them, its group and its images. A layout with groups lists them. A layout with pages lists their ids, in
@@ -53,7 +54,10 @@ export interface Built { kind: Kind; file: string; ask: string }
 /* what is in a finished app: its boxes, the pieces inside them, what was left out or is older than its brief, and the other apps it works with */
 export interface Finished { boxes: string[]; pieces: string[]; left: string[]; older: string[]; uses: string[]; kinds: string[] }
 /* circuit: true when the layout has one of its own (circuit.txt) */
-export interface Read { circuit?: true; layout: Layout; failed: Failed[]; rev: string; asks: Record<string, string>; results: Record<string, Built>; changes: Record<string, string[]>; errors: Record<string, string[]>; taken: string[] }
+/* opened: the app of the platform the layout was opened from: its id there, whose it is (by) when it is another person's, and how they gave it: a copy, or together (one app with them) */
+export interface Opened { app: string; by?: string; how: 'own' | 'copy' | 'together' }
+const OPENED = 'exp7-composer-opened/1';
+export interface Read { opened?: Opened; circuit?: true; layout: Layout; failed: Failed[]; rev: string; asks: Record<string, string>; results: Record<string, Built>; changes: Record<string, string[]>; errors: Record<string, string[]>; taken: string[] }
 const ERRORS = 'exp7-composer-errors/1';
 /* as the platform reads an app: what is in one box is at most this long */
 const MAX_IN_APP = 1398104;
@@ -228,7 +232,7 @@ export class Layouts {
     L.boxes.forEach(b => { const e = Object.hasOwn(results, b.id) ? this.errors(l.value.folder, b.id, results[b.id].file) : []; if (e.length) errors[b.id] = e; });
     c.value.layout.boxes.forEach(b => { asks[b.id] = askOf(b, c.value.layout); const w = Object.hasOwn(results, b.id) ? waiting(b, c.value.layout, results[b.id].ask) : null; if (w) changes[b.id] = w; });
     const own = this.circuit(id);
-    return { ok: true, value: { layout: c.value.layout, failed: c.value.failed, rev: l.value.rev, asks, results, changes, errors, taken: Object.keys(all).filter(k => !mine.has(k)), ...(own.ok && own.value ? { circuit: true as const } : {}) } };
+    return { ok: true, value: { layout: c.value.layout, failed: c.value.failed, rev: l.value.rev, asks, results, changes, errors, taken: Object.keys(all).filter(k => !mine.has(k)), ...(own.ok && own.value ? { circuit: true as const } : {}), ...this.opened(l.value.folder) } };
   }
   /* circuit(id) -> the layout's own circuit, circuit.txt in its folder, or '' when it has none. writeCircuit: over it; an empty text takes it away */
   circuit(id: string): Result<string> {
@@ -289,6 +293,48 @@ export class Layouts {
     const aw = atomicWrite(p, 'layout.json', JSON.stringify(layout, null, 2) + '\n');
     if (aw) { fs.rmSync(p, { recursive: true, force: true }); return fail('not made: ' + aw); }
     return this.read(id);
+  }
+
+  private opened(folder: string): { opened?: Opened } {
+    const at = path.join(folder, 'opened.json'), st = fs.lstatSync(at, { throwIfNoEntry: false }); if (!st || !st.isFile() || st.size > 4096) return {};
+    try { const { format, ...o } = JSON.parse(fs.readFileSync(at, 'utf8')) as Opened & { format: string }; return format === OPENED ? { opened: o } : {}; } catch { return {}; }
+  }
+  /* open(text, from, taken) -> a new layout from an app of the platform (what app, above, writes): its pages, groups, states, circuit and boxes, each with what is built in it, and the pieces
+   * taken out of the page of the box that draws them. An app has no brief, reference image or name of a group in it, so there are none; its shared data is not in it either. The layout has the
+   * app's id, or the next that is free (not a layout here, and not in taken). left: the boxes that did not pass, each with why; the others are there */
+  open(text: string, from: Opened, taken: string[]): Result<{ read: Read; left: Failed[] }> {
+    let x: Record<string, unknown>; try { x = JSON.parse(text) as Record<string, unknown>; } catch { return fail('the app\'s file is not JSON'); }
+    if (Buffer.byteLength(text) > MAX_APP || !exactKeys(x, ['format', 'id', 'name', 'board', 'boxes'], ['pages', 'shape', 'groups', 'uses', 'kinds', 'circuit']) || x.format !== APP_FORMAT || !Array.isArray(x.boxes) || !Array.isArray(x.groups ?? []) || !['string', 'undefined'].includes(typeof x.circuit)) return fail('the app\'s file is not one this composer knows (' + APP_FORMAT + ')');
+    const w = this.idWhy(x.id, 'an app'); if (w) return fail(w); const P = pieces(), left: Failed[] = [], made = new Map<string, { kind: Kind; content: string }>();
+    const groups: Group[] = []; for (const g of (x.groups ?? []) as { id: string; states: string[] }[]) { if (!exactKeys(g, ['id', 'states']) || !Array.isArray(g.states)) return fail('a group of the app does not read'); groups.push({ id: g.id, name: 'Group ' + (groups.length + 1), states: g.states.map((s, i) => ({ id: s, name: 'State ' + (i + 1) })) }); }
+    /* levels: the boxes of one depth, and before them, in front, the pieces they draw, each on a depth of its own */
+    const levels: Omit<LayoutBox, 'depth'>[][] = []; let depth: unknown, at = 0;
+    for (const b of x.boxes as (LayoutBox & { kind: Kind; content: string })[]) {
+      const bid = b !== null && typeof b === 'object' && typeof b.id === 'string' ? b.id : '#' + (left.length + levels.length + 1);
+      if (!exactKeys(b, ['id', 'name', 'box', 'depth', 'kind', 'content'], ['group', 'page', 'all', 'but', 'state']) || typeof b.content !== 'string' || !['html', 'svg', 'png', 'jpg', 'webp'].includes(b.kind)) { left.push({ box: bid, why: 'it does not read' }); continue; }
+      const { depth: d, kind, content, ...rest } = b, bad = this.G.boxWhy(b.box); if (bad) { left.push({ box: bid, why: bad }); continue; }
+      let own: ReturnType<typeof P.apart> = null; if (kind === 'html') try { own = P.apart(content); } catch (e) { left.push({ box: bid, why: (e as Error).message }); continue; }
+      if (b.group !== undefined && !groups.some(g => g.id === b.group)) groups.push({ id: b.group, name: 'Group ' + (groups.length + 1) });
+      if (!levels.length || d !== depth) { levels.push([]); at = levels.length - 1; depth = d; }
+      made.set(b.id, { kind, content: own ? own.html : content });
+      for (const p of own ? own.list : []) {
+        const g = p.place.state === undefined ? undefined : groups.find(k => k.id === b.group && k.states?.some(s => s.id === p.place.state)) || groups.find(k => k.states?.some(s => s.id === p.place.state)), { id: _i, name: _n, box: _b, state: _s, group, ...where } = rest;
+        levels.splice(at++, 0, [{ ...where, id: p.place.id, name: p.place.name, box: P.back(b.box, p.place), brief: '', by: b.id, ...(g || group !== undefined ? { group: g ? g.id : group } : {}), ...(g ? { state: p.place.state } : {}) }]); made.set(p.place.id, { kind: 'html', content: p.html });
+      }
+      levels[at].push({ ...rest, brief: '' });
+    }
+    const boxes = levels.flatMap((l, i) => l.map(b => ({ ...b, depth: levels.length - i }))); if (!boxes.length) return fail('no box of the app could be opened' + (left.length ? ': ' + left[0].why : ''));
+    const no = new Set([...taken, ...fs.readdirSync(this.root)].map(t => t.toLowerCase())); let id = x.id as string; for (let n = 2; no.has(id.toLowerCase()); n++) id = (x.id as string).slice(0, 36) + '_' + n;
+    const c = this.check({ format: FORMAT, id, name: x.name, board: x.board, boxes, ...(groups.length ? { groups } : {}), ...(x.pages ? { pages: x.pages } : {}), ...(x.shape ? { shape: x.shape } : {}) }, id); if (!c.ok) return fail('the app does not open as a layout: ' + c.why);
+    left.push(...c.value.failed); const L = c.value.layout, p = path.join(this.root, id); if (L.groups) { L.groups = L.groups.filter(g => L.boxes.some(b => b.group === g.id)); if (!L.groups.length) delete L.groups; }
+    if (!L.boxes.length) return fail('no box of the app could be opened: ' + left[0].why);
+    const file = JSON.stringify(L, null, 2) + '\n'; if (Buffer.byteLength(file) > MAX_FILE) return fail('the layout would be over ' + MAX_FILE + ' bytes');
+    try { fs.mkdirSync(p); } catch (e) { return fail('layout ' + id + '\'s folder could not be made: ' + (e as Error).message); }
+    const gone = (why: string) => { fs.rmSync(p, { recursive: true, force: true }); return fail('not opened: ' + why); };
+    const aw = atomicWrite(p, 'layout.json', file) || atomicWrite(p, 'opened.json', JSON.stringify({ format: OPENED, ...from }) + '\n'); if (aw) return gone(aw);
+    if (x.circuit) { const r = this.writeCircuit(id, x.circuit as string); if (!r.ok) return gone(r.why); }
+    for (const b of L.boxes) { const m = made.get(b.id)!, r = this.writeResult(id, b.id, askOf(b, L), m.kind, m.content); if (!r.ok) left.push({ box: b.id, why: r.why }); }
+    const r = this.read(id); return r.ok ? { ok: true, value: { read: r.value, left } } : gone(r.why);
   }
 
   /* remove(id, rev) -> the layout beside it, read, once this one's whole folder is in the Trash of this computer: nothing is erased here. Only the

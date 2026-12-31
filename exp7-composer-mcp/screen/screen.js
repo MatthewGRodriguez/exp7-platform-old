@@ -62,7 +62,7 @@
       if (st.wait.length) flush(); else { draw(); saved(); }
     }, function (e) { unsent(ops, e); });
   }
-  function take1(read) { st.rev = read.rev; st.failed = read.failed; st.asks = read.asks; st.results = read.results; st.changes = read.changes; st.taken = read.taken; }
+  function take1(read) { st.rev = read.rev; st.failed = read.failed; st.asks = read.asks; st.results = read.results; st.changes = read.changes; st.taken = read.taken; st.opened = read.opened || null; }
   /* unsent: the host did not pass it on. The ops wait; Try again, or the next change, sends them all */
   function unsent(ops, e) { st.wait = ops.concat(st.wait); st.saving = false; st.sendNext = st.pushNext = false; $('again').hidden = false; say('Not saved yet: the host did not pass it on (' + e.message + ').', true); }
   function saved() {
@@ -504,13 +504,31 @@
   function askOut() { st.pushing = false; st.up = false; draw(); }
   function busy() { if (!st.saving && !st.wait.length) return false; say('Wait for the save to finish, then do it again.', true); return true; }
   $('newName').maxLength = G.NAME;
-  $('newIt').addEventListener('click', function () { $('newName').value = ''; askIn('new'); $('newName').focus(); say('A new layout: this one stays as it is.'); });
+  $('newIt').addEventListener('click', function () { $('newName').value = ''; askIn('new'); $('newName').focus(); say('A new layout: this one stays as it is.'); appsIn(); });
   $('newNo').addEventListener('click', function () { askOut(); say('Nothing was made.'); });
   $('newGo').addEventListener('click', function () {
     var name = $('newName').value.trim(); if (!name) { say('Give it a name first.', true); $('newName').focus(); return; } if (busy()) return;
     tool('create_layout', { layout: Md.newId(name, st.layouts.map(function (l) { return l.id; }).concat([st.layout.id])), name: name }).then(function (r) { if (r.isError) { say('Not made: ' + text(r), true); return; } askOut(); st.typing = null; show(r.structuredContent); }, function (e) { say('Not made: ' + e.message, true); });
   });
   $('newName').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); $('newGo').click(); } });
+  /* ---- Open an app: the ones on the platform, his own and those shared with him, under New layout ---- */
+  function appSays(a) { return (a.how === 'own' ? 'Yours' + (a.people ? ', used together with ' + a.people.join(', ') : '') : a.how === 'copy' ? 'Your copy, from ' + a.by : 'By ' + a.by + ', used together') + (a.here ? '. Open in the composer already' : ''); }
+  function appsIn() {
+    $('appsField').hidden = !st.platform; if (!st.platform) return; var list = $('appsList'), note = $('appsNote'); list.replaceChildren(); note.textContent = 'Looking on the platform…';
+    var asked = st.appsAsked = {};
+    tool('list_apps', {}).then(function (r) {
+      if (st.appsAsked !== asked) return; if (r.isError) { note.textContent = 'The apps could not be read: ' + text(r); return; } var v = r.structuredContent;
+      note.textContent = [v.apps.length ? '' : 'There is no app on the platform yet.', v.left.length ? 'Could not be read: ' + v.left.join(', ') + '.' : ''].filter(Boolean).join(' ');
+      v.apps.forEach(function (a) { var b = button('', a.name, function () { appOpen(a); }), s = document.createElement('small'); s.textContent = appSays(a); b.appendChild(s); b.dataset.app = a.id; list.appendChild(b); });
+    }, function (e) { if (st.appsAsked === asked) note.textContent = 'The apps could not be read: ' + e.message; });
+  }
+  function appOpen(a) {
+    if (busy()) return; var all = [].slice.call($('appsList').children); all.forEach(function (b) { b.disabled = true; }); say('Opening ' + a.name + '…');
+    tool('open_app', { app: a.id }).then(function (r) {
+      all.forEach(function (b) { b.disabled = false; }); if (r.isError) { say('Not opened: ' + text(r), true); return; } if (busy()) return; var v = r.structuredContent; askOut(); st.typing = null; show(v.read); layouts();
+      say(v.was === 'here' ? a.name + ' was in the composer already: this is it, as you left it here.' : 'Opened ' + a.name + '. ' + (v.left.length ? 'Not opened: ' + v.left.map(function (f) { return f.box + ' (' + f.why + ')'; }).join(', ') + '. ' : '') + 'It has no briefs, since an app does not hold them.' + (a.how === 'together' ? ' Pushed, it is an app of your own; ' + a.by + '\'s stays as it is.' : ''), v.left.length > 0);
+    }, function (e) { all.forEach(function (b) { b.disabled = false; }); say('Not opened: ' + e.message, true); });
+  }
   /* ---- Delete layout: full screen only. It asks first, saying what goes; then the whole folder is in the Trash, and the layout beside it is open ---- */
   $('dropIt').addEventListener('click', function () {
     var L = st.layout, n = L.boxes.length, made = L.boxes.filter(function (b) { return Lk.own(st.results, b.id); }).length;
@@ -531,7 +549,7 @@
   $('pushThis').addEventListener('click', function () {
     take(true); test(); st.pushing = 'app'; st.preview = false; st.picking = false; st.changing = null; st.up = true; st.grouping = false; if (glance()) mode('fullscreen');
     $('appName').value = st.layout.name; $('appKeep').checked = st.layout.shape === 'keep'; var none = st.layout.boxes.filter(function (b) { return !Lk.own(st.results, b.id); }).length;
-    $('pushNote').textContent = 'It goes to your repo ' + st.platform.split('/')[1] + '. If that is public, anyone can see the app; your briefs and saved data stay here.' + (none ? ' ' + none + (none === 1 ? ' box has' : ' boxes have') + ' nothing built, and will be left out.' : '');
+    $('pushNote').textContent = 'It goes to your repo ' + st.platform.split('/')[1] + '. If that is public, anyone can see the app; your briefs and saved data stay here.' + (none ? ' ' + none + (none === 1 ? ' box has' : ' boxes have') + ' nothing built, and will be left out.' : '') + (!st.opened || !st.opened.by ? '' : st.opened.how === 'copy' ? ' This is your copy of an app by ' + st.opened.by + ': once you push a change, it no longer takes their updates.' : ' It began as an app by ' + st.opened.by + ': this is one of your own, with its own data, and theirs stays as it is.');
     draw(); $('panel').scrollTop = 0; say('Push ' + st.layout.name + ' to the platform?');
   });
   $('pushNo').addEventListener('click', function () { shut(); say('Nothing was pushed.'); });

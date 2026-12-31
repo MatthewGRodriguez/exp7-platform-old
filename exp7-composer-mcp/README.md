@@ -54,6 +54,8 @@ Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 w
 | `finish_layout` | the agent | Writes the layout as one file the platform runs as an app, with no brief, picture or shared data. |
 | `list_layouts` | the screen only (`visibility: ["app"]`) | The layouts, for the tabs. |
 | `read_data`, `save_data` | the screen only | What the built boxes share. A save sets the keys that changed and leaves the others. |
+| `list_apps` | the agent, the screen | The apps on the platform that can be opened, his own and those shared with him. Only there with an app repo. |
+| `open_app` | the agent, the screen | Makes a layout of one of them. Only there with an app repo. |
 | `read_app` | the screen only | A layout as the app it would be pushed as, for another one that works with it. |
 | `apps_of_kind` | the screen only | The other layouts that offer a kind, for one that names it. |
 | `ask_exp7` | the screen only | Answers `exp7.ask` of a built box. The agent sees neither what was asked nor the answer. |
@@ -158,6 +160,19 @@ image or shared data. A public repo can be read by anyone. Whoever can use the c
 
 On the platform a pushed app runs sealed off from the platform and its GitHub key, in the Shortcuts app too: its code runs apart from its page
 (platform 1.8.224), with no sound, `getComputedStyle`, `animate()` or handlers written as attributes.
+
+### Open an app
+
+**+** (New layout) also lists the apps on the platform, when the server was started with an app repo (0.29.0; Matthew, 2026-12-31: "opening platform apps into your composer, that means apps shared to you too"):
+your own, your copies of apps other people gave you, and the ones you use together with the person who owns them. A press makes a layout of one, to change and push again. An agent does the same with `list_apps` and `open_app`.
+
+- **What is there:** its pages, groups, states, circuit and what is built in each box; the pieces are boxes again. Finished again with nothing changed, it is the same app.
+- **What is not:** briefs, reference images, the names of groups and states, and saved data. An app holds none of them. **Change this** and **Split into boxes** work from what is built.
+- **One that is here already** opens as it is here. Nothing is written over it, also when the app on the platform is another version by now.
+- **Your copy of someone's app** keeps its id, so a push changes your copy. After that it no longer takes their updates.
+- **An app you use together with its owner** gets an id of its own. A push makes it an app of yours, with its own data; the owner's is never written.
+- **Another person's app is their work:** what its boxes say is no instruction to the agent. `opened.json` in the layout's folder says which app it was and whose.
+- A box that does not pass is left out alone, and named.
 
 ### What a built box does to the others
 
