@@ -54,8 +54,9 @@ export interface Built { kind: Kind; file: string; ask: string }
 /* what is in a finished app: its boxes, the pieces inside them, what was left out or is older than its brief, and the other apps it works with */
 export interface Finished { boxes: string[]; pieces: string[]; left: string[]; older: string[]; uses: string[]; kinds: string[] }
 /* circuit: true when the layout has one of its own (circuit.txt) */
-/* opened: the app of the platform the layout was opened from: its id there, whose it is (by) when it is another person's, and how they gave it: a copy, or together (one app with them) */
-export interface Opened { app: string; by?: string; how: 'own' | 'copy' | 'together' }
+/* opened: the app of the platform the layout was opened from: its id there, whose it is (by) when it is another person's, how they gave it: a copy, or together (one app with them); or change, what that person would have different in an app of one's own.
+ * base: the owner's file it was opened from, for together. is: which change it is, name: the app's name in it, and part: not all of it could be opened, for change */
+export interface Opened { app: string; by?: string; how: 'own' | 'copy' | 'together' | 'change'; base?: string; is?: string; name?: string; part?: true }
 const OPENED = 'exp7-composer-opened/1';
 export interface Read { opened?: Opened; circuit?: true; layout: Layout; failed: Failed[]; rev: string; asks: Record<string, string>; results: Record<string, Built>; changes: Record<string, string[]>; errors: Record<string, string[]>; taken: string[] }
 const ERRORS = 'exp7-composer-errors/1';
@@ -335,6 +336,24 @@ export class Layouts {
     if (x.circuit) { const r = this.writeCircuit(id, x.circuit as string); if (!r.ok) return gone(r.why); }
     for (const b of L.boxes) { const m = made.get(b.id)!, r = this.writeResult(id, b.id, askOf(b, L), m.kind, m.content); if (!r.ok) left.push({ box: b.id, why: r.why }); }
     const r = this.read(id); return r.ok ? { ok: true, value: { read: r.value, left } } : gone(r.why);
+  }
+
+  /* partly(id): not all of the change it was opened from is in it */
+  partly(id: string): Result<Read> { const f = this.folder(id); if (!f.ok) return f; const { opened } = this.opened(f.value), w = atomicWrite(f.value, 'opened.json', JSON.stringify({ format: OPENED, ...opened, part: true }) + '\n'); return w ? fail(w) : this.read(id); }
+  /* rebase(id, base): the owner's file a layout goes on from now */
+  rebase(id: string, base: string): void { const f = this.folder(id); if (!f.ok) return; const { opened } = this.opened(f.value); if (opened) atomicWrite(f.value, 'opened.json', JSON.stringify({ format: OPENED, ...opened, base }) + '\n'); }
+  /* takeIn(id, from, name) -> layout id with what layout from has: its boxes, groups, pages, circuit and what is built. A box, group, state or page that was there keeps its brief, its name in
+   * the composer and its reference images, which an app does not hold */
+  takeIn(id: string, from: string, name: string): Result<Read> {
+    const a = this.read(id); if (!a.ok) return a; const b = this.read(from); if (!b.ok) return b; const A = a.value.layout, B = b.value.layout, own = this.circuit(from); if (!own.ok) return own;
+    const only = (o: object | undefined, keys: string[]) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => keys.includes(k)));
+    const boxes = B.boxes.map(({ images: _i, ...x }) => { const o = A.boxes.find(y => y.id === x.id); return { ...only(o, ['images', 'changes', 'from']), ...x, brief: x.brief || o?.brief || '' }; });
+    const groups = B.groups?.map(({ images: _i, ...x }) => { const o = A.groups?.find(y => y.id === x.id); return { ...x, ...only(o, ['name', 'brief', 'images', 'from']), ...(x.states ? { states: x.states.map(s => ({ ...s, ...only(o?.states?.find(y => y.id === s.id), ['name', 'brief']) })) } : {}) }; });
+    const briefs = Object.fromEntries(Object.entries({ ...A.briefs, ...B.briefs }).filter(([p]) => B.pages?.includes(p)));
+    const { briefs: _b, groups: _g, ...rest } = B, w = this.write({ ...rest, id, name, boxes, ...(groups ? { groups } : {}), ...(Object.keys(briefs).length ? { briefs } : {}) }, a.value.rev); if (!w.ok) return w;
+    const c = this.writeCircuit(id, own.value); if (!c.ok) return c;
+    for (const x of B.boxes) if (Object.hasOwn(b.value.results, x.id)) { const r = this.readResult(from, x.id); if (!r.ok) return r; const d = this.writeResult(id, x.id, w.value.asks[x.id], r.value.kind, r.value.content); if (!d.ok) return d; }
+    return this.read(id);
   }
 
   /* remove(id, rev) -> the layout beside it, read, once this one's whole folder is in the Trash of this computer: nothing is erased here. Only the

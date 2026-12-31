@@ -1418,3 +1418,7 @@
 ## 2026-12-31 — exp7-composer-mcp 0.29.0: open an app of the platform (tests)
 
 - `tests/layer-composer-mcp.mjs`: an app opened and finished again is the same app (pages, a box on every page, states, a turned box that draws pieces, a circuit, and the platform's own screens); whose each app is; one no longer shared or that does not read is left out alone; nothing here is written over, and another person's app is never written. The stand-in for `gh` lists folders, gives files, has other people's repos, and answers one call at a time.
+
+## 2026-12-31 — exp7-composer-mcp 0.30.0: send a change back to an app's owner (tests)
+
+- `tests/layer-composer-mcp.mjs`: two composers on one stand-in GitHub. A change is sent, declined, sent again and accepted; the owner's briefs stay; what is not pushed, or came since, is not written over unasked; each writes only to their own repo.

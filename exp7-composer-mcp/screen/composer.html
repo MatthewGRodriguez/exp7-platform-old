@@ -117,7 +117,7 @@
   #newField, #dropField { gap: 10px; } #appsField { gap: 6px; margin-top: 12px; } #appsNote { color: var(--quiet); overflow-wrap: anywhere; } #appsNote:empty { display: none; } #appsList { display: flex; flex-direction: column; gap: 6px; }
   #app #appsList button { height: auto; min-height: 44px; padding: 6px 12px; text-align: left; white-space: normal; overflow-wrap: anywhere; } #appsList small { display: block; font-size: 12px; line-height: 16px; color: var(--quiet); } #dropWhat { overflow-wrap: anywhere; } #fixWhy { overflow-wrap: anywhere; }
   .side #changeField .two { grid-template-columns: 1fr; display: flex; flex-direction: column-reverse; }
-  #pushField { gap: 10px; } #pushNote { color: var(--quiet); overflow-wrap: anywhere; }
+  #pushField, #answerField { gap: 10px; } #sendField { gap: 6px; margin-top: 12px; } #answerWhat { overflow-wrap: anywhere; } #pushNote { color: var(--quiet); overflow-wrap: anywhere; }
   .phone.changing #place, .phone.changing #list, .phone.changing #groups, .phone.changing #pageRow, .phone.changing #head { display: none !important; }
   /* touch: a finger's sizes. 16px text, so iOS does not zoom into a field */
   .touch { font-size: 16px; line-height: 22px; }
@@ -233,6 +233,13 @@
           <div class="row"><label><input id="appKeep" type="checkbox">Keep its shape, not fill the window</label></div>
           <div id="pushNote"></div>
           <div class="two"><button id="pushNo">Cancel</button><button id="pushGo" class="main">Push to platform</button></div>
+          <div id="sendField" class="field" hidden><label id="sendLabel" for="sendNote"></label><input id="sendNote" maxlength="500" placeholder="What is different?"><button id="sendIt"></button></div>
+        </div>
+        <div id="answerField" class="field" hidden>
+          <span class="label" id="answerLabel"></span>
+          <div id="answerWhat"></div>
+          <div class="two"><button id="answerNo">Decline</button><button id="answerGo" class="main">Accept</button></div>
+          <button id="answerLater">Not now</button>
         </div>
       </div>
     </div>
