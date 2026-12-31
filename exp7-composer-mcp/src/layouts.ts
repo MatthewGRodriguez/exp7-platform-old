@@ -50,7 +50,7 @@ export interface Built { kind: Kind; file: string; ask: string }
 /* results are those of the layout's boxes and of the boxes these were split from; taken: the ids of the other boxes there were, whose folders stay, so no new box gets one.
  * errors: what failed in the file built for a box when the composer ran it */
 /* what is in a finished app: its boxes, the pieces inside them, what was left out or is older than its brief, and the other apps it works with */
-export interface Finished { boxes: string[]; pieces: string[]; left: string[]; older: string[]; uses: string[] }
+export interface Finished { boxes: string[]; pieces: string[]; left: string[]; older: string[]; uses: string[]; kinds: string[] }
 /* circuit: true when the layout has one of its own (circuit.txt) */
 export interface Read { circuit?: true; layout: Layout; failed: Failed[]; rev: string; asks: Record<string, string>; results: Record<string, Built>; changes: Record<string, string[]>; errors: Record<string, string[]>; taken: string[] }
 const ERRORS = 'exp7-composer-errors/1';
@@ -419,11 +419,17 @@ export class Layouts {
     /* the groups with states, and those in order: the first is shown to begin with */
     const stated = (layout.groups || []).filter(g => g.states).map(g => ({ id: g.id, states: g.states!.map(s => s.id) }));
     const uses = [...new Set(boxes.flatMap(b => b.kind === 'html' ? apps().uses(b.content as string) : []))];
+    const kinds = [...new Set(boxes.flatMap(b => b.kind === 'html' ? apps().kinds(b.content as string) : []))];
+    if (kinds.length > apps().MOST) return fail('not finished: it works with ' + kinds.length + ' kinds of app, and ' + apps().MOST + ' is the most');
     if (uses.includes(id)) return fail('not finished: a box of ' + id + ' asks its own app with exp7.app: its boxes share data as they are'); if (uses.length > apps().MOST) return fail('not finished: it works with ' + uses.length + ' other apps, and ' + apps().MOST + ' is the most');
     const own = this.circuit(id); if (!own.ok) return fail('not finished: ' + own.why);
-    const text = JSON.stringify({ format: APP_FORMAT, id, name: layout.name, board: layout.board, ...(layout.pages ? { pages: layout.pages } : {}), ...(layout.shape ? { shape: layout.shape } : {}), ...(stated.length ? { groups: stated } : {}), ...(uses.length ? { uses } : {}), ...(own.value ? { circuit: own.value } : {}), boxes }, null, 1) + '\n';
+    const text = JSON.stringify({ format: APP_FORMAT, id, name: layout.name, board: layout.board, ...(layout.pages ? { pages: layout.pages } : {}), ...(layout.shape ? { shape: layout.shape } : {}), ...(stated.length ? { groups: stated } : {}), ...(uses.length ? { uses } : {}), ...(kinds.length ? { kinds } : {}), ...(own.value ? { circuit: own.value } : {}), boxes }, null, 1) + '\n';
     if (Buffer.byteLength(text) > MAX_APP) return fail('the app would be over ' + MAX_APP + ' bytes');
-    return { ok: true, value: { text, boxes: boxes.map(b => b.id as string), pieces: inside, left, older, uses } };
+    return { ok: true, value: { text, boxes: boxes.map(b => b.id as string), pieces: inside, left, older, uses, kinds } };
+  }
+  /* ofKind(kind, not) -> the layouts that offer that kind by a name written out in a box (exp7.offer), but for one: what an app that names the kind may ask. One that does not read is left out alone */
+  ofKind(kind: string, not: string): { id: string; name: string }[] {
+    return this.list().filter(l => { if (l.id === not) return false; const r = this.read(l.id); return r.ok && Object.keys(r.value.results).some(b => { const c = this.readResult(l.id, b); return c.ok && c.value !== null && c.value.kind === 'html' && apps().gives(c.value.content).includes(kind); }); }).map(l => ({ id: l.id, name: l.name }));
   }
 
   /* images(id, box, make) -> the folder of a box's reference images, checked to be plain folders inside the layout's */

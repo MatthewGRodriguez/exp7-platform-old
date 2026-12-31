@@ -2611,7 +2611,7 @@ prompt has to be copied into the agent again for it to know. No Rust change.
 A layout made in the composer's MCP App (`exp7-composer-mcp`) runs as an app of the person's own, beside the apps made from views.
 Its boxes are built pages, and it can have one circuit of its own (1.8.232); they share data through `exp7` (`exp7-composer-mcp/README.md` has the calls).
 
-- **The file.** `finish_layout` writes `ID.exp7-app.json`: `{ format: "exp7-layout-app/1", id, name, board, pages?, shape?, groups?, uses?, circuit?, boxes }`, each box
+- **The file.** `finish_layout` writes `ID.exp7-app.json`: `{ format: "exp7-layout-app/1", id, name, board, pages?, shape?, groups?, uses?, kinds?, circuit?, boxes }`, each box
   `{ id, name, box, depth, group?, page?, kind, content }`. No brief, reference image or shared data is in it. Add an app from the
   composer (account menu) reads it whole, or not at all, and writes `layouts/ID.json` in the data repo, over the one of that id.
 - **Reading.** Each sync reads the folder as it does `apps/`. A file whose own fields fail is no app; a box that fails is left out
@@ -2637,6 +2637,9 @@ Its boxes are built pages, and it can have one circuit of its own (1.8.232); the
   other app lends (`exp7.lend`), `ask(name, value)` for what it offers (`exp7.offer`). The first time, the shell runs that app out of sight beside the open one (`layoutOther`), with its own
   data, kept and sent as when it is open (`layoutRuns`); leaving the open app stops it, and the next app reads its data after it is kept (`LA.left`). It is not started when it has no
   data on this computer, and it reaches no third app. What can't be done is answered with `{ why }`. The code between them is the composer's `screen/apps.js`, word for word.
+- **An app of a kind (1.8.233).** An app's file may list kinds (`kinds`, 1 to 4 names). An app is of a kind when a box of it offers that by a name written out (`exp7.offer('score', f)`; `Exp7LayoutApps.gives`). A
+  box that names the kind outright, `exp7.apps('score')`, gets the apps in Apps that are of it with `list()`, and asks one of them with `ask(id, value)`: that offer and nothing else, whatever else the app offers
+  or lends. It runs beside as any other (`layoutOther`), 4 at a time with those of `uses`. So which app it is can be the person's choice, and one made later needs no rebuild of the app that asks.
 - **Its own circuit (1.8.232).** An app's file may hold one circuit (`circuit`, its text, 262,144 characters at most): the rules and sums all of its boxes share. A box calls a `<computes>` or
   `<reads>` function of it with `exp7.ask('circuit', { call, with, atlas })`: `with` is its parameters by name and `atlas` what it reads as `Atlas`, both given by the box. The answer is `{ value }`, or
   `{ why }` with the line that failed. It is `Exp7Lang.score`: nothing is changed, so a box keeps what it wants kept with `exp7.set`, and a `<transacts>` handler has nobody to fire it. It owns no part of

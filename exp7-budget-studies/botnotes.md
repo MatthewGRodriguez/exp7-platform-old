@@ -613,6 +613,13 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-30 18:55 CT, Claude (platform 1.8.233, composer 0.25.0: apps by kind)
+
+- Matthew wants apps made in the composer to be part of the budget's model and to work across several apps. An app could only reach apps it named when it was built. Now it can name a kind,
+  `exp7.apps('score')`: any app that offers `score` can be listed, picked by him, and asked for that only. His rule stays: an app lists what it uses, and nobody is asked to allow it.
+- `score` is the first kind: asked `{ things, budget }`, it answers `{ scores: { id: { score, says } }, not: { id: why } }`, 0 to 1. The budget app asks; a household app answers. Both are layouts on his Mac, not here.
+- For an agent: an app's code can't be reached from outside on the platform, so the budget app has a text form, Money, Ask in text, that takes the questions other apps ask.
+
 ### 2026-12-30 16:30 CT, Claude (platform 1.8.232, composer 0.24.0: an app's own circuit)
 
 - For the budget app: Matthew wants its forecast, alternatives and scoring on Exp7's own logic, not rebuilt by hand. An app made in the composer could only ask for a schedule. Now it can have one circuit,

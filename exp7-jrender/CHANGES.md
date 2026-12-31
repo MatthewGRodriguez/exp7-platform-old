@@ -1360,3 +1360,9 @@
   platform, a piece that is not drawn, and link.js's own code run: out of sight a page does not paint.
 - `tests/layer-layouts.mjs`: a box hears when it goes out of sight.
 - `tests/parity.mjs`: says why it can't run here: the release it compares with is not in this repository.
+
+## 2026-12-30 — exp7-platform 1.8.233 and exp7-composer-mcp 0.25.0: apps by kind (tests)
+
+- `tests/layer-layouts.mjs`: which kinds a file may list; only a kind named outright counts, and only an offer by a name written out; one of a kind is asked for that kind whatever is named; the shell lists the
+  apps in Apps of a kind, never the one that asks.
+- `tests/layer-composer-mcp.mjs`: a finished app lists its kinds; `apps_of_kind`; the screen lists the layouts of a kind and asks one of them for that only.

@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import type { Layouts, Result } from './layouts.js';
 
 export const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
-export interface Pushed { repo: string; file: string; name: string; was: 'new' | 'updated' | 'same'; public: boolean; boxes: string[]; left: string[]; older: string[]; uses: string[] }
+export interface Pushed { repo: string; file: string; name: string; was: 'new' | 'updated' | 'same'; public: boolean; boxes: string[]; left: string[]; older: string[]; uses: string[]; kinds: string[] }
 /* bound driven: one call to GitHub has 30 seconds, and an answer at most 1 MiB */
 const WAIT = 30000, MAX = 1048576;
 const no = (why: string): { ok: false; why: string } => ({ ok: false, why });
@@ -46,7 +46,7 @@ export class Platform {
     const repo = await this.api('', '[.default_branch, .private] | @json'); if (!repo.ok) return no(repo.status === 404 ? 'there is no repo ' + this.repo + ' that this computer\'s GitHub sign-in can see' : repo.why);
     const [branch, hidden] = JSON.parse(repo.out) as [string, boolean];
     const there = await this.api('/contents/' + file + '?ref=' + encodeURIComponent(branch), '.sha'); if (!there.ok && there.status !== 404) return no(there.why);
-    const done = (was: Pushed['was']): Result<Pushed> => ({ ok: true, value: { repo: this.repo, file, name, was, public: !hidden, boxes: f.value.boxes, left: f.value.left, older: f.value.older, uses: f.value.uses } });
+    const done = (was: Pushed['was']): Result<Pushed> => ({ ok: true, value: { repo: this.repo, file, name, was, public: !hidden, boxes: f.value.boxes, left: f.value.left, older: f.value.older, uses: f.value.uses, kinds: f.value.kinds } });
     if (there.ok && there.out === sha) return done('same');
     const put = await this.api('/contents/' + file, '.content.sha', { message: 'exp7 layout ' + id, content: bytes.toString('base64'), branch, ...(there.ok ? { sha: there.out } : {}) });
     if (!put.ok) return no(put.status === 409 || put.status === 422 ? 'the file changed in the repo meanwhile: push again' : put.why);
