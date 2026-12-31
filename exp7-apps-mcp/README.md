@@ -53,7 +53,7 @@ args = ["/full/path/exp7-apps-mcp/dist/server.js", "--home", "/Users/you/Exp7/ap
 4. An app that works with others (`exp7.app`, `exp7.apps`) reaches those that are on, and no others.
 5. If the app changes its data while it answers, that is kept only when you allow changes for this app and the app says that what was asked `changes` it. It is then sealed as the platform seals it, and put over the backup it
    was made from. If the backup changed meanwhile, all of it is done again on the new one, so nothing of yours is written over. Otherwise the answer is that nothing was done, and that copy is thrown away.
-6. Exp7 (1.8.234 or newer) takes the change in by itself, within a minute when the app is open, if you changed nothing meanwhile. If you did, it asks which to keep. An older Exp7 asks each time.
+6. Exp7 takes the change in by itself, within seconds when the app is open (1.8.235; within a minute in 1.8.234), if you changed nothing meanwhile. If you did, it asks which to keep. An older Exp7 asks each time.
 
 Every change is a commit in your app repo, so the backup before it is there too, and a line in `changes.log` in your `--home` folder: when, which app, and what was asked.
 

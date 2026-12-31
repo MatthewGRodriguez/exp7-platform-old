@@ -617,7 +617,7 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 - `exp7-apps-mcp` is a local MCP server for Matthew's own apps: `list_apps`, `ask_app`, and a tool for each thing an app describes (`exp7.offer(name, f, { says, takes, changes })`), such as `budget_days`. An app is off for agents
   till he switches it on, and only read till he allows changes. The app's own code answers.
-- A change is saved over the app's sealed backup, and an open Exp7 takes it in within a minute when he changed nothing meanwhile. When he did, he picks. So: make only the changes he asked for, say what you changed, and use `once` for
+- A change is saved over the app's sealed backup, and an open Exp7 takes it in within seconds (1.8.235) when he changed nothing meanwhile. When he did, he picks. So: make only the changes he asked for, say what you changed, and use `once` for
   something you may add twice.
 - No key, number or name of his belongs in this file or in an app's descriptions.
 

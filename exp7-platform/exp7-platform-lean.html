@@ -12305,14 +12305,14 @@ function rec(step,status,detail){const e={step,status,at:new Date().toISOString(
  const out=$("out"); if(out){const p=document.createElement("p");p.className=status==="pass"?"ok":(status==="fail"||status==="rejected")?"bad":"na";p.textContent=`${step}: ${status}${detail!==undefined?" — "+JSON.stringify(detail):""}`;out.appendChild(p)}}
 function rate(h){const o={};for(const k of["x-ratelimit-limit","x-ratelimit-remaining","x-ratelimit-reset"]){const v=h.get(k);if(v!==null)o[k.slice(12)]=v}return Object.keys(o).length?o:"not exposed"}
 function classify(st){return({401:"unauthorized",403:"forbidden or rate-limited",404:"not found or no access",409:"conflict",422:"rejected",429:"rate-limited"})[st]||(st>=500?"GitHub server error":"HTTP "+st)}
-async function gh(path,{method="GET",tok=null,signal=null,body=null,raw=false}={}){
+async function gh(path,{method="GET",tok=null,signal=null,body=null,raw=false,tag=null}={}){
  if(!path.startsWith("/"))throw new Error("bad path");
  const h={"Accept":raw?"application/vnd.github.raw+json":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"};
- if(tok)h.Authorization="Bearer "+tok;if(body)h["Content-Type"]="application/json";
+ if(tok)h.Authorization="Bearer "+tok;if(body)h["Content-Type"]="application/json";if(tag)h["If-None-Match"]=tag;
  let r;try{r=await fetch(API+path,{signal:signal||undefined,method,headers:h,body:body?JSON.stringify(body):undefined,redirect:"error",cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer"})}
  catch(e){if(e&&e.name==="AbortError")return{ok:false,status:0,aborted:true,cat:"aborted"};return{ok:false,status:0,network:true,cat:"network/CORS failure"}}
  const t=await r.text();let data=null;try{data=raw?t:JSON.parse(t)}catch{data=null}
- return{ok:r.ok,status:r.status,data,rate:rate(r.headers),cat:r.ok?"ok":classify(r.status),sha:(!raw&&data&&data.sha)||null}}
+ return{ok:r.ok,status:r.status,data,rate:rate(r.headers),cat:r.ok?"ok":classify(r.status),sha:(!raw&&data&&data.sha)||null,tag:r.headers&&r.headers.get?r.headers.get("etag"):null}}
 function b64(s){return btoa(unescape(encodeURIComponent(s)))}
 function hex(n){return Array.from(crypto.getRandomValues(new Uint8Array(n)),x=>x.toString(16).padStart(2,"0")).join("")}
 /* 1.8.174: crypto.subtle is missing in null-origin / insecure WebKit (Shortcuts WKWebView, data:, file:); pure-JS SHA-256 fallback */
@@ -12955,7 +12955,7 @@ function userAppKept(a){const Lg=window.Exp7Lang,F=window.Exp7Fail,c=a.circuit;
    app; on another computer the person gives the key code (exp7-apps-key-1.KEY.ID6) from one that has it.
    1.8.234 (Matthew 2026-12-30, on his agent making changes: "yes"): a layout app takes in a newer backup by itself when nothing here changed since this
    computer's last one (is, in its record, says what that held), so a change made on another device or by an agent just comes. It looks when it opens, when it
-   comes in sight and once a minute. When both changed it is as before: neither is, and the person picks. */
+   comes in sight, at a press, and every few seconds while it is open (1.8.235: "it should be live"; once a minute before). When both changed it is as before: neither is, and the person picks. */
 const UB_DB="exp7-apps-sync-v1",UB_FMT="exp7-app-backup/1",UB_PREFIX="exp7-apps-key-1";
 const UB={key:null,keyId:null,note:{},typed:"",q:Promise.resolve()};
 function ubPath(id){return"exp7-app-v1/apps/"+id+"/atlas.sealed.json"}
@@ -13002,8 +13002,12 @@ async function ubPut(L,id,atlas,sha){const sealed=await ubSeal(id,atlas),body={m
  if(w.status===409||w.status===422){await ubKv("put","state:"+id,Object.assign({repo:ubRepo(L)},(await ubState(L,id))||{},{stopped:true}));
   ubSay(id,"Kept on this computer. The backup in your atlas repo changed elsewhere, so it was not replaced: restore it here, or replace it with this computer's data.",true,"conflict");rec("userapp_backup","fail",{app:id,dir:"push",status:w.status});return false}
  ubSay(id,"Kept on this computer. Not backed up ("+w.status+").",true,null);rec("userapp_backup","fail",{app:id,dir:"push",status:w.status});return false}
-/* ubTip(L, id) -> the sha of its backup now, or null when there is none or GitHub is not reached. Its folder is read, not the file */
-async function ubTip(L,id){const p=ubPath(id),g=await gh("/repos/"+L.owner+"/"+L.repo+"/contents/"+p.slice(0,p.lastIndexOf("/"))+"?ref="+encodeURIComponent(L.branch),{tok:L.tok}),f=g.ok&&Array.isArray(g.data)?g.data.find(x=>x&&x.path===p):null;return f?f.sha:null}
+/* ubTip(L, id) -> the sha of its backup now, or null when there is none or GitHub is not reached. Its folder is read, not the file; and with the tag of the last
+   answer, so one that is the same costs nothing of what GitHub allows in an hour. A look that has no answer in 10 seconds is given up, so the next one is not kept waiting */
+const UBT={};
+async function ubTip(L,id){const p=ubPath(id),at=L.owner+"/"+L.repo+"/"+L.branch+"/"+p,had=UBT[at],c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
+ try{const g=await gh("/repos/"+L.owner+"/"+L.repo+"/contents/"+p.slice(0,p.lastIndexOf("/"))+"?ref="+encodeURIComponent(L.branch),{tok:L.tok,tag:had?had.tag:null,signal:c.signal});
+  if(g.status===304&&had)return had.sha;const f=g.ok&&Array.isArray(g.data)?g.data.find(x=>x&&x.path===p):null;if(f&&g.tag)UBT[at]={tag:g.tag,sha:f.sha};return f?f.sha:null}finally{clearTimeout(t)}}
 /* ubTake(L, r, sha, st) -> true once the running layout app r has the backup's data as its own; false when something here changed since its last backup, so the
    person picks; null when the backup could not be read now. What was here is kept beside it (atlas.beforeRestore). What is on screen stays: the boxes hear new data */
 async function ubTake(L,r,sha,st){if(!r||!r.host||r.shut||r.keepAt||r.pushAt||!st||!st.is)return false;await ubLoadKey();if(!UB.key)return false;const was=r.host.data();if((await ubIs(was))!==st.is)return false;
@@ -13011,10 +13015,11 @@ async function ubTake(L,r,sha,st){if(!r||!r.host||r.shut||r.keepAt||r.pushAt||!s
  const still=()=>LA.run===r&&S.cfg===L&&!r.keepAt&&!r.pushAt&&r.host.data()===was;if(!still())return null;if(!(await userAppKeepAs(r.did,"atlas.beforeRestore",was)))return null;if(!still())return null;
  r.host.take(v.atlas);let kept=false;r.q=r.q.then(async()=>{kept=await userAppKeep(r.did,v.atlas);if(kept)await ubKv("put","state:"+r.did,{repo:ubRepo(L),sha,at:Date.now(),is:await ubIs(v.atlas)})}).catch(()=>{});await r.q;
  ubSay(r.did,kept?"Up to date with the change made on "+v.device+" at "+bsTime(Date.parse(v.savedAt))+".":"A change made on "+v.device+" is shown, and could not be kept on this computer.",!kept,null);rec("userapp_backup",kept?"pass":"fail",{app:r.did,dir:"take"});return true}
-/* ubLook(r): the open layout app, whether its backup changed elsewhere. It says nothing when it did not, or when GitHub is not reached */
-async function ubLook(r){const L=S.cfg;if(!L||!L.tok||LA.run!==r||r.shut||r.checked!==L||UA.none||r.keepAt||r.pushAt||document.hidden)return;const n=UB.note[r.did];if(n&&n.kind)return;
- const st=await ubState(L,r.did);if(!st||st.stopped)return;const sha=await ubTip(L,r.did);if(!sha||sha===st.sha||LA.run!==r||S.cfg!==L)return;
- if((await ubTake(L,r,sha,st))===false&&LA.run===r&&!r.keepAt&&!r.pushAt)await ubCheck(r.did,UA.none)}
+/* ubLook(r): the open layout app, whether its backup changed elsewhere. It says nothing when it did not, or when GitHub is not reached. Only what follows from a change
+   waits for what is being sent (UB.q) */
+async function ubLook(r){const L=S.cfg,go=()=>LA.run===r&&S.cfg===L&&!r.shut&&!UA.none&&!r.keepAt&&!r.pushAt&&!(UB.note[r.did]&&UB.note[r.did].kind);if(!L||!L.tok||!go())return;
+ const st0=await ubState(L,r.did);if(!st0||st0.stopped)return;const sha=await ubTip(L,r.did);if(!sha||sha===st0.sha||!go())return;
+ UB.q=UB.q.then(async()=>{if(!go())return;const st=await ubState(L,r.did);if(!st||st.stopped||st.sha===sha)return;if((await ubTake(L,r,sha,st))===false&&go())await ubCheck(r.did,UA.none)}).catch(()=>{});await UB.q}
 function ubMeta(L,id){return gh("/repos/"+L.owner+"/"+L.repo+"/contents/"+ubPath(id)+"?ref="+encodeURIComponent(L.branch),{tok:L.tok})}
 /* ubPush(id, atlas): after a change is kept on this computer */
 async function ubPush(id,atlas){const L=S.cfg;if(!L||!L.tok){ubSay(id,"Kept on this computer. Sign in to back it up to your atlas repo.",false,null);return}
@@ -13121,7 +13126,7 @@ window.__exp7UserApp=()=>UA;
    boxes share is its data: kept on this computer as every user app's is (userAppKeep, database exp7-app-layout_ID-v1), then sent
    sealed to exp7-app-v1/apps/layout_ID/atlas.sealed.json (ubQueue), at most every PUSH_MS while it changes. What was kept but
    not sent (GitHub out of reach, the page closed) is sent when the app opens again. */
-const LA={key:null,files:{},list:null,reading:false,run:null,left:null},LAYOUT_KEEP_MS=400,LAYOUT_PUSH_MS=5000,LAYOUT_LOOK_MS=60000;
+const LA={key:null,files:{},list:null,reading:false,run:null,left:null},LAYOUT_KEEP_MS=400,LAYOUT_PUSH_MS=5000,LAYOUT_LOOK_MS=4000;
 function layoutsReset(){LA.key=null;LA.files={};LA.list=null;LA.failed=false;layoutsMsg("")}
 /* appsWaiting(): someone is signed in, and what apps they have is not known yet (a read that failed is known: there is no list) */
 function appsWaiting(){return !!S.token&&LA.list===null&&!LA.failed}
@@ -13222,9 +13227,11 @@ function layoutRuns(){return LA.run?[LA.run,...LA.run.beside]:[]}
 function layoutFlush(r){if(r.keepAt)layoutKeep(r,true);else if(r.pushAt){clearTimeout(r.pushAt);r.pushAt=null;ubQueue(r.did,r.host.data())}}
 /* leaving the app: what is waiting is kept and sent, and it stops, with those beside it. LA.left: when all of it is kept, for the next one to read */
 function layoutLeave(){const all=layoutRuns();UA.layout=null;if(!all.length)return;LA.run=null;$("layoutBackupStat").replaceChildren();LA.left=Promise.all(all.map(r=>{if(r.host){layoutFlush(r);r.host.free()}return r.q}))}
-/* layoutLook(): the open app's backup is looked at, after what is being sent: once a minute, and when the window comes in sight or is turned to (1.8.234) */
-function layoutLook(){const r=LA.run;if(!r||document.hidden||Date.now()-(r.looked||0)<4000)return;r.looked=Date.now();UB.q=UB.q.then(()=>ubLook(r)).catch(()=>{})}
-setInterval(layoutLook,LAYOUT_LOOK_MS);addEventListener("focus",layoutLook);document.addEventListener("visibilitychange",layoutLook);
+/* layoutLook(): the open app's backup is looked at (1.8.234): every LOOK_MS (1.8.235), and when the window comes in sight, is turned to or pressed; one look at a time. A window can say
+   that it is hidden while it is seen, so that is not gone by. After another sign-in the app is checked again, as when it opened */
+function layoutLook(){const r=LA.run;if(!r||!r.host||r.looking||Date.now()-(r.looked||0)<LAYOUT_LOOK_MS/2)return;if(S.cfg&&r.checked!==S.cfg)return layoutCheck(r);
+ r.looking=true;r.looked=Date.now();ubLook(r).catch(()=>{}).then(()=>{r.looking=false;r.looked=Date.now()})}
+setInterval(layoutLook,LAYOUT_LOOK_MS);addEventListener("focus",layoutLook);addEventListener("pointerdown",layoutLook,true);document.addEventListener("visibilitychange",layoutLook);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)layoutRuns().forEach(r=>{if(r.host)layoutFlush(r)})});
 addEventListener("pagehide",()=>{layoutRuns().forEach(r=>{if(r.keepAt)layoutKeep(r,true)})});
 addEventListener("resize",layoutFit);
@@ -13396,7 +13403,7 @@ function wireChrome(){
 function layoutReservedChrome(){if(VIEWER){document.documentElement.style.setProperty("--bar-h","0px");$("appShell").style.top="0px";return}platFit()}
 
 // ===== packages / direct mount =====
-const SHELL_VERSION="1.8.234",SHELL_MAJOR=1;
+const SHELL_VERSION="1.8.235",SHELL_MAJOR=1;
 /* 1.8.201 (Matthew, 2026-12-20: "Paused blocks out"): the paused apps' packages (the old Exp7 demo, apppkg, and Budget's page,
    budgetpkg) and Budget's own scripts and data (atlas, eval, budget-rules, runtime-factory, exp7-views, views-host, budget-flows,
    art-budget-journal, screens-budget, journal-views) are not in this file. They are in exp7-platform/exp7-paused-apps.json, which

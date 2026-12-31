@@ -1,14 +1,15 @@
 {
   "format": "exp7-platform-release/1",
-  "version": "1.8.234",
+  "version": "1.8.235",
   "file": "exp7-platform/exp7-platform-lean.html",
-  "sha256": "e832b13e8186fd8e5d2f5350efef86bc42646a9c40544072e14170557d0e5fe8",
+  "sha256": "0e2862a62f3ea1e3aa72596a301955b145c11f927dbf6acd8aa0f5e0d0545643",
   "paused": {
     "file": "exp7-platform/exp7-paused-apps.json",
     "sha256": "108a0e444ff63bec3dba8ab4d6a0f459684fa02697c310616a1fa209dc21c0dd"
   },
   "minLauncherMajor": 1,
   "contains": {
+    "1.8.235": "A change made elsewhere comes while you watch (2026-12-30), language 15, no Rust change. Matthew, on his agent changing his budget: \"I have to relaunch the launcher and app every time it makes a change, it should be live\". The open app's backup is looked at every 4 seconds, and at a press, not once a minute. A window that says it is hidden while it is seen is looked at too, the app is checked again after another sign-in, and a look that gets no answer is given up after 10 seconds, so none of these stops it. A look that finds nothing new is asked so that it does not count toward what GitHub allows in an hour. The launcher, the viewer and the paused file are unchanged.",
     "1.8.234": "A change made elsewhere just comes (2026-12-30), language 15, no Rust change. Matthew, on his agent making changes to his apps, not just reading them: \"yes\". An app from the composer that is open looks at its backup once a minute, and when its window is seen or turned to. When the backup changed on another device, or by an agent (exp7-apps-mcp 0.3.0), and nothing changed here since this one's last backup, the app takes it in where it is: no question, nothing reloaded, a form that is open stays. What was here is kept beside it. When both changed, neither is replaced and the person picks, as before. The launcher, the viewer and the paused file are unchanged.",
     "1.8.233": "Your own apps can work with any app of a kind (2026-12-30), language 15, no Rust change. Matthew: \"the composer can make apps that can be part of the model and interop through multiple apps too\", and OK to an app listing a kind of app it uses. An app names a kind outright (exp7.apps('score')) and its file lists it (kinds). It may then list the apps in your Apps that offer that, and ask one of them for that and nothing else, so you pick which, and an app made later can be picked with no rebuild. Four other apps at a time. The launcher and viewer carry the same code.",
     "1.8.232": "Your own apps can have a circuit (2026-12-30), language 15, no Rust change. Matthew, on the budget app: \"read into how exp7 works to see what new features are native\", then \"yes\" to letting an app made in the composer run a circuit of its own. An app's file can hold one circuit, the rules and sums its boxes share; a box calls a function of it (exp7.ask('circuit', ...)) and gets the value, or why there is none. It works an answer out from what the box gives and changes nothing. What is wrong in a circuit is left out alone. An app beside another one has its own. The launcher and the viewer are packed again. The paused file is unchanged.",
