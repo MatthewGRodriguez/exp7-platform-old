@@ -1390,3 +1390,7 @@
 ## 2026-12-31 — exp7-platform 1.8.237: an app deleted, and the new Apps screen (tests)
 
 - `tests/layer-layouts.mjs`: both of an app's files go in one commit or neither does, wherever it fails; a branch that moved on; another device's copy, and what was kept after; one bar on every page.
+
+## 2026-12-31 — exp7-platform 1.8.238: the Account page is in the layout (tests)
+
+- `tests/layer-layouts.mjs`: the Account page's boxes and the shell's ids for them; no key or key code is shared with a box, and only People has a field; every press is one the shell does; a page that scrolls in a low window.

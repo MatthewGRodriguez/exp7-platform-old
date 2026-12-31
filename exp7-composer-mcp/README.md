@@ -241,8 +241,8 @@ changes, in `data.json` in the layout's folder, and is there the next time. It c
 computer: the agent has no tool that reads it, and it does not belong in this repository. Take the file away to start clean.
 This is for a layout while it is being built. On the platform, the same `exp7.set` must save to the user's own public repo (Matthew,
 2026-12-28), encrypted first, as the platform saves its user apps' data now (`exp7-app-v1/apps/<ID>/atlas.sealed.json`). That is
-platform 1.8.219: `finish_layout` writes `<layout id>.exp7-app.json` beside the layout, and Add an app from the composer, in the
-platform's account menu, puts it in the data repo (`docs/circuit-language.md`, "Layout apps").
+platform 1.8.219: `finish_layout` writes `<layout id>.exp7-app.json` beside the layout, and Push app
+puts it in the data repo (`docs/circuit-language.md`, "Layout apps").
 A call that can't be done changes nothing, and the status line says why.
 
 ### Split into boxes
