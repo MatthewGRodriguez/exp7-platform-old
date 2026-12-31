@@ -12952,7 +12952,10 @@ function userAppKept(a){const Lg=window.Exp7Lang,F=window.Exp7Fail,c=a.circuit;
    app's copy never opens as another's. It goes to exp7-app-v1/apps/ID/atlas.sealed.json after each change kept on this computer
    (not while a change is tried). Nothing is taken from the repo on its own: a backup that differs from this computer's data is
    left as it is and says so, and the person restores it or replaces it. A key is made only when the repo has no backup of the
-   app; on another computer the person gives the key code (exp7-apps-key-1.KEY.ID6) from one that has it. */
+   app; on another computer the person gives the key code (exp7-apps-key-1.KEY.ID6) from one that has it.
+   1.8.234 (Matthew 2026-12-30, on his agent making changes: "yes"): a layout app takes in a newer backup by itself when nothing here changed since this
+   computer's last one (is, in its record, says what that held), so a change made on another device or by an agent just comes. It looks when it opens, when it
+   comes in sight and once a minute. When both changed it is as before: neither is, and the person picks. */
 const UB_DB="exp7-apps-sync-v1",UB_FMT="exp7-app-backup/1",UB_PREFIX="exp7-apps-key-1";
 const UB={key:null,keyId:null,note:{},typed:"",q:Promise.resolve()};
 function ubPath(id){return"exp7-app-v1/apps/"+id+"/atlas.sealed.json"}
@@ -12984,6 +12987,9 @@ async function ubOpen(id,text,raw){let h=null;try{h=JSON.parse(text)}catch{}
  const r=Exp7Codec.stored.read(UB_FMT,h.z?await bsGunzip(pt):pt);if(r===Exp7Fail.FAIL||r.skipped.length)throw new Error("the backup did not read whole (recorded)");
  const v=r.value;if(!v||v.format!==UB_FMT||v.app!==id||v.atlas===null||typeof v.atlas!=="object"||Array.isArray(v.atlas))throw new Error("the backup is not this app's data");
  const big=userAppBig(v.atlas,"");if(big)throw new Error("the backup holds a whole number past 2^53 at "+big+", which its circuit cannot take");return v}
+/* ubIs(atlas): what data is, in a word: the same for the same data, whatever order its names are in; null when it can't be said */
+async function ubIs(atlas){let t;try{t=JSON.stringify(atlas,(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(x=>[x,v[x]])):v)}catch{return null}
+ const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return u8b64(new Uint8Array(d))}
 async function ubState(L,id){const st=await ubKv("get","state:"+id);return st&&st.repo===ubRepo(L)?st:null}
 function ubSay(id,line,bad,kind){UB.note[id]={line:line,bad:!!bad,kind:kind||null};if(UA.id===id)userAppDraw()}
 function ubView(id){const n=UB.note[id]||{line:null,bad:false,kind:null},acts=[];if(n.kind==="available")acts.push("restore");if(n.kind==="conflict")acts.push("restore","replace");if(UB.keyId)acts.push("copy");
@@ -12991,11 +12997,24 @@ function ubView(id){const n=UB.note[id]||{line:null,bad:false,kind:null},acts=[]
 /* ubPut(L, id, atlas, sha) -> true once the repo holds this computer's data sealed (sha: the file it replaces, or null) */
 async function ubPut(L,id,atlas,sha){const sealed=await ubSeal(id,atlas),body={message:"exp7 app "+id+" data (sealed)",content:b64(sealed),branch:L.branch};if(sha)body.sha=sha;
  const w=await gh("/repos/"+L.owner+"/"+L.repo+"/contents/"+ubPath(id),{method:"PUT",tok:L.tok,body});
- if(w.ok&&w.data&&w.data.content&&w.data.content.sha){const at=Date.now();await ubKv("put","state:"+id,{repo:ubRepo(L),sha:w.data.content.sha,at});ubSay(id,"Kept on this computer and backed up to "+ubRepo(L)+" at "+bsTime(at)+".",false,null);rec("userapp_backup","pass",{app:id,dir:"push"});return true}
+ if(w.ok&&w.data&&w.data.content&&w.data.content.sha){const at=Date.now();await ubKv("put","state:"+id,{repo:ubRepo(L),sha:w.data.content.sha,at,is:await ubIs(atlas)});ubSay(id,"Kept on this computer and backed up to "+ubRepo(L)+" at "+bsTime(at)+".",false,null);rec("userapp_backup","pass",{app:id,dir:"push"});return true}
  if(w.status===0||w.network){ubSay(id,"Kept on this computer. GitHub cannot be reached; it is backed up at its next change.",false,null);return false}
  if(w.status===409||w.status===422){await ubKv("put","state:"+id,Object.assign({repo:ubRepo(L)},(await ubState(L,id))||{},{stopped:true}));
   ubSay(id,"Kept on this computer. The backup in your atlas repo changed elsewhere, so it was not replaced: restore it here, or replace it with this computer's data.",true,"conflict");rec("userapp_backup","fail",{app:id,dir:"push",status:w.status});return false}
  ubSay(id,"Kept on this computer. Not backed up ("+w.status+").",true,null);rec("userapp_backup","fail",{app:id,dir:"push",status:w.status});return false}
+/* ubTip(L, id) -> the sha of its backup now, or null when there is none or GitHub is not reached. Its folder is read, not the file */
+async function ubTip(L,id){const p=ubPath(id),g=await gh("/repos/"+L.owner+"/"+L.repo+"/contents/"+p.slice(0,p.lastIndexOf("/"))+"?ref="+encodeURIComponent(L.branch),{tok:L.tok}),f=g.ok&&Array.isArray(g.data)?g.data.find(x=>x&&x.path===p):null;return f?f.sha:null}
+/* ubTake(L, r, sha, st) -> true once the running layout app r has the backup's data as its own; false when something here changed since its last backup, so the
+   person picks; null when the backup could not be read now. What was here is kept beside it (atlas.beforeRestore). What is on screen stays: the boxes hear new data */
+async function ubTake(L,r,sha,st){if(!r||!r.host||r.shut||r.keepAt||r.pushAt||!st||!st.is)return false;await ubLoadKey();if(!UB.key)return false;const was=r.host.data();if((await ubIs(was))!==st.is)return false;
+ const raw=await gh("/repos/"+L.owner+"/"+L.repo+"/contents/"+ubPath(r.did)+"?ref="+encodeURIComponent(L.branch),{tok:L.tok,raw:true});if(!raw.ok)return null;let v;try{v=await ubOpen(r.did,raw.data,UB.key)}catch{return false}
+ const still=()=>LA.run===r&&S.cfg===L&&!r.keepAt&&!r.pushAt&&r.host.data()===was;if(!still())return null;if(!(await userAppKeepAs(r.did,"atlas.beforeRestore",was)))return null;if(!still())return null;
+ r.host.take(v.atlas);let kept=false;r.q=r.q.then(async()=>{kept=await userAppKeep(r.did,v.atlas);if(kept)await ubKv("put","state:"+r.did,{repo:ubRepo(L),sha,at:Date.now(),is:await ubIs(v.atlas)})}).catch(()=>{});await r.q;
+ ubSay(r.did,kept?"Up to date with the change made on "+v.device+" at "+bsTime(Date.parse(v.savedAt))+".":"A change made on "+v.device+" is shown, and could not be kept on this computer.",!kept,null);rec("userapp_backup",kept?"pass":"fail",{app:r.did,dir:"take"});return true}
+/* ubLook(r): the open layout app, whether its backup changed elsewhere. It says nothing when it did not, or when GitHub is not reached */
+async function ubLook(r){const L=S.cfg;if(!L||!L.tok||LA.run!==r||r.shut||r.checked!==L||UA.none||r.keepAt||r.pushAt||document.hidden)return;const n=UB.note[r.did];if(n&&n.kind)return;
+ const st=await ubState(L,r.did);if(!st||st.stopped)return;const sha=await ubTip(L,r.did);if(!sha||sha===st.sha||LA.run!==r||S.cfg!==L)return;
+ if((await ubTake(L,r,sha,st))===false&&LA.run===r&&!r.keepAt&&!r.pushAt)await ubCheck(r.did,UA.none)}
 function ubMeta(L,id){return gh("/repos/"+L.owner+"/"+L.repo+"/contents/"+ubPath(id)+"?ref="+encodeURIComponent(L.branch),{tok:L.tok})}
 /* ubPush(id, atlas): after a change is kept on this computer */
 async function ubPush(id,atlas){const L=S.cfg;if(!L||!L.tok){ubSay(id,"Kept on this computer. Sign in to back it up to your atlas repo.",false,null);return}
@@ -13015,7 +13034,11 @@ async function ubCheck(id,none){const L=S.cfg;if(!L||!L.tok)return;const g=await
  /* no data here (a new computer, or its storage cleared) comes first: the backup is offered even when this computer pushed it */
  if(!UB.key){ubSay(id,"Your atlas repo has a backup of this app that this computer has no key for: give its key code (Copy key code, on the computer that made it).",true,"key");return}
  if(none){ubSay(id,"Your atlas repo has a backup of this app. Restore it to use it here.",false,"available");return}
- if(st&&!st.stopped&&st.sha===g.sha){ubSay(id,"Backed up to "+ubRepo(L)+(st.at?" at "+bsTime(st.at):"")+".",false,null);return}
+ const r=LA.run&&LA.run.did===id?LA.run:null;
+ if(st&&!st.stopped&&st.sha===g.sha){ubSay(id,"Backed up to "+ubRepo(L)+(st.at?" at "+bsTime(st.at):"")+".",false,null);
+  /* a record from before 1.8.234 says not what was sent: with nothing kept since, it is what is here */
+  if(r&&r.host&&!st.is&&!r.keepAt&&!r.pushAt){const at=await ubKv("get","kept:"+id);if(!(typeof at==="number"&&!(st.at>=at)))await ubKv("put","state:"+id,Object.assign({},st,{is:await ubIs(r.host.data())}))}return}
+ const took=await ubTake(L,r,g.sha,st);if(took)return;if(took===null){ubSay(id,"Your atlas repo has a newer backup, which could not be read now. It is looked at again.",false,null);return}
  await ubKv("put","state:"+id,Object.assign({repo:ubRepo(L)},st||{},{stopped:true}));
  ubSay(id,"The backup in your atlas repo differs from this computer's data, so neither was changed: restore it here, or replace it with this computer's data.",true,"conflict")}
 /* ubRestore(id): the backup becomes this computer's data; what was here is kept beside it (atlas.beforeRestore) */
@@ -13026,7 +13049,7 @@ async function ubRestore(id){const L=S.cfg;if(!L||!L.tok){ubSay(id,"Sign in to r
  let v;try{v=await ubOpen(id,raw.data,UB.key)}catch(e){ubSay(id,"Not restored: "+String(e&&e.message||e)+".",true,UB.note[id]&&UB.note[id].kind);return}
  const before=await userAppAtlas(id);if(before.atlas&&!before.none&&!(await userAppKeepAs(id,"atlas.beforeRestore",before.atlas))){ubSay(id,"Not restored: this computer's data could not be put aside first.",true,UB.note[id]&&UB.note[id].kind);return}
  if(!(await userAppKeep(id,v.atlas))){ubSay(id,"Not restored: the backup could not be kept on this computer.",true,UB.note[id]&&UB.note[id].kind);return}
- await ubKv("put","state:"+id,{repo:ubRepo(L),sha:g.sha,at:Date.now()});rec("userapp_backup","pass",{app:id,dir:"restore"});
+ await ubKv("put","state:"+id,{repo:ubRepo(L),sha:g.sha,at:Date.now(),is:await ubIs(v.atlas)});rec("userapp_backup","pass",{app:id,dir:"restore"});
  const line="Restored from the backup saved "+bsTime(Date.parse(v.savedAt))+" on "+v.device+".";
  if(UA.id===id)await userAppMount(id);ubSay(id,line,false,null)}
 /* ubReplace(id): this computer's data replaces the backup that differs */
@@ -13098,7 +13121,7 @@ window.__exp7UserApp=()=>UA;
    boxes share is its data: kept on this computer as every user app's is (userAppKeep, database exp7-app-layout_ID-v1), then sent
    sealed to exp7-app-v1/apps/layout_ID/atlas.sealed.json (ubQueue), at most every PUSH_MS while it changes. What was kept but
    not sent (GitHub out of reach, the page closed) is sent when the app opens again. */
-const LA={key:null,files:{},list:null,reading:false,run:null,left:null},LAYOUT_KEEP_MS=400,LAYOUT_PUSH_MS=5000;
+const LA={key:null,files:{},list:null,reading:false,run:null,left:null},LAYOUT_KEEP_MS=400,LAYOUT_PUSH_MS=5000,LAYOUT_LOOK_MS=60000;
 function layoutsReset(){LA.key=null;LA.files={};LA.list=null;LA.failed=false;layoutsMsg("")}
 /* appsWaiting(): someone is signed in, and what apps they have is not known yet (a read that failed is known: there is no list) */
 function appsWaiting(){return !!S.token&&LA.list===null&&!LA.failed}
@@ -13199,6 +13222,9 @@ function layoutRuns(){return LA.run?[LA.run,...LA.run.beside]:[]}
 function layoutFlush(r){if(r.keepAt)layoutKeep(r,true);else if(r.pushAt){clearTimeout(r.pushAt);r.pushAt=null;ubQueue(r.did,r.host.data())}}
 /* leaving the app: what is waiting is kept and sent, and it stops, with those beside it. LA.left: when all of it is kept, for the next one to read */
 function layoutLeave(){const all=layoutRuns();UA.layout=null;if(!all.length)return;LA.run=null;$("layoutBackupStat").replaceChildren();LA.left=Promise.all(all.map(r=>{if(r.host){layoutFlush(r);r.host.free()}return r.q}))}
+/* layoutLook(): the open app's backup is looked at, after what is being sent: once a minute, and when the window comes in sight or is turned to (1.8.234) */
+function layoutLook(){const r=LA.run;if(!r||document.hidden||Date.now()-(r.looked||0)<4000)return;r.looked=Date.now();UB.q=UB.q.then(()=>ubLook(r)).catch(()=>{})}
+setInterval(layoutLook,LAYOUT_LOOK_MS);addEventListener("focus",layoutLook);document.addEventListener("visibilitychange",layoutLook);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)layoutRuns().forEach(r=>{if(r.host)layoutFlush(r)})});
 addEventListener("pagehide",()=>{layoutRuns().forEach(r=>{if(r.keepAt)layoutKeep(r,true)})});
 addEventListener("resize",layoutFit);
@@ -13370,7 +13396,7 @@ function wireChrome(){
 function layoutReservedChrome(){if(VIEWER){document.documentElement.style.setProperty("--bar-h","0px");$("appShell").style.top="0px";return}platFit()}
 
 // ===== packages / direct mount =====
-const SHELL_VERSION="1.8.233",SHELL_MAJOR=1;
+const SHELL_VERSION="1.8.234",SHELL_MAJOR=1;
 /* 1.8.201 (Matthew, 2026-12-20: "Paused blocks out"): the paused apps' packages (the old Exp7 demo, apppkg, and Budget's page,
    budgetpkg) and Budget's own scripts and data (atlas, eval, budget-rules, runtime-factory, exp7-views, views-host, budget-flows,
    art-budget-journal, screens-budget, journal-views) are not in this file. They are in exp7-platform/exp7-paused-apps.json, which

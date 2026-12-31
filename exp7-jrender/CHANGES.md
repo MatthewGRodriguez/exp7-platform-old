@@ -1371,3 +1371,8 @@
 
 - `tests/layer-apps-mcp.mjs` (new with 0.1.0): a sealed backup opened, an app asked, what it can't do; and an offer's third argument read, held to its size and shape, and made a tool of its own.
 - `tests/layer-composer-mcp.mjs`: the agent is told to write it.
+
+## 2026-12-30 — exp7-platform 1.8.234 and exp7-apps-mcp 0.3.0: a change made elsewhere just comes (tests)
+
+- `tests/layer-userapps.mjs`: a newer backup taken in when nothing changed here, at a look and when the app opens; both changed; one on its way, out of sight, cut, or read while something changes; a record from before.
+- `tests/layer-apps-mcp.mjs`: an agent's change sealed and opened by the platform's own code; done again on a backup that changed; an answer that was lost; what may not be changed; the log.

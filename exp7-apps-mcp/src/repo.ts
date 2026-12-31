@@ -1,5 +1,7 @@
-/* The person's app repo, read and never written, through GitHub's own program gh and the sign-in this computer has already. No key of GitHub's is seen, asked for or kept here. */
+/* The person's app repo, through GitHub's own program gh and the sign-in this computer has already. No key of GitHub's is seen, asked for or kept here.
+ * It is read; and one kind of file is written, an app's sealed backup (put), over the one it was made from and no other. */
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 export const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
@@ -13,10 +15,11 @@ export class Repo {
     if (!REPO.test(name)) throw new Error('--platform is your app repo, as owner/name');
     if (!fs.statSync(gh, { throwIfNoEntry: false })?.isFile()) throw new Error('--gh is where GitHub\'s program gh is: ' + gh + ' is not a file');
   }
-  private get(path: string, args: string[]): Promise<Got> {
+  private get(path: string, args: string[]): Promise<Got> { return this.api('GET', path, args); }
+  private api(method: string, path: string, args: string[], body?: string): Promise<Got> {
     return new Promise(done => {
-      const p = spawn(this.gh, ['api', '--hostname', 'github.com', '--method', 'GET', ...args, 'repos/' + this.name + '/contents/' + path], { stdio: ['ignore', 'pipe', 'pipe'], timeout: WAIT, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } });
-      const out: Buffer[] = []; let size = 0, err = '';
+      const p = spawn(this.gh, ['api', '--hostname', 'github.com', '--method', method, ...args, 'repos/' + this.name + '/contents/' + path], { stdio: ['pipe', 'pipe', 'pipe'], timeout: WAIT, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } });
+      p.stdin.on('error', () => { /* it ended before it read it: close says why */ }); p.stdin.end(body); const out: Buffer[] = []; let size = 0, err = '';
       p.stdout.on('data', (d: Buffer) => { size += d.length; if (size <= MAX) out.push(d); else p.kill(); }); p.stderr.on('data', d => { if (err.length < 4096) err += d; });
       p.on('error', e => done({ ok: false, status: 0, why: 'gh did not start: ' + e.message }));
       p.on('close', (code, signal) => {
@@ -26,6 +29,16 @@ export class Repo {
         done({ ok: false, status, why: status === 401 || /gh auth login/.test(err) ? 'this computer is not signed in to GitHub: run gh auth login there' : status === 404 ? 'it is not in ' + this.name : status === 403 ? 'GitHub did not allow it' : status ? 'GitHub said ' + status : signal ? 'GitHub did not answer in time' : 'GitHub was not reached' });
       });
     });
+  }
+  /* put(path, text, sha) -> the file's sha now; changed: it is not the one with that sha any more, so nothing was written */
+  async put(path: string, text: string, sha: string): Promise<{ ok: true; sha: string } | { ok: false; changed: boolean; why: string }> {
+    if (!/^exp7-app-v1\/apps\/layout_[A-Za-z][A-Za-z0-9_]{0,39}\/atlas\.sealed\.json$/.test(path)) throw new Error('only an app\'s backup is written');
+    const bytes = Buffer.from(text), mine = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
+    const r = await this.api('PUT', path, ['--input', '-', '--jq', '.content.sha'], JSON.stringify({ message: 'exp7 app ' + path.split('/')[2] + ' data (sealed)', content: bytes.toString('base64'), sha }));
+    if (r.ok) return r.text.trim() === mine ? { ok: true, sha: mine } : { ok: false, changed: false, why: 'GitHub has another file than the one sent' };
+    if (r.status === 409 || r.status === 422) return { ok: false, changed: true, why: 'its backup changed meanwhile' };
+    /* no answer is not a no: it may be there all the same */
+    const l = await this.list(path.slice(0, path.lastIndexOf('/'))); if (l.ok && l.files.some(f => f.path === path && f.sha === mine)) return { ok: true, sha: mine }; return { ok: false, changed: false, why: r.why };
   }
   text(path: string): Promise<Got> { return this.get(path, ['-H', 'Accept: application/vnd.github.raw+json']); }
   /* list(path) -> what is in a folder, by name; a folder that is not there is empty */

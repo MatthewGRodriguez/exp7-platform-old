@@ -4,7 +4,7 @@ Matthew's direction (2026-12-30): an app made in the composer should be one an a
 computer, set up by the agent when the person wants it. The composer's MCP makes apps; this one uses them. There is one server for all of a person's apps, so
 there is one key to type, one thing to connect, and no program comes with an app: an app is run sealed, as the platform runs it.
 
-It **only reads** so far. What would change an app is not done, and says so.
+An app is off till you switch it on, and is then **only read** till you allow changes.
 
 This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine. It contains no engine code; the fork's `LICENSE.md` and `LICENSE.txt` (the
 Unreal EULA) stay at the repository's root.
@@ -19,7 +19,7 @@ Unreal EULA) stay at the repository's root.
 
 What an app gives is what it offers other apps, `exp7.offer(name, f)` (`exp7-composer-mcp/README.md`). The app's own code answers, so a number is the one the app shows.
 What it says of each is the offer's third argument, `{ says, takes, changes }`, which the composer's agent writes with the app. One that is not whole is left out, and `list_apps` says why (`why_not`). What says that it
-`changes` the app is listed and has no tool. The tools are as the apps last said when they ran; an agent's host is told when they change.
+`changes` the app has a tool only when you allow changes. The tools are as the apps last said when they ran; an agent's host is told when they change.
 
 ## Set it up
 
@@ -29,6 +29,7 @@ You need Node 22 or newer, GitHub's program `gh` signed in (`gh auth login`), an
 cd exp7-apps-mcp && npm install && npm run build
 node dist/server.js --home ~/Exp7/apps-mcp --set-key        # you, in a terminal: paste the key code, which is not shown
 node dist/server.js --home ~/Exp7/apps-mcp --on budget      # an agent may ask this app; every app is off till then
+node dist/server.js --home ~/Exp7/apps-mcp --on budget --changes      # and change it; without --changes it may only read again
 node dist/server.js --home ~/Exp7/apps-mcp --status
 ```
 
@@ -46,11 +47,15 @@ args = ["/full/path/exp7-apps-mcp/dist/server.js", "--home", "/Users/you/Exp7/ap
 
 ## How it works
 
-1. It reads `layouts/ID.json` and `exp7-app-v1/apps/layout_ID/atlas.sealed.json` in the app repo, through `gh`. It looks at each question whether they changed, and never writes.
+1. It reads `layouts/ID.json` and `exp7-app-v1/apps/layout_ID/atlas.sealed.json` in the app repo, through `gh`. It looks at each question whether they changed.
 2. The backup is opened here, as the platform opens it (`src/backup.ts`).
 3. The app runs out of sight, by the platform's own code: `npm run build` takes it out of the lean file as it is there (`build/build-lean.mjs`), so the two can't drift apart.
 4. An app that works with others (`exp7.app`, `exp7.apps`) reaches those that are on, and no others.
-5. If the app changes its data while it answers, the answer is that nothing was done, and that copy is thrown away.
+5. If the app changes its data while it answers, that is kept only when you allow changes for this app and the app says that what was asked `changes` it. It is then sealed as the platform seals it, and put over the backup it
+   was made from. If the backup changed meanwhile, all of it is done again on the new one, so nothing of yours is written over. Otherwise the answer is that nothing was done, and that copy is thrown away.
+6. Exp7 (1.8.234 or newer) takes the change in by itself, within a minute when the app is open, if you changed nothing meanwhile. If you did, it asks which to keep. An older Exp7 asks each time.
+
+Every change is a commit in your app repo, so the backup before it is there too, and a line in `changes.log` in your `--home` folder: when, which app, and what was asked.
 
 The data is as old as its last backup. Exp7 sends one a few seconds after a change while it is open and online.
 
@@ -58,6 +63,7 @@ The data is as old as its last backup. Exp7 sends one a few seconds after a chan
 
 - **An app's code** runs in a process with no environment but the time zone, no files, no other programs (Node's `--permission`) and no network: `sandbox-exec` on a Mac, a network
   namespace on Linux. If that can't be had, the app is not run. In that process each box has a context with the platform's page for apps in it, and what it says is taken as not trusted.
+- **What it writes** is that one file of an app that you allow, and nothing else. A change made through an app that another one asked is not saved.
 - **The key** is typed in a terminal and kept in `key.json`, in a folder only your user can open. It is in no answer and no log. It is not hidden from your own user: a program that runs as
   you, an agent with a shell among them, could read that file, as it could any of yours.
 - **What an app says of itself is read by the agent.** It is held to one line of plain text of a set length, and to a small part of JSON Schema. It is still the words of whoever made the app: switch on apps you trust.

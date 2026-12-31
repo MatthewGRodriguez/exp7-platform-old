@@ -17,7 +17,7 @@ export interface On {
 }
 interface Platform {
   Exp7Lang: { ready: Promise<boolean> }; Exp7Fail: { FAIL: unknown };
-  Exp7Codec: { stored: { read(schema: string, bytes: unknown): unknown } };
+  Exp7Codec: { stored: { read(schema: string, bytes: unknown): unknown; body(schema: string, v: unknown): unknown } };
   Exp7LayoutApps: { FOLDER: string; IDS: RegExp; read(id: string, v: unknown): unknown; host(el: unknown, app: App, data: unknown, on: On): Host; gives(app: App): string[] };
   Exp7ComposerLink: { wrap(html: string, box: string, data: unknown): string };
   Exp7Planner: { ask(L: unknown, F: unknown, what: string, x: unknown, src?: string): Json };
@@ -49,6 +49,8 @@ export class Lean {
   gives(a: App): string[] { return [...this.g.Exp7LayoutApps.gives(a)]; }
   /* record(schema, bytes) -> what was written as E7C2 or before it, or null when it does not read whole */
   record(schema: string, bytes: Uint8Array): Json { const r = this.g.Exp7Codec.stored.read(schema, bytes); if (r === this.g.Exp7Fail.FAIL) return null; const v = r as { value: unknown; skipped: unknown[] }; return v.skipped.length ? null : v.value; }
+  /* bytes(schema, v): v as the platform writes it, E7C2, or null when it can't be */
+  bytes(schema: string, v: Json): Uint8Array | null { const b = this.g.Exp7Codec.stored.body(schema, this.put(v)); return b === this.g.Exp7Fail.FAIL ? null : new Uint8Array(b as Uint8Array); }
   host(a: App, data: Json, on: On): Host { return this.g.Exp7LayoutApps.host(el(), a, this.put(data), on); }
   wrap(html: string, box: string, data: Json): string { return this.g.Exp7ComposerLink.wrap(html, box, data); }
   /* ask(what, x, src): exp7.ask, answered as the platform does */
