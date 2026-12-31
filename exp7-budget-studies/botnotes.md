@@ -613,6 +613,11 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-31 09:35 CT, Claude (platform 1.8.239: an app can be shared)
+
+- Matthew's two words for it: sharing an app = their own copy with their own data (built now). Adding a person to your app = both change the same data (next: each person's own repo, a key for
+  that app alone, changes to different things put together, the later one kept when both change the same thing and what it replaced shown).
+
 ### 2026-12-31 09:00 CT, Claude (platform 1.8.238: the account menu is a page of the layout)
 
 - The platform's account menu is now page 3 of its composer layout, Account. An app is added with Push app only; there is no file picker any more. The data repo is always exp7-app-data.

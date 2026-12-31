@@ -1394,3 +1394,7 @@
 ## 2026-12-31 — exp7-platform 1.8.238: the Account page is in the layout (tests)
 
 - `tests/layer-layouts.mjs`: the Account page's boxes and the shell's ids for them; no key or key code is shared with a box, and only People has a field; every press is one the shell does; a page that scrolls in a low window.
+
+## 2026-12-31 — exp7-platform 1.8.239: an app shared (tests)
+
+- `tests/layer-layouts.mjs`: another person's own copy in one commit with none of the data, brought up to date, never over an app of one's own, and what the invite holds.

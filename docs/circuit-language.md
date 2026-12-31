@@ -2656,6 +2656,11 @@ Its boxes are built pages, and it can have one circuit of its own (1.8.232); the
 - **Saving.** The shared data is the app's data, under the id `layout_ID`: E7C2 in `exp7-app-layout_ID-v1` on this computer, then
   sealed to `exp7-app-v1/apps/layout_ID/atlas.sealed.json`, at most every 5 seconds, by the same code as every user app's backup
   (key code, Restore and Replace too). What was kept while GitHub was out of reach is sent when the app opens again.
+- **An app shared (1.8.239).** Two things are kept apart: sharing an app gives someone their own copy with their own data; adding a person to an app, so both change the same data, is to come.
+  Share this app copies words that end in `exp7-app:LOGIN/REPO/ID` (`appInvite`): no key, nothing of the data. Given in People (`appTake`), the file `layouts/ID.json` is read from that person's
+  public data repo, read whole, and put in one's own in one commit (`repoCommit`), with `exp7-app-v1/from/ID.json`, `{ format: "exp7-app-from/1", app, from, repo, is }`, `is` the SHA-256 of the
+  file as it came. Given again, a copy that still is that file is brought up to date and keeps its data. One changed since, or an app of one's own of that id, is left alone. A private data repo
+  can't be shared from. A copy is not brought up to date by itself. It runs apart, as every person's app does.
 - **The Account page (1.8.238).** What was the shell's account menu is page 3 of the platform's own layout, and what an app's backup asks is the box Needs you on page 2, there only while
   it asks (`layoutUnder`, `asksShow`); the app has the room above it. The shell shares `platform.sync`, `platform.key`, `platform.people`, `platform.backup`, `platform.needs` and `platform.version`;
   a press is `platform.ask { do, n, text }` (`platAsk`), done once for each `n`; `platform.done { do, ok, n }` answers a copy. The GitHub key and a key code are typed in the shell's own two fields,
