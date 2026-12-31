@@ -7,6 +7,7 @@
  *   node dist/server.js --door ... --set-passcode      asks for the passcode, unseen, twice; ends every sign-in
  *   node dist/server.js --door ... --sign-out          ends every sign-in
  *   node dist/server.js --dir ... --platform owner/name --gh /path/to/gh      with either: apps can be pushed to that repo (platform.ts)
+ *   node dist/server.js --dir ... --platform owner/name --gh /path/to/gh --apps /path/to/apps-mcp      over stdio only: Preview can run on the person's real data (real.ts)
  *   node dist/server.js --dir ... --trash /path/to/program      with either: another program than /usr/bin/trash puts a deleted layout in the Trash
  * --dir is the folder the layouts live in; it must already exist. There is no default: without it the server does not start,
  * and says why on stderr. The screen (dist/composer.html) and the composer's functions (dist/composer-geometry.js) come from
@@ -21,6 +22,7 @@ import { makeServer } from './composer.js';
 import { Door, setPasscode, signOut } from './door.js';
 import { serveOnline } from './online.js';
 import { Platform } from './platform.js';
+import { realApps, type RealApps } from './real.js';
 
 const log = (s: string) => process.stderr.write(new Date().toISOString() + ' exp7-composer-mcp: ' + s + '\n');
 function stop(why: string): never { process.stderr.write('exp7-composer-mcp: ' + why + '\n'); process.exit(1); }
@@ -56,6 +58,11 @@ const screen = fs.readFileSync(screenFile, 'utf8');
 /* with no --platform there is no push: no tool for it, and no button */
 const platform = has('--platform') ? attempt(() => new Platform(value('--platform') || '', value('--gh') || '')) : null;
 
+/* real data stays on this computer: the online composer does not start with it */
+if (has('--apps') && has('--online')) stop('--apps is for the composer on this computer: real data does not go online');
+if (has('--apps') && !platform) stop('--apps needs --platform and --gh, the app repo the backups are in');
+const real: RealApps | null = has('--apps') ? await realApps(path.resolve(value('--apps') || stop('--apps names the --home folder of exp7-apps-mcp')), value('--platform')!, value('--gh')!).catch((e: Error) => stop(e.message)) : null;
+
 if (has('--online')) {
   const at = value('--online'), port = Number(value('--port')), door = value('--door');
   const address = attempt(() => new URL(at || '')); if (address.protocol !== 'https:' || address.pathname === '/' || address.search || address.hash) stop('--online is the public https address with a path, such as https://composer.example.com/mcp');
@@ -64,4 +71,4 @@ if (has('--online')) {
   const inside = path.relative(layouts.root, attempt(() => fs.realpathSync(path.resolve(door)))); if (!inside.startsWith('..') && !path.isAbsolute(inside)) stop('the door folder can\'t be in the layouts\' folder');
   const s = serveOnline(() => makeServer(G, layouts, screen, platform), attempt(() => new Door(door, address.href, log)), address, port, log);
   s.on('error', e => stop(e.message)); s.on('listening', () => log('online at ' + address.href));
-} else serveStdio(() => makeServer(G, layouts, screen, platform), { onerror: e => process.stderr.write('exp7-composer-mcp: ' + e.message + '\n') });
+} else serveStdio(() => makeServer(G, layouts, screen, platform, real), { onerror: e => process.stderr.write('exp7-composer-mcp: ' + e.message + '\n') });

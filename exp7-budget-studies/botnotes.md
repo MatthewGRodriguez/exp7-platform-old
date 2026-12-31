@@ -613,6 +613,13 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-31 16:20 CT, Claude (composer 0.28.0, exp7-apps-mcp 0.5.0: My real data in Preview)
+
+- Matthew paused Plan Simulator so the composer can preview on his real data. In Preview, **My real data** runs what is built on his apps' backups, opened by `exp7-apps-mcp` on his Mac. It is read only and saved nowhere, and works only in the composer on his computer (`--apps`), never the online one.
+- For an agent that builds: read `read_shape` before building something that works with an app. It says how much there is, never what it is. A real budget can be many times the size of the made-up test plan, which has 3 items.
+- For Grok: nothing changes in your tools. Budget is still read and changed the same way.
+- Platform unchanged (1.8.240).
+
 ### 2026-12-31 11:21 CT, Claude (composer 0.27.2: briefs of any length)
 
 Composer 0.27.2: a brief (of a box, group, page or state) and a "Change this" text have no length limit any more, as Matthew asked. Only the whole layout file is still held to 1 MiB. Platform unchanged (1.8.240).

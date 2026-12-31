@@ -123,12 +123,26 @@ export class Apps {
     if (!u) { u = await this.start(id, s, true); this.up.set(id, u); }
     clearTimeout(u.timer); u.timer = setTimeout(() => this.stop(id), IDLE); u.timer.unref(); return u;
   }
-  private async start(id: string, s: { mark: string; path: string | null; sha: string | null }, first: boolean): Promise<Up> {
+  /* open(id, s, must): the app's data as last backed up, or everyone's copies of a shared one put together; must: an app with no backup is refused, else its data is empty */
+  private async open(id: string, s: { path: string | null }, must: boolean): Promise<{ b: { savedAt: string; device: string; data: Record<string, unknown> }; share?: Up['share'] }> {
     const k = this.known.get(id)!, key = this.home.key(); let b = { savedAt: '', device: '', data: {} as Record<string, unknown> };
     const sh = this.shares.get(id); let share: Up['share'];
     if (sh) { const lock = await this.lock(sh); let doc: Doc | null = null, at = ''; for (const c of await this.copies(sh)) { const t = await c.repo.text(this.lean.paths.doc(sh.sid)); if (!t.ok) throw new Error('the copy of ' + c.login + ' could not be read: ' + t.why); let d: Doc; try { d = await this.lean.openDoc(t.text, lock, { sid: sh.sid, by: c.login, n: sh.n }); } catch { continue; } doc = doc ? this.lean.merge(doc, d) : d; const w = String((JSON.parse(t.text) as { at?: unknown }).at || ''); if (w > at) { at = w; b.device = c.login + '\'s Exp7'; } } if (!doc) throw new Error('nobody\'s copy of ' + k.app.name + ' opens'); b.savedAt = at; b.data = JSON.parse(JSON.stringify(doc.data)) as Record<string, unknown>; share = { doc, key: lock, n: sh.n }; }
     else if (s.path) { if (!key) throw new Error('there is no key here for your apps\' backups. Its owner types the key code in a terminal on this computer, with --set-key'); const t = await this.repo.text(s.path); if (!t.ok) throw new Error('the backup of ' + k.app.name + ' could not be read: ' + t.why); try { b = await openBackup(this.lean, id, t.text, key); } catch (e) { throw new Error(k.app.name + ': ' + (e as Error).message); } }
-    else if (first) throw new Error(k.app.name + ' has no backup in ' + this.repo.name + ' yet: open it in Exp7 once, signed in');
+    else if (must) throw new Error(k.app.name + ' has no backup in ' + this.repo.name + ' yet: open it in Exp7 once, signed in');
+    return { b, ...(share ? { share } : {}) };
+  }
+  /* data(id) -> the app's data, for the composer on this computer to run its own copy of the app on (exp7-composer-mcp, --apps). It is only read. none: the app has no data in the repo; off: its owner has not switched it on */
+  async data(id: string): Promise<{ ok: true; data: Record<string, unknown>; saved: string } | { ok: false; why: string; no?: 'none' | 'off' }> {
+    try {
+      const w = await this.read(); if (w) return { ok: false, why: w }; const k = this.known.get(id); if (!k) return { ok: false, no: 'none', why: 'there is no app ' + id + ' in ' + this.repo.name };
+      if (!this.home.on().includes(id)) return { ok: false, no: 'off', why: k.app.name + ' is switched off for this computer. Its owner switches it on, in a terminal, with --on ' + id };
+      const s = await this.state(id); if (!this.shares.has(id) && !s.path) return { ok: false, no: 'none', why: k.app.name + ' has no backup in ' + this.repo.name + ' yet' };
+      const { b } = await this.open(id, s, true); return { ok: true, data: b.data, saved: b.savedAt };
+    } catch (e) { return { ok: false, why: (e as Error).message }; }
+  }
+  private async start(id: string, s: { mark: string; path: string | null; sha: string | null }, first: boolean): Promise<Up> {
+    const k = this.known.get(id)!, { b, share } = await this.open(id, s, first);
     const beside = new Map<string, Promise<Up>>(), up: Up = { run: null as unknown as Running, mark: s.mark, sha: s.sha, saved: b.savedAt, device: b.device, beside: [], began: 0, ...(share ? { share } : {}) };
     const none = { why: 'an app beside another one reaches no third' }, of = (kind: string) => { const on = this.home.on(); return [...this.known.values()].filter(x => x.app.id !== id && on.includes(x.app.id) && x.gives.includes(kind)).map(x => ({ id: x.app.id, name: x.app.name })); };
     up.run = new Running(this.lean, k.app, b.data, {

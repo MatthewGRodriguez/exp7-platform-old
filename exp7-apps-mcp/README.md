@@ -65,6 +65,8 @@ Every change is a commit in your app repo, so the backup before it is there too,
 
 The data is as old as its last backup. Exp7 sends one a few seconds after a change while it is open and online.
 
+The composer on the same computer can read an app's data through this too, for its Preview (`exp7-composer-mcp`, My real data): only of apps that are on, and it can change nothing, `--changes` or not.
+
 ## What keeps it apart
 
 - **An app's code** runs in a process with no environment but the time zone, no files, no other programs (Node's `--permission`) and no network: `sandbox-exec` on a Mac, a network
