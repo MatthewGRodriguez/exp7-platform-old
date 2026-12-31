@@ -6,6 +6,7 @@
  *   exp7.watch(key, f)          f(value) now, and each time any box changes it
  *   exp7.send(to, name, v)      to a box, or to every box of a group, on any page
  *   exp7.on(name, f)            f(v, from) when a box sends that here
+ *   exp7.on('page', f)          f(id) with the page that is shown, when it starts and at each turn: for a box on every page, that looks another way on some
  *   exp7.ask(what, x)           a promise of what Exp7 itself answers (planner.js), a schedule or a function of the app's own circuit: the answer, or { why } when there is none; it never fails
  * One app with another (apps.js). The app that has the data gives, and the other one takes; it names it outright, exp7.app('todo'):
  *   exp7.lend(key)              other apps may read that key of the shared data, and hear each change

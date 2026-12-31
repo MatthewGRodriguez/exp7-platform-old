@@ -30,7 +30,8 @@ export const CHANGES = 12, CHANGE = 500;
 export const IMAGES = 6, MAX_IMAGE = 1048576, IMAGE = /^[0-9a-f]{16}\.(png|jpg|webp)$/;
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
-export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string; group?: string; images?: string[]; page?: string; changes?: string[]; from?: From; state?: string; by?: string }
+export interface LayoutBox { id: string; name: string; box: Box; depth: number; brief: string; group?: string; images?: string[]; page?: string; changes?: string[]; from?: From; state?: string; by?: string; all?: true; but?: string[]; like?: string }
+/* all: it is on every page, but those in but, as one box (page is the one it was made on). like: this box is its page's own version of that shared one (screen/model.js) */
 /* by: the box that draws this one, inside its page (screen/pieces.js): a piece of it */
 /* a group's states, one shown at a time: a box of the group is in one of them, or in every one */
 export interface GroupState { id: string; name: string; brief?: string }
@@ -161,7 +162,10 @@ export class Layouts {
   /* boxWhy(b, groups, pages) -> null when b is { id, name, box, depth, brief }, with a group of these and images or without, on
    * one of these pages (with none when the layout has none), and passes the composer's own box check */
   boxWhy(b: unknown, groups: Map<string, Group>, pages: string[] | undefined): string | null {
-    if (!exactKeys(b, ['id', 'name', 'box', 'depth', 'brief'], ['group', 'images', 'page', 'changes', 'from', 'state', 'by'])) return 'a box is exactly { id, name, box, depth, brief }, and group, images, page, changes, from, state and by when it has them';
+    if (!exactKeys(b, ['id', 'name', 'box', 'depth', 'brief'], ['group', 'images', 'page', 'changes', 'from', 'state', 'by', 'all', 'but', 'like'])) return 'a box is exactly { id, name, box, depth, brief }, and group, images, page, changes, from, state, by, all, but and like when it has them';
+    if ('all' in b && !(b.all === true && pages)) return 'a box is on every page (all: true) of a layout with pages, or all is not there';
+    if ('but' in b && !(b.all === true && Array.isArray(b.but) && b.but.length > 0 && b.but.every((p, i, l) => typeof p === 'string' && pages!.includes(p) && l.indexOf(p) === i))) return 'its but is some of the layout\'s pages, each once, for a box on every page';
+    if ('like' in b && (b.all === true || !pages || this.idWhy(b.like, 'a box'))) return 'a box of one page is like a box on every page, by its id';
     if ('by' in b && this.idWhy(b.by, 'a box')) return 'a box is by a box, by its id';
     if ('from' in b && !this.isFrom(b.from)) return 'a box\'s from is exactly { box }, and images when that box had them';
     if ('changes' in b && !(Array.isArray(b.changes) && b.changes.length > 0 && b.changes.length <= CHANGES && b.changes.every(c => typeof c === 'string' && c.trim().length > 0 && c.length <= CHANGE))) return 'a box\'s changes are 1 to ' + CHANGES + ' texts of 1 to ' + CHANGE + ' characters';
@@ -185,16 +189,16 @@ export class Layouts {
       ((x.boxes as unknown[]).length <= this.G.MAX ? null : 'a layout holds at most ' + this.G.MAX + ' boxes');
     if (w) return fail(w);
     const groups = new Map(((x.groups as Group[] | undefined) || []).map(g => [g.id, g]));
-    const pages = x.pages as string[] | undefined, pageOfGroup = new Map<string, string | undefined>();
+    const pages = x.pages as string[] | undefined, pageOfGroup = new Map<string, string>(), where = (b: LayoutBox) => JSON.stringify(b.all ? [true, [...(b.but || [])].sort()] : b.page ?? '');
     const failed: Failed[] = [], boxes: LayoutBox[] = [], seen = new Set<string>();
     (x.boxes as unknown[]).forEach((b, i) => {
       const bid = b !== null && typeof b === 'object' && typeof (b as { id?: unknown }).id === 'string' ? (b as { id: string }).id : '#' + (i + 1);
-      const { group: g, page: p } = (b || {}) as LayoutBox;
-      const why = this.boxWhy(b, groups, pages) || (seen.has(bid) ? 'box ' + bid + ' is in the layout twice' : null) || (g !== undefined && pageOfGroup.has(g) && pageOfGroup.get(g) !== p ? 'its group is on another page' : null);
+      const { group: g } = (b || {}) as LayoutBox;
+      const own = this.boxWhy(b, groups, pages), p = own ? '' : where(b as LayoutBox), why = own || (seen.has(bid) ? 'box ' + bid + ' is in the layout twice' : null) || (g !== undefined && pageOfGroup.has(g) && pageOfGroup.get(g) !== p ? 'its group is on another page' : null);
       if (why) failed.push({ box: bid, why }); else { boxes.push(b as LayoutBox); seen.add(bid); if (g !== undefined) pageOfGroup.set(g, p); }
     });
     /* a piece is by a box on its page that passed and is no piece itself */
-    const stray = boxes.filter(b => b.by !== undefined && !boxes.some(h => h.id === b.by && h.by === undefined && h.page === b.page));
+    const stray = boxes.filter(b => b.by !== undefined && !boxes.some(h => h.id === b.by && h.by === undefined && where(h) === where(b)));
     stray.forEach(b => { failed.push({ box: b.id, why: 'the box that draws it, ' + b.by + ', is not one on its page that shows itself' }); boxes.splice(boxes.indexOf(b), 1); });
     /* depths across the boxes that passed, by the composer's rule (highest first, 1 to K, no overlap on one depth) */
     const passed: unknown[] = boxes.slice();
@@ -259,7 +263,7 @@ export class Layouts {
     const text = JSON.stringify(whole, null, 2) + '\n';
     if (Buffer.byteLength(text) > MAX_FILE) return fail('not saved: the layout would be over ' + MAX_FILE + ' bytes');
     const w = atomicWrite(now.value.folder, 'layout.json', text); if (w) return fail('not saved: ' + w);
-    return this.read(id);
+    this.alike(id, held.value.layout, c.value.layout); return this.read(id);
   }
   /* split(id, box, boxes, states, first, stays) -> the layout with what is in that box made boxes, pieces, states and pages (the model's split), and what each page got */
   split(id: string, box: string, boxes: Part[], states: State[] = [], first?: string, stays = false): Result<{ read: Read; ids: string[]; pages: { page: string; name: string; ids: string[] }[]; own: { id: string; name: string; ids: string[] }[] }> {
@@ -302,6 +306,21 @@ export class Layouts {
     });
   }
 
+  /* alike(id, was, layout): a page's new version of a shared box begins with what is built in that one, its names for the boxes and groups that went with it now their versions'. What can't be copied is just not
+   * built yet, and Send asks for it */
+  private alike(id: string, was: Layout, layout: Layout): void {
+    const old = new Set(was.boxes.map(b => b.id)), fresh = layout.boxes.filter(b => b.like !== undefined && !old.has(b.id)); if (!fresh.length) return;
+    const l = this.read(id); if (!l.ok) return; const to = new Map<string, string>();
+    for (const b of fresh) { const s = layout.boxes.find(x => x.id === b.like); to.set(b.like!, b.id); if (s?.group !== undefined && b.group !== undefined) to.set(s.group, b.group); }
+    /* and with the same reference images, each in its own folder */
+    const same = (a: string, b: string, names: string[] | undefined) => (names || []).forEach(n => { const i = this.readImage(id, a, n), f = i.ok ? this.images(id, b, true) : i; if (i.ok && f.ok) atomicWrite((f as { value: string }).value, n, Buffer.from(i.value.data, 'base64')); });
+    const at = new Set<string>(); for (const b of fresh) { same(b.like!, b.id, b.images); const g = layout.boxes.find(x => x.id === b.like)?.group; if (g !== undefined && b.group !== undefined && !at.has(g)) { at.add(g); same(g, b.group, layout.groups?.find(x => x.id === g)?.images); } }
+    for (const b of fresh) {
+      if (Object.hasOwn(l.value.results, b.id)) continue; const r = Object.hasOwn(l.value.results, b.like!) ? this.readResult(id, b.like!) : null; if (!r || !r.ok || !r.value) continue;
+      const own = l.value.results[b.like!].ask === l.value.asks[b.like!] ? l.value.asks[b.id] : l.value.results[b.like!].ask;
+      this.writeResult(id, b.id, own, r.value.kind, r.value.kind === 'html' ? r.value.content.replace(/(['"`])([A-Za-z][A-Za-z0-9_]{0,39})\1/g, (m, q: string, n: string) => to.has(n) ? q + to.get(n)! + q : m) : r.value.content);
+    }
+  }
   /* list() -> every layout that reads, by id, with its name */
   list(): { id: string; name: string }[] {
     return fs.readdirSync(this.root).filter(n => this.G.IDS.test(n)).sort().flatMap(id => { const r = this.read(id); return r.ok ? [{ id, name: r.value.layout.name }] : []; });
@@ -411,7 +430,7 @@ export class Layouts {
       if (hr && hr.kind === 'html' && P.draws(hr.content)) { inside.push(b.id); if (r.ask !== asks[b.id]) older.push(b.id); continue; }
       if (r.ask !== asks[b.id]) older.push(b.id);
       const its = layout.boxes.filter(x => x.by === b.id).flatMap(x => { const c = of(x); return c && isPiece(c) ? [{ place: P.place(b, x), html: c.content }] : []; });
-      boxes.push({ id: b.id, name: b.name, box: b.box, depth: b.depth, ...(b.group !== undefined ? { group: b.group } : {}), ...(b.page !== undefined ? { page: b.page } : {}), ...(b.state !== undefined ? { state: b.state } : {}), kind: r.kind, content: r.kind === 'html' ? P.page(r.content, b.id, P.draws(r.content) ? its : []) : r.content });
+      boxes.push({ id: b.id, name: b.name, box: b.box, depth: b.depth, ...(b.group !== undefined ? { group: b.group } : {}), ...(b.page !== undefined ? { page: b.page } : {}), ...(b.all ? { all: true } : {}), ...(b.but ? { but: b.but } : {}), ...(b.state !== undefined ? { state: b.state } : {}), kind: r.kind, content: r.kind === 'html' ? P.page(r.content, b.id, P.draws(r.content) ? its : []) : r.content });
       const long = (boxes[boxes.length - 1].content as string).length;
       if (long > MAX_IN_APP) return fail('not finished: what is built in ' + b.name + (its.length ? ', with its ' + its.length + ' pieces,' : '') + ' is ' + long + ' characters, and the platform takes ' + MAX_IN_APP + ' in one box');
     }

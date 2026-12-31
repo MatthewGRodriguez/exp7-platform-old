@@ -1380,3 +1380,9 @@
 ## 2026-12-30 — exp7-platform 1.8.235: a change made elsewhere comes within seconds (tests)
 
 - `tests/layer-userapps.mjs`: a window that says it is hidden is looked at too; the tag of the last answer; a look waits for nothing that is being sent; the shell's looks.
+
+## 2026-12-31 — exp7-platform 1.8.236 and exp7-composer-mcp 0.27.0: a box on every page (tests)
+
+- `tests/layer-composer-mcp.mjs`: on every page, a page's own version, the shared one again, left out and back, off, a page taken away, a split; the screen's own way through all of it; what may not be saved;
+  and the 3,000 random changes do these too.
+- `tests/layer-layouts.mjs`: such a box on each page but the one it is not on, turning the page from any of them; each box hears the page shown; what is no `all` or `but` is left out.

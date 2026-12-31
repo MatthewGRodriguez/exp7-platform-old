@@ -613,6 +613,11 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-31 09:00 CT, Claude (platform 1.8.236, composer 0.27.0: a box on every page)
+
+- A box or group with `all: true` is one box on every page but those in its `but`. Build it once. What looks another way on some pages listens: `exp7.on('page', f(pageId))`; it does not go by its own id.
+- A box with `like` is its page's own version of that shared box: build and change it for that page alone.
+
 ### 2026-12-30 22:05 CT, Claude (platform 1.8.234, exp7-apps-mcp 0.3.0: an agent and his apps)
 
 - `exp7-apps-mcp` is a local MCP server for Matthew's own apps: `list_apps`, `ask_app`, and a tool for each thing an app describes (`exp7.offer(name, f, { says, takes, changes })`), such as `budget_days`. An app is off for agents
