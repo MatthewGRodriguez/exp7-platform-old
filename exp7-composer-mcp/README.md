@@ -362,6 +362,24 @@ A built box shows what is behind it where its page has no background, on the art
 
 Keys, with the artboard picked: arrows move a box, Delete deletes it, Cmd+Z undoes.
 
+## My real data
+
+Matthew, 2026-12-31: "further develop the platform / composer in a way where the composer can get the real data". The composer's own data is test data, and an app can fit
+it and not fit what is really there. In Preview, **My real data** runs what is built on the person's own data, as their app repo has it backed up; **Back to test data** ends it.
+
+- It is set up on this computer: `--apps` names the `--home` folder of `exp7-apps-mcp` (0.5.0, built, beside this one), with `--platform` and `--gh`. That server opens the backups, with the key its
+  owner typed there, and only of the apps its owner switched on there (`--on budget`). Without `--apps` there is no button.
+- **Only read.** What the pages change is kept in memory till real data ends, and saved nowhere: not here, not in the repo, whether or not an agent may change the app.
+- **Only on this computer.** The online composer does not start with `--apps`.
+- It begins off each time, and ends with Preview, with another layout, and with Change this or Push app. While it is on, the artboard is framed and says Real data.
+- The code that runs is the composer's; the data is the real one. An app beside it (`exp7.app`) runs on its real data too; one that is switched off, or has no backup, is not run on test data in its place.
+- **The agent never gets the data.** `read_real` is for the screen alone. `read_shape` gives the agent how many there are of each thing and how long the texts are, and names a part only when that name is in
+  the app's own code. What fails on real data is told to the agent as its kind and line, without its words.
+
+```
+node dist/server.js --dir ~/Exp7/composer-layouts --platform you/exp7-app-data --gh /opt/homebrew/bin/gh --apps ~/Exp7/apps-mcp
+```
+
 ## On your phone
 
 The composer still runs on your Mac and the layouts stay there; nothing goes to GitHub. A Cloudflare tunnel brings one address of your

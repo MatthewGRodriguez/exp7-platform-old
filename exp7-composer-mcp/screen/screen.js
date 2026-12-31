@@ -12,7 +12,7 @@
   var INLINE_H = 603, PANEL = 272, WIDE = 900, GRID = G.BOARD.across / G.BOARD.columns, TRIES = 5, IMAGE_MAX = 1048576, IMAGE_SIDE = 1600, ASK_MS = 3000, ASK_FOR = 30 * 60000, DATA_MS = 400, TAP = 'Tap the layout to edit it.', DRAG = 'Drag a box to move it. Changes save as you make them.';
   var st = { layout: null, failed: [], rev: null, open: null, page: '', gone: null, mode: 'inline', sel: null, folded: {}, grouping: false, drag: null, frame: null,
     wait: [], saving: false, tries: 0, undo: [], typing: null, sendNext: false, notes: [], shots: {}, asked: 0,
-    asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, pushing: false, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {}, at: {}, taken: [], fails: {} };
+    asks: {}, results: {}, changes: {}, built: {}, preview: false, picking: false, changing: null, words: {}, from: false, platform: null, canReal: false, real: null, pushing: false, pushNext: false, up: false, phone: false, modes: [], inset: { top: 0, right: 0, bottom: 0, left: 0 }, watch: null, layouts: [], data: {}, loading: {}, dirty: {}, shut: {}, at: {}, taken: [], fails: {} };
   var app = new M.App({ name: 'Exp7 composer', version: '0.23.0' }, {}, { autoResize: true });
 
   function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
@@ -108,7 +108,7 @@
   }
   /* show(read): a file read afresh, with nothing of ours waiting */
   function show(read) {
-    st.drag = null; st.wait = []; st.undo = []; st.gone = null; st.typing = null; take1(read); st.layout = read.layout; var other = st.open !== read.layout.id || !st.drawn; st.drawn = true; if (other) { alone(); if (st.pushing) { st.pushing = false; st.up = false; } st.sel = null; st.watch = null; st.page = ''; } st.open = read.layout.id;
+    st.drag = null; st.wait = []; st.undo = []; st.gone = null; st.typing = null; take1(read); st.layout = read.layout; var other = st.open !== read.layout.id || !st.drawn; st.drawn = true; if (other) { test(); alone(); if (st.pushing) { st.pushing = false; st.up = false; } st.sel = null; st.watch = null; st.page = ''; } st.open = read.layout.id;
     turn(st.page); if ((other || st.sel) && !selBoxes().length) st.sel = first1();
     $('make').hidden = true; $('main').hidden = false; ['newIt', 'undo', 'preview', 'mode', 'send'].forEach(function (i) { $(i).hidden = false; });
     draw(); layouts(); say(leftOut() || (glance() ? TAP : DRAG), st.failed.length > 0);
@@ -119,7 +119,7 @@
   function glance() { return st.phone && st.mode === 'inline' && st.modes.indexOf('fullscreen') >= 0; }
   function shape() {
     /* what is in the line at the bottom comes first: the artboard gets the height that is left */
-    $('changeThis').hidden = !st.preview || !here().some(function (b) { return Lk.own(st.results, b.id); }); $('changeThis').textContent = st.picking ? 'Cancel' : 'Change this'; $('changeThis').setAttribute('aria-pressed', String(st.picking)); $('pushThis').hidden = !st.preview || st.picking || !st.platform || !st.layout.boxes.some(function (b) { return Lk.own(st.results, b.id); });
+    $('changeThis').hidden = !st.preview || !here().some(function (b) { return Lk.own(st.results, b.id); }); $('changeThis').textContent = st.picking ? 'Cancel' : 'Change this'; $('changeThis').setAttribute('aria-pressed', String(st.picking)); realButton(); $('pushThis').hidden = !st.preview || st.picking || !st.platform || !st.layout.boxes.some(function (b) { return Lk.own(st.results, b.id); });
     var full = st.mode === 'fullscreen', C = document.documentElement.classList, look = glance(), n = full ? st.inset : { top: 0, right: 0, bottom: 0, left: 0 }, v = window.visualViewport;
     /* the keyboard covers the page without making it smaller: what is left is the visual viewport's. While it is up, the field has the room */
     var keys = full && st.phone && !!v && window.innerHeight - v.height > 120, typing = keys && /^(INPUT|TEXTAREA)$/.test(document.activeElement ? document.activeElement.tagName : '');
@@ -149,7 +149,7 @@
     var L = st.layout, stage = $('stage'), f = st.frame = Md.boardFrame(G, L, stage.clientWidth, stage.clientHeight), a = G.boardRect(L.board);
     tabs(); $('undo').disabled = !st.undo.length;
     Object.assign($('board').style, { left: f.ox + 'px', top: f.oy + 'px', width: a[2] * f.s + 'px', height: a[3] * f.s + 'px' });
-    stage.classList.toggle('preview', st.preview); stage.classList.toggle('picking', st.picking); $('preview').setAttribute('aria-pressed', String(st.preview));
+    stage.classList.toggle('preview', st.preview); stage.classList.toggle('real', !!st.real); stage.classList.toggle('picking', st.picking); $('preview').setAttribute('aria-pressed', String(st.preview));
     var picked = st.preview || st.pushing || glance() ? [] : selBoxes().map(function (b) { return b.id; }), old = {};
     Array.prototype.forEach.call(stage.querySelectorAll('.box'), function (e) { old[e.dataset.id] = e; });
     /* one element a box, kept between draws; the front box is last. What is built on the other pages is there too, out of sight, and
@@ -185,7 +185,7 @@
   /* result(e, b): what is built for the box, in it: drawn at the box's own size in artboard units and shrunk with the artboard. A page
    * runs in a frame of its own, with no way to the composer, its pieces in it. It stays while it and its pieces are the same files; a piece that is moved is told to it */
   function result(e, b) {
-    var r = Object.prototype.hasOwnProperty.call(st.results, b.id) ? st.results[b.id] : null, own = r && r.kind === 'html' ? Md.piecesOf(st.layout, b.id).filter(function (p) { return Lk.own(st.results, p.id); }) : [], key = r && [st.layout.id + '/' + b.id + '/' + r.file].concat(own.map(function (p) { return p.id + '/' + st.results[p.id].file; }).sort()).join(' '), d = e.querySelector('.result'), x = shown(b), edge = st.preview ? 0 : e.classList.contains('picked') ? 2 : 1;
+    var r = Object.prototype.hasOwnProperty.call(st.results, b.id) ? st.results[b.id] : null, own = r && r.kind === 'html' ? Md.piecesOf(st.layout, b.id).filter(function (p) { return Lk.own(st.results, p.id); }) : [], key = r && [(st.real ? 'real ' + st.real.n + ' ' : '') + st.layout.id + '/' + b.id + '/' + r.file].concat(own.map(function (p) { return p.id + '/' + st.results[p.id].file; }).sort()).join(' '), d = e.querySelector('.result'), x = shown(b), edge = st.preview ? 0 : e.classList.contains('picked') ? 2 : 1;
     if (d && d.dataset.key !== key) { d.remove(); d = null; }
     /* a page starts with the shared data, so that is read first */
     if (r && r.kind === 'html' && !st.data[st.layout.id]) { pull(st.layout.id); return; }
@@ -206,17 +206,20 @@
   function sight(id, d) { var b = Md.boxOf(st.layout, id), is = b && seen(b) ? '1' : '0'; if (!d.dataset.seen || d.dataset.seen === is) return; d.dataset.seen = is; d.firstChild.contentWindow.postMessage({ exp7: 'seen', seen: is === '1' }, '*'); }
   /* failed(id, why): something failed in what is built for box id: said, marked in the list, and noted for the agent */
   function failed(id, why) {
+    /* on real data what failed can hold some of it: he sees it, the agent is told only what kind of failure it was */
+    if (st.real) { say(((Md.boxOf(st.layout, id) || {}).name || id) + ' fails: ' + why, true); why = 'on real data: ' + plain(why); }
     var b = Md.boxOf(st.layout, id), r = b && Lk.own(st.results, id) && st.results[id]; if (!r) return; var k = st.layout.id + '/' + id + '/' + r.file, all = st.fails[k] || (st.fails[k] = []); if (all.indexOf(why) >= 0 || all.length >= 5) return;
-    all.push(why); say(b.name + ' fails: ' + why, true); draw(); tool('save_errors', { layout: st.layout.id, box: id, file: r.file, errors: all }).then(function () {}, function () { /* the agent does not hear of it; he does */ });
+    all.push(why); if (!st.real) say(b.name + ' fails: ' + why, true); draw(); tool('save_errors', { layout: st.layout.id, box: id, file: r.file, errors: all }).then(function () {}, function () { /* the agent does not hear of it; he does */ });
   }
   /* ---- what a built box does to the others (link.js): each message is from a built page of this layout, and is done or named with why ---- */
   function data() { return st.data[st.layout.id]; }
   /* pull(id): the layout's shared data as it is on disk, for the pages to start with, or for the ones running to hear what another
    * composer changed. Data that does not read is left alone: the boxes share what they set till the composer closes */
   function pull(id) {
+    if (st.real) return;
     if (st.loading[id] || st.dirty[id]) return; st.loading[id] = true; var before = st.data[id];
     tool('read_data', { layout: id }).then(function (r) {
-      st.loading[id] = false; if (st.data[id] !== before) return;
+      st.loading[id] = false; if (st.real) return; if (st.data[id] !== before) return;
       if (r.isError) { if (before) return; st.shut[id] = true; say('The shared data did not read, so it is left as it is and nothing is saved: ' + text(r), true); }
       st.data[id] = r.isError ? {} : r.structuredContent.data;
       if (st.layout.id !== id) return; if (before) frames().forEach(function (f) { f.win.postMessage({ exp7: 'data', data: st.data[id] }, '*'); }); else draw();
@@ -226,7 +229,8 @@
    * waits for the next change; one refused is said, and stays as it is here till the composer closes */
   var storing = null, storeAt = null;
   function store() {
-    clearTimeout(storeAt); storeAt = null; if (storing) return storing.then(store);
+    /* on real data nothing is saved; what of the test data still waits is saved when it is back */
+    clearTimeout(storeAt); storeAt = null; if (st.real) return Promise.resolve(); if (storing) return storing.then(store);
     var id = Object.keys(st.dirty)[0]; if (id === undefined) return Promise.resolve();
     var keys = Object.keys(st.dirty[id]), all = st.data[id], set = {}, gone = []; delete st.dirty[id];
     keys.forEach(function (k) { if (Lk.own(all, k)) set[k] = all[k]; else gone.push(k); });
@@ -234,7 +238,7 @@
       function (e) { storing = null; keys.forEach(function (k) { (st.dirty[id] = st.dirty[id] || {})[k] = true; }); say('The shared data is not saved yet: ' + e.message, true); });
     return storing;
   }
-  function changed(key, of) { var id = of || st.layout.id; if (st.shut[id]) return; (st.dirty[id] = st.dirty[id] || {})[key] = true; if (!storeAt) storeAt = setTimeout(store, DATA_MS); }
+  function changed(key, of) { if (st.real) return; var id = of || st.layout.id; if (st.shut[id]) return; (st.dirty[id] = st.dirty[id] || {})[key] = true; if (!storeAt) storeAt = setTimeout(store, DATA_MS); }
   function frames() { return Array.prototype.map.call($('stage').querySelectorAll('.result > iframe'), function (f) { return { id: f.closest('.box').dataset.id, win: f.contentWindow }; }); }
   window.addEventListener('message', function (ev) {
     var m = ev.data; if (!st.layout || !m || typeof m !== 'object' || typeof m.exp7 !== 'string') return;
@@ -285,17 +289,18 @@
   function run(id) {
     var now = others; function no(why) { delete now.all[id]; return { why: why }; }
     if (!now.all[id] && Object.keys(now.all).length >= Ap.MOST) return Promise.resolve({ why: 'it works with ' + Ap.MOST + ' other apps already, the most at a time' });
-    return now.all[id] || (now.all[id] = Promise.all([tool('read_app', { layout: id }), tool('read_data', { layout: id })]).then(function (r) {
+    return now.all[id] || (now.all[id] = Promise.all([tool('read_app', { layout: id }), st.real ? realOf(id) : tool('read_data', { layout: id })]).then(function (r) {
       if (others !== now) return no('another layout was opened'); if (r[0].isError) return no(text(r[0])); if (r[1].isError) return no('the shared data of ' + id + ' did not read: ' + text(r[1]));
-      if (!st.dirty[id]) st.data[id] = r[1].structuredContent.data; var app = r[0].structuredContent.app, g = { id: id, app: app, frames: [] };
-      g.desk = Ap.desk(function () { return st.data[id]; }, function (box, m) { g.frames.forEach(function (f) { if (f.b.id === box) f.el.contentWindow.postMessage(m, '*'); }); }); now.run.push(g);
+      if (st.real || !st.dirty[id]) st.data[id] = r[1].structuredContent.data; var app = r[0].structuredContent.app, g = { id: id, app: app, frames: [] };
+      g.desk = Ap.desk(function () { return st.data[id]; }, function (box, m) { g.frames.forEach(function (f) { if (f.b.id === box && f.el.contentWindow) f.el.contentWindow.postMessage(m, '*'); }); }); now.run.push(g);
       app.boxes.forEach(function (b) { if (b.kind !== 'html') return; var m = document.createElement('iframe'); g.frames.push({ b: b, el: m }); m.setAttribute('sandbox', 'allow-scripts'); m.tabIndex = -1; m.title = app.name + ', ' + b.name; m.style.width = b.box.w + 'px'; m.style.height = b.box.h + 'px'; m.srcdoc = Lk.wrap(b.content, b.id, st.data[id]); $('beside').appendChild(m); });
       return { desk: g.desk };
     }).then(null, function (e) { return no(e.message); }));
   }
   function besideSaid(src, m) {
     var g = others.run.filter(function (g) { return g.frames.some(function (f) { return f.el.contentWindow === src; }); })[0]; if (!g) return;
-    var from = g.frames.filter(function (f) { return f.el.contentWindow === src; })[0], d = st.data[g.id]; function post(f, x) { f.el.contentWindow.postMessage(x, '*'); }
+    var from = g.frames.filter(function (f) { return f.el.contentWindow === src; })[0], d = st.data[g.id]; /* one that is gone by the time it is answered hears nothing */
+    function post(f, x) { if (f.el.contentWindow) f.el.contentWindow.postMessage(x, '*'); }
     function no(why) { say(g.app.name + ', ' + from.b.name + ': ' + why + '.', true); }
     if (m.exp7 === 'hello') { post(from, { exp7: 'data', data: d }); post(from, { exp7: 'seen', seen: false }); (g.app.groups || []).forEach(function (x) { if (x.id === from.b.group) post(from, { exp7: 'got', name: 'state', value: x.states[0], from: from.b.id }); }); if (g.app.pages) post(from, { exp7: 'got', name: 'page', value: g.app.pages[0], from: from.b.id }); }
     else if (m.exp7 === 'failed') no('it fails: ' + String(m.why));
@@ -306,6 +311,26 @@
     else if (m.exp7 === 'ask') askExp7(g.id, m, function (a) { post(from, a); });
     else if (!g.desk.hear(from.b.id, m)) Ap.reach(m, g.id, function () { return Promise.resolve({ why: 'nothing here reaches another app' }); }, function (a) { post(from, a); });
   }
+  /* ---- My real data (src/real.ts): Preview on the person's own data, as last backed up. Every page starts over on it; what they change is kept in st.real's copy till it is off again, and is never saved.
+   * st.real: null, on test data; or { n, had }: had is the test data of each layout, put back when it ends. It begins off each time, and ends with Preview or another layout ---- */
+  var reals = 0;
+  function realButton() { var b = $('realThis'); b.hidden = !st.canReal || !st.preview || st.picking || !st.layout.boxes.some(function (x) { return Lk.own(st.results, x.id) && st.results[x.id].kind === 'html'; }); b.setAttribute('aria-pressed', String(!!st.real)); b.textContent = st.real ? 'Back to test data' : 'My real data'; }
+  /* plain(why): a failure without its words: its kind, and where */
+  function plain(why) { var k = /\b([A-Z][A-Za-z]*Error)\b/.exec(why), at = /\bline (\d+)/i.exec(why) || /:(\d+):\d+/.exec(why); return (k ? k[1] : 'it fails') + (at ? ' at line ' + at[1] : ''); }
+  /* realOf(id): another app's real data, as run() takes it: one with none, or switched off, is not run on test data in its place */
+  function realOf(id) { return tool('read_real', { app: id }).then(function (r) { var x = r.structuredContent; return !r.isError && x && x.no ? { isError: true, content: [{ type: 'text', text: x.why }] } : r; }); }
+  function real() {
+    var id = st.layout.id; $('realThis').disabled = true; say('Opening your data…');
+    Promise.resolve(store()).then(function () { return tool('read_real', { app: id }); }).then(function (r) {
+      $('realThis').disabled = false; if (st.layout.id !== id || !st.preview || st.real) return; if (r.isError) { say('Your data did not open: ' + text(r) + '. This is still test data.', true); return; }
+      var x = r.structuredContent; st.real = { n: ++reals, had: st.data }; st.data = {}; st.data[id] = x.no ? {} : x.data; alone(); draw();
+      say(x.no === 'off' ? 'Your real data, but not of this app: ' + x.why + '. Nothing you do here is kept.' : x.no ? 'Your real data. This app has none yet, so it starts empty. Nothing you do here is kept.' : 'Your real data, as saved ' + when(x.saved) + '. Nothing you do here is kept.');
+    }, function (e) { $('realThis').disabled = false; say('Your data did not open: ' + e.message + '. This is still test data.', true); });
+  }
+  function when(t) { var d = new Date(t); return isNaN(d) ? 'last' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+  /* test(): back on test data, as it was */
+  function test() { if (!st.real) return false; st.data = st.real.had; st.real = null; alone(); if (Object.keys(st.dirty).length && !storeAt) storeAt = setTimeout(store, DATA_MS); return true; }
+  $('realThis').addEventListener('click', function () { if (!st.real) return real(); test(); draw(); say('Test data again.'); });
   /* the picked box's handles: 4 corners, and a round one to turn it, inside its bottom edge (under it when the box is short) */
   function gizmo() {
     var b = st.preview || st.pushing || glance() ? undefined : selBox(), g = $('gizmo'); g.hidden = !b; if (!b) return;
@@ -440,7 +465,7 @@
   }
   /* begin(b, from): its words are asked for. from: it was picked in Preview, which comes back after */
   function begin(b, from) {
-    take(true); st.preview = false; st.picking = false; st.grouping = false; st.sel = { box: b.id }; st.changing = b.id; st.from = from; st.up = true; if (glance()) mode('fullscreen');
+    take(true); test(); st.preview = false; st.picking = false; st.grouping = false; st.sel = { box: b.id }; st.changing = b.id; st.from = from; st.up = true; if (glance()) mode('fullscreen');
     draw(); $('panel').scrollTop = 0; $('change').focus(); say('Say what should be different in ' + b.name + '.');
   }
   function end() { st.changing = null; st.up = false; if (st.from) st.preview = true; st.from = false; if (document.activeElement === $('change')) $('change').blur(); draw(); }
@@ -475,7 +500,7 @@
     app.sendMessage({ role: 'user', content: [{ type: 'text', text: Md.fixText(st.layout, b, bad) }] }).then(function (r) { if (r && r.isError) { say('The host did not take the message.', true); return; } watch([b.id], undefined, fix); say('Asked to fix ' + b.name + '.'); }, function (e) { say('The host did not take the message: ' + e.message, true); });
   });
   /* ---- New layout: a tab more, with a name, asked in the panel ---- */
-  function askIn(what) { take(true); st.pushing = what; st.preview = false; st.picking = false; st.changing = null; st.up = true; st.grouping = false; if (glance()) mode('fullscreen'); draw(); $('panel').scrollTop = 0; }
+  function askIn(what) { take(true); test(); st.pushing = what; st.preview = false; st.picking = false; st.changing = null; st.up = true; st.grouping = false; if (glance()) mode('fullscreen'); draw(); $('panel').scrollTop = 0; }
   function askOut() { st.pushing = false; st.up = false; draw(); }
   function busy() { if (!st.saving && !st.wait.length) return false; say('Wait for the save to finish, then do it again.', true); return true; }
   $('newName').maxLength = G.NAME;
@@ -504,7 +529,7 @@
   $('appName').maxLength = G.NAME;
   function shut() { st.pushing = false; st.up = false; st.preview = true; if (document.activeElement === $('appName')) $('appName').blur(); draw(); }
   $('pushThis').addEventListener('click', function () {
-    take(true); st.pushing = 'app'; st.preview = false; st.picking = false; st.changing = null; st.up = true; st.grouping = false; if (glance()) mode('fullscreen');
+    take(true); test(); st.pushing = 'app'; st.preview = false; st.picking = false; st.changing = null; st.up = true; st.grouping = false; if (glance()) mode('fullscreen');
     $('appName').value = st.layout.name; $('appKeep').checked = st.layout.shape === 'keep'; var none = st.layout.boxes.filter(function (b) { return !Lk.own(st.results, b.id); }).length;
     $('pushNote').textContent = 'It goes to your repo ' + st.platform.split('/')[1] + '. If that is public, anyone can see the app; your briefs and saved data stay here.' + (none ? ' ' + none + (none === 1 ? ' box has' : ' boxes have') + ' nothing built, and will be left out.' : '');
     draw(); $('panel').scrollTop = 0; say('Push ' + st.layout.name + ' to the platform?');
@@ -724,10 +749,10 @@
   window.addEventListener('pagehide', store);
   /* the host closes the composer: what is not saved yet goes first */
   app.onteardown = function () { take(true); return store().then(function () { return {}; }); };
-  $('preview').addEventListener('click', function () { take(true); st.preview = !st.preview; st.picking = false; st.changing = null; st.pushing = false; st.from = false; st.grouping = false; draw(); say(st.preview ? 'Preview: what is built, live. Press the eye again to edit.' : 'Back to editing.'); });
+  $('preview').addEventListener('click', function () { take(true); test(); st.preview = !st.preview; st.picking = false; st.changing = null; st.pushing = false; st.from = false; st.grouping = false; draw(); say(st.preview ? 'Preview: what is built, live. Press the eye again to edit.' : 'Back to editing.'); });
 
   /* ---- layouts: a tab each ---- */
-  function layouts() { tool('list_layouts', {}).then(function (r) { if (!r.isError) { st.layouts = r.structuredContent.layouts; st.platform = r.structuredContent.platform; tabs(); draw(); } }, function () { /* the open one is shown all the same */ }); }
+  function layouts() { tool('list_layouts', {}).then(function (r) { if (!r.isError) { st.layouts = r.structuredContent.layouts; st.platform = r.structuredContent.platform; st.canReal = r.structuredContent.real === true; tabs(); draw(); } }, function () { /* the open one is shown all the same */ }); }
   function tabs() {
     var all = st.layouts.some(function (l) { return l.id === st.layout.id; }) ? st.layouts : [{ id: st.layout.id, name: st.layout.name }].concat(st.layouts), key = JSON.stringify([st.layout.id, all]), box = $('tabs');
     /* the open one stays in sight when the bar gets narrower too */

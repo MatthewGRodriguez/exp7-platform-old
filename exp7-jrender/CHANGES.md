@@ -1406,3 +1406,7 @@
 ## 2026-12-31 — exp7-composer-mcp 0.27.2: briefs of any length (tests)
 
 - `tests/layer-composer-mcp.mjs`: a brief of 280,000 characters and a change of 5,000 are saved whole and read back whole; only the whole layout file is held to 1 MiB.
+
+## 2026-12-31 — exp7-composer-mcp 0.28.0, exp7-apps-mcp 0.5.0: My real data (tests)
+
+- `tests/layer-composer-mcp.mjs`: Preview on real data, with a made-up sealed backup: it is read and never written, a waiting save of test data stays test data, the agent gets the shape and the kind of a failure and no more, an app that is off is not run on test data, and the online composer does not start with it. The layer needs `exp7-apps-mcp` built. Its bare client reads answers as UTF-8 across chunks.
