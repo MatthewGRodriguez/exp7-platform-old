@@ -169,7 +169,7 @@ A built html page has `exp7` (`screen/link.js`), its one way to anything outside
 | `exp7.on(name, f)` | `f(value, from)` when a box sends that here. |
 | `exp7.ask('schedule', x)` | A promise of when each job happens (Schedules, below), or of `{ why }`. |
 | `exp7.ask('circuit', { call, with, atlas })` | A promise of `{ value }` from a function of the layout's own circuit (Circuits, below), or of `{ why }`. |
-| `exp7.lend(key)`, `exp7.offer(name, f)` | What this app gives others: a key they may read, and a thing they may ask for. |
+| `exp7.lend(key)`, `exp7.offer(name, f, about)` | What this app gives others: a key they may read, and a thing they may ask for. `about` says what that is, for an agent (An agent and an app, below). |
 | `exp7.app(id).watch(key, f)`, `exp7.app(id).ask(name, v)` | What another app gives (One app with another, below). |
 | `exp7.apps(kind).list()`, `exp7.apps(kind).ask(id, v)` | The apps that offer that kind, and asking one of them for it (An app of a kind, below). |
 | `exp7.pieces()`, `exp7.piece(x)` | A box's pieces, and what a piece gives (Pieces, below). |
@@ -185,6 +185,17 @@ exp7.app('todo').watch('todo.items', (items, why) => { ... }); const a = await e
 The owner runs out of sight beside the app that works with it, so its own code does each change, and its data is saved as when it is open. `finish_layout` lists the apps that the
 boxes name (`uses`, 4 at the most); any other is refused. An app beside another one reaches no third. On the platform an app that has no data on this computer yet is not started
 that way: open it once first, so a backup that is waiting is not written over.
+
+**An agent and an app.** An agent on the person's computer asks an app for the same things, through `exp7-apps-mcp`. It has only the offer's third argument to go by:
+
+```js
+exp7.offer('mark', f, { says: 'Marks one thing on the list as done or not. Gives back its id and what it is now.', changes: true,
+  takes: { type: 'object', properties: { id: { type: 'string', description: 'Its id, from items.' }, done: { type: 'boolean' } }, required: ['id', 'done'] } });
+```
+
+`says`: one or two sentences, 600 characters at most. `takes`: the one object it is asked with, as JSON Schema (`type`, `properties`, `required`, `items`, `enum`, `description`, `additionalProperties`, `minimum`, `maximum`,
+`minItems`, `maxItems`), or not there. `changes`: true when it changes the app's data. The platform leaves it alone, so an app with it runs on any version; one without it is still asked, by name. The agent that builds a box writes them (`write_result` says how), and
+nobody's data belongs in them, since a pushed app can be read by anyone.
 
 **An app of a kind** (platform 1.8.233). When any app that does a job will do, the box names the job and the person picks the app:
 

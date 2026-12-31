@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse, type DefaultTreeAdapterTypes as T } from 'parse5';
+import { readAbout, type About } from './about.js';
 import type { App, Box, Desk, Host, Json, Lean, Msg } from './lean.js';
 
 const BOX = fs.realpathSync(fileURLToPath(new URL('./box.cjs', import.meta.url)));
@@ -33,11 +34,14 @@ export function tree(lean: Lean, html: string): { start: unknown; scripts: strin
   const root = parse(html).childNodes.find(n => n.nodeName === 'html') as T.Element; return { start: walk(root), scripts, failed };
 }
 
+/* it runs right after exp7 is made and before anything of the app's: an offer's third argument, what the app says of it, is told too. The platform's own exp7 is as it was */
+const DESCRIBE = "(function () { var e = globalThis.exp7, offer = e.offer; globalThis.exp7 = Object.freeze(Object.assign({}, e, { offer: function (name, f, about) { if (about !== undefined) parent.postMessage({ exp7: 'about', name: String(name), about: about }, '*'); offer(name, f); } })); })()";
+
 export interface Around { other(id: string, kind?: string): Promise<{ desk: Desk } | { why: string }>; kind(kind: string): Json }
 export class Running {
   readonly host: Host; dead: string | null = null; changes = 0; readonly said: string[] = [];
   /* what its boxes have offered, by name, once their scripts have run (up); an app can offer in a loop, so its file alone does not say */
-  readonly offers = new Set<string>(); readonly up: Promise<void>; private waits = new Set<string>(); private isUp = () => {};
+  readonly offers = new Set<string>(); readonly about = new Map<string, About | { why: string }>(); readonly up: Promise<void>; private waits = new Set<string>(); private isUp = () => {};
   private p: ChildProcessWithoutNullStreams; private boxes = new Map<string, { said(m: Msg): void; failed(why: string): void }>();
   constructor(lean: Lean, readonly app: App, data: Json, around: Around) {
     this.up = new Promise(ok => { this.isUp = ok; setTimeout(ok, START).unref(); });
@@ -50,14 +54,14 @@ export class Running {
       for (let i; (i = rest.indexOf('\n')) >= 0;) {
         const line = rest.slice(0, i); rest = rest.slice(i + 1); let m: { box?: unknown; said?: unknown; failed?: unknown; up?: unknown }; try { m = JSON.parse(line) as typeof m; } catch { continue; }
         const b = m && typeof m.box === 'string' ? this.boxes.get(m.box) : undefined; if (!b) continue;
-        if (typeof m.failed === 'string') b.failed(m.failed.slice(0, 300)); else if (m.said && typeof m.said === 'object') { const x = m.said as Msg; if (x.exp7 === 'offer' && typeof x.name === 'string' && this.offers.size < 200) this.offers.add(x.name.slice(0, 80)); b.said(x); }
+        if (typeof m.failed === 'string') b.failed(m.failed.slice(0, 300)); else if (m.said && typeof m.said === 'object') { const x = m.said as Msg; if (x.exp7 === 'about') { if (typeof x.name === 'string' && this.about.size < 200) this.about.set(x.name.slice(0, 80), readAbout(x.about)); continue; } if (x.exp7 === 'offer' && typeof x.name === 'string' && this.offers.size < 200) this.offers.add(x.name.slice(0, 80)); b.said(x); }
         else if (m.up === true) { this.waits.delete(m.box as string); if (!this.waits.size) this.isUp(); }
       }
     });
     this.tell({ page: lean.page });
     this.host = lean.host(app, data, {
       apart: (_f, html, box, d, on): Box => {
-        this.boxes.set(box, on); this.waits.add(box); const t = tree(lean, lean.wrap(html, box, d)); t.failed.forEach(w => on.failed(w)); this.tell({ box, start: t.start, scripts: t.scripts });
+        this.boxes.set(box, on); this.waits.add(box); const t = tree(lean, lean.wrap(html, box, d)); t.failed.forEach(w => on.failed(w)); this.tell({ box, start: t.start, scripts: [t.scripts[0], DESCRIBE, ...t.scripts.slice(1)] });
         return { post: m => this.tell({ box, tell: m }), free: () => { this.boxes.delete(box); } };
       },
       ask: async (what, x) => lean.ask(what, x, app.circuit), other: (id, kind) => around.other(id, kind), kind: k => around.kind(k),

@@ -6,17 +6,21 @@ import type { Home } from './home.js';
 import type { Repo } from './repo.js';
 import { backupPath, openBackup } from './backup.js';
 import { Running } from './run.js';
+import { toolName, type About, type Schema } from './about.js';
 
 /* bound driven: what the repo said holds for 5 seconds; an app that is not asked for 5 minutes is ended; one question has 60 seconds in all */
 const FRESH = 5000, IDLE = 300000, WHOLE = 60000, SHA = /^[0-9a-f]{40}$/;
-export interface Listed { id: string; name: string; on: boolean; gives?: string[]; works_with?: string[]; saved?: string; why?: string }
+/* one thing an app gives, with what the app says of it; why_not: its description was not whole */
+export interface Given { name: string; says?: string; takes?: Schema; changes?: true; why_not?: string }
+export interface Tool { tool: string; app: string; title: string; name: string; about: About }
+export interface Listed { id: string; name: string; on: boolean; gives?: Given[]; works_with?: string[]; saved?: string; why?: string }
 export type Answer = { ok: true; answer: Json; saved: string; device: string } | { ok: false; why: string };
 interface Known { app: App; sha: string; gives: string[] }
 interface Up { run: Running; mark: string; saved: string; device: string; beside: Up[]; timer?: NodeJS.Timeout }
 
 export class Apps {
   private files = new Map<string, { sha: string; app: App | null }>(); private at = 0; private known = new Map<string, Known>(); private left: string[] = [];
-  private up = new Map<string, Up>(); private turn: Promise<unknown> = Promise.resolve();
+  private up = new Map<string, Up>(); private last = new Map<string, Tool[]>(); private turn: Promise<unknown> = Promise.resolve();
   constructor(private lean: Lean, private repo: Repo, private home: Home) {}
 
   /* read() -> the apps in the repo as they are now; a file is read again only when it changed */
@@ -33,11 +37,19 @@ export class Apps {
   async list(): Promise<{ ok: true; apps: Listed[]; left: string[] } | { ok: false; why: string }> {
     const w = await this.read(); if (w) return { ok: false, why: w }; const on = new Set(this.home.on()), more = new Map<string, Partial<Listed>>();
     /* one that is on is run, since only then is it known all it gives, and whether its backup opens */
-    for (const id of this.known.keys()) if (on.has(id)) more.set(id, await this.next(async () => { const u = await this.running(id); await u.run.up; if (u.run.dead !== null) throw new Error('it stopped: ' + u.run.dead); return { gives: [...u.run.offers].sort(), saved: u.saved }; }).catch((e: Error) => ({ why: e.message })));
+    for (const id of this.known.keys()) if (on.has(id)) more.set(id, await this.next(async () => { const u = await this.running(id); await u.run.up; if (u.run.dead !== null) throw new Error('it stopped: ' + u.run.dead); return { gives: this.given(u.run), saved: u.saved }; }).catch((e: Error) => ({ why: e.message })));
     return { ok: true, left: this.left, apps: [...this.known.values()].map(k => ({ id: k.app.id, name: k.app.name, on: on.has(k.app.id), ...more.get(k.app.id), ...(k.app.uses.length || k.app.kinds.length ? { works_with: [...k.app.uses, ...k.app.kinds.map(x => 'any app that gives ' + x)] } : {}) })) };
   }
   /* ask(id, name, value): one question at a time, in the order asked */
   ask(id: string, name: string, value: Json): Promise<Answer> { return this.next(() => this.now(id, name, value)).catch((e: Error): Answer => ({ ok: false, why: e.message })); }
+  private given(r: Running): Given[] { return [...r.offers].sort().map(name => { const a = r.about.get(name); return !a ? { name } : 'why' in a ? { name, why_not: a.why } : { name, says: a.says, ...(a.takes ? { takes: a.takes } : {}), ...(a.changes ? { changes: true as const } : {}) }; }); }
+  /* tools() -> a tool of its own for each thing described, of the apps that are on, as each last said when it ran; what changes an app has none, since this only reads. Two of one name: the first keeps it */
+  tools(): Tool[] {
+    const l = new Map<string, Tool>();
+    for (const [id, u] of this.up) if (u.run.dead === null) this.last.set(id, [...u.run.offers].sort().flatMap(name => { const about = u.run.about.get(name), tool = toolName(id, name); return about && !('why' in about) && !about.changes && tool ? [{ tool, app: id, title: u.run.app.name, name, about }] : []; }));
+    for (const id of this.home.on()) if (this.known.has(id)) for (const t of this.last.get(id) || []) if (!l.has(t.tool) && l.size < 100) l.set(t.tool, t);
+    return [...l.values()];
+  }
   private next<T>(f: () => Promise<T>): Promise<T> { const r = this.turn.then(f); this.turn = r.catch(() => null); return r; }
 
   private async now(id: string, name: string, value: Json): Promise<Answer> {

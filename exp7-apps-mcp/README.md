@@ -4,7 +4,7 @@ Matthew's direction (2026-12-30): an app made in the composer should be one an a
 computer, set up by the agent when the person wants it. The composer's MCP makes apps; this one uses them. There is one server for all of a person's apps, so
 there is one key to type, one thing to connect, and no program comes with an app: an app is run sealed, as the platform runs it.
 
-This first version **only reads**. What would change an app is not done, and says so.
+It **only reads** so far. What would change an app is not done, and says so.
 
 This is Exp7's own code in Exp7's independently maintained fork of Unreal Engine. It contains no engine code; the fork's `LICENSE.md` and `LICENSE.txt` (the
 Unreal EULA) stay at the repository's root.
@@ -13,12 +13,13 @@ Unreal EULA) stay at the repository's root.
 
 | Tool | What it does |
 |---|---|
-| `list_apps` | The apps in the person's app repo: id, name, whether an agent may ask it, and for one that is on, what it gives and when it was last backed up. |
-| `ask_app` | Asks one app for one thing it gives: `{ app: "budget", name: "days", value: { from: "2027-01-01", to: "2027-01-07" } }`. The answer comes with when the app's data was last backed up. |
+| `list_apps` | The apps in the person's app repo: id, name, whether an agent may ask it, and for one that is on, what it gives, what it says of each, and when it was last backed up. |
+| `budget_days`, `todo_count`, ... | One for each thing an app that is on gives and describes, named by the app and the thing, with what it takes. |
+| `ask_app` | Asks one app for one thing it gives, described or not: `{ app: "budget", name: "days", value: { from: "2027-01-01", to: "2027-01-07" } }`. The answer comes with when the app's data was last backed up. |
 
 What an app gives is what it offers other apps, `exp7.offer(name, f)` (`exp7-composer-mcp/README.md`). The app's own code answers, so a number is the one the app shows.
-What each name takes is not described yet: when it is asked wrongly the app says what it takes. That the composer writes a description with each app, and each becomes a tool of its
-own, is the next step.
+What it says of each is the offer's third argument, `{ says, takes, changes }`, which the composer's agent writes with the app. One that is not whole is left out, and `list_apps` says why (`why_not`). What says that it
+`changes` the app is listed and has no tool. The tools are as the apps last said when they ran; an agent's host is told when they change.
 
 ## Set it up
 
@@ -59,6 +60,7 @@ The data is as old as its last backup. Exp7 sends one a few seconds after a chan
   namespace on Linux. If that can't be had, the app is not run. In that process each box has a context with the platform's page for apps in it, and what it says is taken as not trusted.
 - **The key** is typed in a terminal and kept in `key.json`, in a folder only your user can open. It is in no answer and no log. It is not hidden from your own user: a program that runs as
   you, an agent with a shell among them, could read that file, as it could any of yours.
+- **What an app says of itself is read by the agent.** It is held to one line of plain text of a set length, and to a small part of JSON Schema. It is still the words of whoever made the app: switch on apps you trust.
 - **What an app answers goes to the agent**, and so to whoever runs its model. Switch on only what you want it to see.
 - It has no online form, and the online composer does not have these tools.
 
