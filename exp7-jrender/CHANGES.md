@@ -1398,3 +1398,7 @@
 ## 2026-12-31 — exp7-platform 1.8.239: an app shared (tests)
 
 - `tests/layer-layouts.mjs`: another person's own copy in one commit with none of the data, brought up to date, never over an app of one's own, and what the invite holds.
+
+## 2026-12-31 — exp7-platform 1.8.240: an app more than one person changes (tests)
+
+- `tests/layer-together.mjs` (`node tests/run.mjs together`, needs `exp7-apps-mcp` built): changes put together the same in any order, clashes, keys for one person alone, and each person's agent.

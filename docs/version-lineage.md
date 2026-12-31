@@ -252,6 +252,7 @@ Verified by `git fetch origin main`, `release.json` on tip, and file SHA.
 | **1.8.237** | | The Apps screen Matthew made in the composer: one bar on every page, app cards as pieces, and Delete: an app and its saved data, in one commit, after it is asked; other devices follow. Language 15, no Rust change. |
 | **1.8.238** | | The account menu is page 3 of the platform's layout, Account, and what an app's backup asks is a box under it, Needs you. The key fields stay the shell's. The retired Budget's data section, package trials, adding an app from a file, the data repo name and Open offline are gone. Language 15, no Rust change. |
 | **1.8.239** | | Share an app: an invite, and whoever pastes it gets their own copy, with their own data. Language 15, no Rust change. |
+| **1.8.240** | | Add a person to your app: both change the same data, live, each from their own data repo, and each with an agent of their own (exp7-apps-mcp 0.4.0). Language 15, no Rust change. |
 
 The 9 Nov 2026 overlay packet is recorded in [design/overlay-view-store.md](./design/overlay-view-store.md). Shell 1.8.28 plays it as the Fish app. Shell 1.8.29 plays the Lumen page the same way.
 

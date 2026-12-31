@@ -2,6 +2,8 @@
  * What goes in and comes out of it is JSON, or is called by it. */
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { webcrypto } from 'node:crypto';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
 const file = (name: string) => new URL('./lean/' + name, import.meta.url);
 export type Json = unknown;
@@ -15,7 +17,18 @@ export interface On {
   ask(what: string, x: Json): Promise<Json>; other(id: string, kind?: string): Promise<{ desk: Desk } | { why: string }>; kind(kind: string): Json;
   changed(): void; said(line: string): void; turned(): void; unseen: boolean;
 }
+/* one app's data, changed by more than one person (the platform's Exp7Together): what it holds is said there */
+export interface Doc { data: Record<string, unknown> }
+export interface Pair { x: string; y: string; d: string }
+export interface Note { sid: string; app: string; by: string; id?: string; repo?: string; n?: number; people?: { login: string; repo: string; key: unknown }[] }
+export interface Whose { sid: string; by: string; n: number }
+interface Together {
+  paths: { me: string; sealed: string; dir: string; note(sid: string): string; folder(sid: string): string; doc(sid: string): string };
+  noteOk(v: unknown): boolean; edit(d: Doc, data: unknown, by: string): Doc; merge(a: Doc, b: Doc): { doc: Doc }; unwrap(w: unknown, me: Pair, sid: string, login: string): Promise<Uint8Array>;
+  seal(d: Doc, key: Uint8Array, h: Whose, z: (u: Uint8Array) => Uint8Array): Promise<string>; open(t: string, key: Uint8Array, h: Whose, z: (u: Uint8Array) => Uint8Array): Promise<Doc>;
+}
 interface Platform {
+  Exp7Together: Together;
   Exp7Lang: { ready: Promise<boolean> }; Exp7Fail: { FAIL: unknown };
   Exp7Codec: { stored: { read(schema: string, bytes: unknown): unknown; body(schema: string, v: unknown): unknown } };
   Exp7LayoutApps: { FOLDER: string; IDS: RegExp; read(id: string, v: unknown): unknown; host(el: unknown, app: App, data: unknown, on: On): Host; gives(app: App): string[] };
@@ -36,13 +49,21 @@ export class Lean {
   static async load(): Promise<Lean> {
     for (const n of ['platform.js', 'circuit.wasm', 'page.js']) if (!fs.existsSync(file(n))) throw new Error('dist/lean/' + n + ' is missing: run npm run build');
     const wasm = fs.readFileSync(file('circuit.wasm'));
-    const c = vm.createContext({ TextEncoder, TextDecoder, performance, setTimeout, clearTimeout, document: { getElementById: () => ({}) }, JRender: { embedded: () => wasm } });
+    const c = vm.createContext({ TextEncoder, TextDecoder, performance, setTimeout, clearTimeout, atob, btoa, crypto: webcrypto, document: { getElementById: () => ({}) }, JRender: { embedded: () => wasm } });
     vm.runInContext(fs.readFileSync(file('platform.js'), 'utf8'), c, { filename: 'platform.js' });
     const g = c as unknown as Platform; if (!await g.Exp7Lang.ready) throw new Error('the circuit language did not start');
     return new Lean(g, vm.runInContext('JSON.parse', c) as (json: string) => unknown, fs.readFileSync(file('page.js'), 'utf8'));
   }
   private put(v: unknown): unknown { return this.inside(JSON.stringify(v === undefined ? null : v)); }
   get folder() { return this.g.Exp7LayoutApps.FOLDER; }
+  get paths() { return this.g.Exp7Together.paths; }
+  /* note(text) -> who shares an app, as a data repo says it, or null when it does not read whole */
+  note(text: string): Note | null { let v; try { v = this.inside(text); } catch { return null; } return this.g.Exp7Together.noteOk(v) ? v as Note : null; }
+  unwrap(w: unknown, me: Pair, sid: string, login: string) { return this.g.Exp7Together.unwrap(w, me, sid, login); }
+  openDoc(text: string, key: Uint8Array, h: Whose) { return this.g.Exp7Together.open(text, key, h, u => new Uint8Array(gunzipSync(u, { maxOutputLength: 33554432 }))); }
+  sealDoc(d: Doc, key: Uint8Array, h: Whose) { return this.g.Exp7Together.seal(d, key, h, u => new Uint8Array(gzipSync(u))); }
+  merge(a: Doc, b: Doc): Doc { return this.g.Exp7Together.merge(a, b).doc; }
+  edit(d: Doc, data: Json, by: string): Doc { return this.g.Exp7Together.edit(d, this.put(data), by); }
   isId(id: string) { return this.g.Exp7LayoutApps.IDS.test(id); }
   /* app(id, text) -> the app in a file of the repo, as the platform reads it, or null */
   app(id: string, text: string): App | null { let v; try { v = this.inside(text); } catch { return null; } const a = this.g.Exp7LayoutApps.read(id, v); return a === this.g.Exp7Fail.FAIL ? null : a as App; }

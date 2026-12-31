@@ -167,7 +167,7 @@ A built html page has `exp7` (`screen/link.js`), its one way to anything outside
 | --- | --- |
 | `exp7.page(id)` | Shows that page. In Preview only, and from a box on the page shown. |
 | `exp7.show(group, state)` | Shows that state of a group, from any box. In Preview only. Its boxes hear it, and which it is when they start: `exp7.on('state', f)`. |
-| `exp7.set(key, value)`, `exp7.get(key)` | Data every box of the layout shares: any JSON, at most 1 MiB in all. |
+| `exp7.set(key, value)`, `exp7.get(key)` | Data every box of the layout shares: any JSON, at most 1 MiB in all. On the platform two people can change it at once (1.8.240): it is put together thing by thing, so each thing in a list has an `id` no one else would make. A key that begins with `my.` stays with each person. |
 | `exp7.watch(key, f)` | `f(value)` now, and each time any box changes it. |
 | `exp7.send(to, name, value)` | To a box, or every box of a group, on any page. |
 | `exp7.on(name, f)` | `f(value, from)` when a box sends that here. |

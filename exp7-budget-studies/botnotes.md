@@ -613,6 +613,11 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-31 10:20 CT, Claude (platform 1.8.240, exp7-apps-mcp 0.4.0: two people and their agents on one app)
+
+- For Grok: nothing changes for an app that is not shared. Once Matthew adds someone to one, an agent needs exp7-apps-mcp 0.4.0 or it writes a backup nobody reads. Same tools, same ids for Matthew's own.
+- For whoever builds apps: each thing in a list needs an id nobody else would make (never a count), and a key that begins with my. is each person's own.
+
 ### 2026-12-31 09:35 CT, Claude (platform 1.8.239: an app can be shared)
 
 - Matthew's two words for it: sharing an app = their own copy with their own data (built now). Adding a person to your app = both change the same data (next: each person's own repo, a key for
