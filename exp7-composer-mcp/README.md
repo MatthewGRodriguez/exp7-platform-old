@@ -53,6 +53,7 @@ Streamable HTTP ("On your phone"). It answers a host that opens the 2026-07-28 w
 | `list_layouts` | the screen only (`visibility: ["app"]`) | The layouts, for the tabs. |
 | `read_data`, `save_data` | the screen only | What the built boxes share. A save sets the keys that changed and leaves the others. |
 | `read_app` | the screen only | A layout as the app it would be pushed as, for another one that works with it. |
+| `apps_of_kind` | the screen only | The other layouts that offer a kind, for one that names it. |
 | `ask_exp7` | the screen only | Answers `exp7.ask` of a built box. The agent sees neither what was asked nor the answer. |
 | `save_errors` | the screen only | What failed in a built box when the composer ran it; `read_layout` gives it to the agent. |
 | `create_layout` | the screen only (`visibility: ["app"]`) | Makes a new layout: phone portrait artboard, one box. |
@@ -168,6 +169,7 @@ A built html page has `exp7` (`screen/link.js`), its one way to anything outside
 | `exp7.ask('circuit', { call, with, atlas })` | A promise of `{ value }` from a function of the layout's own circuit (Circuits, below), or of `{ why }`. |
 | `exp7.lend(key)`, `exp7.offer(name, f)` | What this app gives others: a key they may read, and a thing they may ask for. |
 | `exp7.app(id).watch(key, f)`, `exp7.app(id).ask(name, v)` | What another app gives (One app with another, below). |
+| `exp7.apps(kind).list()`, `exp7.apps(kind).ask(id, v)` | The apps that offer that kind, and asking one of them for it (An app of a kind, below). |
 | `exp7.pieces()`, `exp7.piece(x)` | A box's pieces, and what a piece gives (Pieces, below). |
 
 **One app with another** (platform 1.8.231; Matthew's rule: one app owns each part of the data, the others change it only through what the owner shares, an app lists what it
@@ -181,6 +183,17 @@ exp7.app('todo').watch('todo.items', (items, why) => { ... }); const a = await e
 The owner runs out of sight beside the app that works with it, so its own code does each change, and its data is saved as when it is open. `finish_layout` lists the apps that the
 boxes name (`uses`, 4 at the most); any other is refused. An app beside another one reaches no third. On the platform an app that has no data on this computer yet is not started
 that way: open it once first, so a backup that is waiting is not written over.
+
+**An app of a kind** (platform 1.8.233). When any app that does a job will do, the box names the job and the person picks the app:
+
+```js
+exp7.offer('score', ({ things, budget }) => ({ scores: { run: { score: 0.7, says: 'more energy' } } }));                            // in any app that scores
+const l = await exp7.apps('score').list();                    // [{ id, name }], or { why }
+const a = await exp7.apps('score').ask(l[0].id, { things, budget });   // asks it for score, and nothing else it offers
+```
+
+The kind is named outright, and `finish_layout` lists it (`kinds`, 4 at the most). An app is of a kind when a box offers it by a name written out, so what goes in and comes out should be the same in all
+of a kind. One made later is in the list with no rebuild of the app that asks.
 
 **Schedules.** `exp7.ask('schedule', { slots, jobs, free, early, effort })` is the platform's own planner (`FindSchedule`, in `docs/circuit-language.md`), the same in
 the composer and on the platform (1.8.230). Time is whole slots; what a slot is, is the box's affair. `screen/planner.js` says what each field is. A small one:

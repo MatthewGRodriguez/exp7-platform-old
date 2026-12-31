@@ -41,5 +41,5 @@ interface Placed { id: string; box: Box }
 export interface Pieces { source(html: string): string | null; draws(html: string): boolean; place(h: Placed, b: Placed): unknown; page(html: string, id: string, list: { place: unknown; html: string }[]): string }
 export function pieces(): Pieces { const p = (globalThis as { Exp7ComposerPieces?: Pieces }).Exp7ComposerPieces; if (!p) throw new Error('composer-pieces.js is missing: run npm run build'); return p; }
 /* and of screen/apps.js: the other apps a built page works with */
-export interface Apps { uses(content: string): string[]; MOST: number }
+export interface Apps { uses(content: string): string[]; kinds(content: string): string[]; gives(content: string): string[]; MOST: number }
 export function apps(): Apps { const a = (globalThis as { Exp7ComposerApps?: Apps }).Exp7ComposerApps; if (!a) throw new Error('composer-apps.js is missing: run npm run build'); return a; }

@@ -259,7 +259,7 @@
       askExp7(st.layout.id, m, function (a) { post(from, a); });
     } else if (m.exp7 === 'offer' || m.exp7 === 'lend') {
       /* for other apps, when this one is beside them */
-    } else if (Ap.reach(m, st.layout.id, beside, function (a) { post(from, a); })) {
+    } else if (Ap.reach(m, st.layout.id, beside, function (a) { post(from, a); }, ofKind)) {
       /* another app, below */
     } else if (m.exp7 === 'page') {
       if (Md.pages(st.layout).indexOf(m.page) < 0) no('there is no page ' + String(m.page) + ' in this layout');
@@ -270,10 +270,21 @@
   /* ---- another layout that this one works with (apps.js): it runs out of sight as the app it would be, with its own shared data, till another layout is opened ---- */
   var others = { all: {}, run: [] };
   function alone() { others = { all: {}, run: [] }; $('beside').textContent = ''; }
-  function beside(id) {
-    var L = st.layout, now = others; function no(why) { delete now.all[id]; return { why: why }; }
+  /* names(what, x): whether something built in this layout names x outright: what is 'uses', an app, or 'kinds', a kind of app */
+  function names(what, x) { return st.layout.boxes.some(function (b) { var c = Lk.own(st.results, b.id) && st.results[b.id].kind === 'html' && builtFor(b); return !!c && Ap[what](c).indexOf(x) >= 0; }); }
+  /* ofKind(kind): the other layouts that offer that kind, for one whose boxes name it */
+  function ofKind(kind) { return names('kinds', kind) ? tool('apps_of_kind', { layout: st.layout.id, kind: kind }).then(function (r) { return r.isError ? { why: text(r) } : r.structuredContent.apps; }) : { why: 'a kind of app is named outright, as in exp7.apps(\'score\')' }; }
+  function beside(id, kind) {
+    var L = st.layout;
     if (id === L.id) return Promise.resolve({ why: 'that is this app' });
-    if (!L.boxes.some(function (b) { var c = Lk.own(st.results, b.id) && st.results[b.id].kind === 'html' && builtFor(b); return !!c && Ap.uses(c).indexOf(id) >= 0; })) return Promise.resolve({ why: 'an app is named outright, as in exp7.app(\'todo\')' });
+    if (kind === undefined ? !names('uses', id) : !names('kinds', kind)) return Promise.resolve({ why: kind === undefined ? 'an app is named outright, as in exp7.app(\'todo\')' : 'a kind of app is named outright, as in exp7.apps(\'score\')' });
+    if (kind !== undefined) return Promise.resolve(ofKind(kind)).then(function (l) { return l.why ? l : l.some(function (a) { return a.id === id; }) ? run(id) : { why: 'no app ' + id + ' here gives ' + kind }; });
+    return run(id);
+  }
+  /* run(id): that layout running beside the open one, started once */
+  function run(id) {
+    var now = others; function no(why) { delete now.all[id]; return { why: why }; }
+    if (!now.all[id] && Object.keys(now.all).length >= Ap.MOST) return Promise.resolve({ why: 'it works with ' + Ap.MOST + ' other apps already, the most at a time' });
     return now.all[id] || (now.all[id] = Promise.all([tool('read_app', { layout: id }), tool('read_data', { layout: id })]).then(function (r) {
       if (others !== now) return no('another layout was opened'); if (r[0].isError) return no(text(r[0])); if (r[1].isError) return no('the shared data of ' + id + ' did not read: ' + text(r[1]));
       if (!st.dirty[id]) st.data[id] = r[1].structuredContent.data; var app = r[0].structuredContent.app, g = { id: id, app: app, frames: [] };

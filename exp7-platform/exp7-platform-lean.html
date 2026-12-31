@@ -11432,6 +11432,8 @@ window.x7 = window.x7 || function (t) {
  *   exp7.offer(name, f)         other apps may ask for that: f(value, app) does it, and what it gives back, or a promise of it, is the answer
  *   exp7.app(id).watch(key, f)  f(value) now, and at each change; f(undefined, why) when there is none to be had
  *   exp7.app(id).ask(name, v)   a promise of the answer, or of { why }; it never fails
+ *   exp7.apps(kind).list()     a promise of [{ id, name }], the apps here that offer that kind, or of { why }; the kind is named outright, exp7.apps('score')
+ *   exp7.apps(kind).ask(id, v)  one of them is asked for that; a promise of the answer, or of { why }
  *   exp7.box                    this box's id
  * A page out of sight (on another page, in another state) stops painting: what it asks to do at the next frame (requestAnimationFrame) waits till it is seen.
  * All else in it goes on, so it can be told what to show before it is shown.
@@ -11493,6 +11495,10 @@ window.x7 = window.x7 || function (t) {
       app: function (id) { id = String(id); return Object.freeze({
         ask: function (name, v) { return question({ exp7: 'to', app: id, name: String(name) }, v); },
         watch: function (k, f) { looks[++looked] = f; say({ exp7: 'look', app: id, key: String(k), n: looked }); }
+      }); },
+      apps: function (kind) { kind = String(kind); return Object.freeze({
+        list: function () { return question({ exp7: 'kind', kind: kind }); },
+        ask: function (id, v) { return question({ exp7: 'to', app: String(id), name: kind, kind: kind }, v); }
       }); }
     });
     say({ exp7: 'hello' });
@@ -11519,19 +11525,25 @@ window.x7 = window.x7 || function (t) {
 /* Exp7ComposerApps: one app working with another (exp7.offer, exp7.lend, exp7.app in link.js). An app owns its data: no other app reads or changes it but in the
  * ways it gives. The owner runs, out of sight, beside the app that works with it, so its own code does each change and what it gives is as it is now.
  *   uses(content) -> the ids of the apps that a built page names, as exp7.app('id'): these it may work with, and no others
+ *   kinds(content) -> the kinds of app that a built page names, as exp7.apps('score'): of any app that offers that by name, it may ask that, and nothing else
+ *   gives(content) -> what a built page offers by a name written out, as exp7.offer('score', ...): the kinds it is
  *   desk(data, post) -> what one running app gives. data(): its shared data now; post(box, m): to the box of that id
  *     .hear(box, m) -> true when the message was the desk's: a box offers to do something, lends a key, or has done what was asked
  *     .ask(app, name, value) -> a promise of the answer of the box that offers it, or { why }
  *     .look(key, f) f(value) now and at each change, or f(undefined, why) when the app does not lend it
  *     .moved()      its data changed
- *   reach(m, other, reply) -> true when the message asks for another app; other(id): a promise of { desk } or { why }
+ *   reach(m, me, other, reply, list) -> true when the message asks for another app; other(id, kind): a promise of { desk } or { why }, kind when it is asked for as one of a kind;
+ *     list(kind): the apps of a kind, [{ id, name }], or { why }, or a promise of it
  * The platform's lean file has this word for word (block layout-apps). Strict fail: what can't be done is answered with why, and changes nothing.
- * Bound driven: 4 other apps, a question or an answer of at most 1 MiB as JSON, 5 seconds for an app to start giving and 10 to answer. */
+ * Bound driven: 4 other apps at a time, 4 kinds, a question or an answer of at most 1 MiB as JSON, 5 seconds for an app to start giving and 10 to answer. */
 (function (root) {
   'use strict';
   var MAX = 1048576, MOST = 4, START = 5000, ANSWER = 10000, KEY = /^[A-Za-z][A-Za-z0-9_.]{0,79}$/;
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
-  function uses(content) { var re = /exp7\s*\.\s*app\s*\(\s*(['"])([A-Za-z][A-Za-z0-9_]{0,39})\1\s*\)/g, m, out = []; while ((m = re.exec(content))) if (out.indexOf(m[2]) < 0) out.push(m[2]); return out; }
+  function found(re, content) { var m, out = []; while ((m = re.exec(content))) if (out.indexOf(m[2]) < 0) out.push(m[2]); return out; }
+  function uses(content) { return found(/exp7\s*\.\s*app\s*\(\s*(['"])([A-Za-z][A-Za-z0-9_]{0,39})\1\s*\)/g, content); }
+  function kinds(content) { return found(/exp7\s*\.\s*apps\s*\(\s*(['"])([A-Za-z][A-Za-z0-9_]{0,39})\1\s*\)/g, content); }
+  function gives(content) { return found(/exp7\s*\.\s*offer\s*\(\s*(['"])([A-Za-z][A-Za-z0-9_]{0,39})\1\s*,/g, content); }
   function fits(v) { try { var t = JSON.stringify(v); return t === undefined || t.length <= MAX; } catch (e) { return false; } }
   function named(k) { return typeof k === 'string' && KEY.test(k); }
   function desk(data, post) {
@@ -11562,21 +11574,27 @@ window.x7 = window.x7 || function (t) {
       moved: function () { looks.forEach(tell); }
     };
   }
-  function reach(m, me, other, reply) {
+  function reach(m, me, other, reply, list) {
+    if (m.exp7 === 'kind') {
+      Promise.resolve(list && named(m.kind) ? list(m.kind) : { why: 'nothing here reaches another app' }).then(null, function () { return { why: 'the apps could not be read' }; }).then(function (l) { reply({ exp7: 'answer', n: m.n, answer: l }); });
+      return true;
+    }
     if (m.exp7 !== 'to' && m.exp7 !== 'look') return false;
     var it = typeof m.app === 'string' ? m.app : ''; function no(why) { reply(m.exp7 === 'to' ? { exp7: 'answer', n: m.n, answer: { why: why } } : { exp7: 'lent', n: m.n, why: why }); }
-    other(it).then(function (o) {
+    /* one of a kind is asked for that kind only, whatever else it offers */
+    var kind = m.exp7 === 'to' && m.kind !== undefined ? String(m.kind) : undefined;
+    other(it, kind).then(function (o) {
       if (o.why !== undefined) return no(o.why);
       if (m.exp7 === 'look') return o.desk.look(m.key, function (v, why) { reply({ exp7: 'lent', n: m.n, value: v, why: why }); });
-      return o.desk.ask(me, m.name, m.value).then(function (a) { reply({ exp7: 'answer', n: m.n, answer: a }); });
+      return o.desk.ask(me, kind === undefined ? m.name : kind, m.value).then(function (a) { reply({ exp7: 'answer', n: m.n, answer: a }); });
     }).then(null, function () { no('it could not be reached'); });
     return true;
   }
-  root.Exp7ComposerApps = Object.freeze({ uses: uses, desk: desk, reach: reach, MOST: MOST });
+  root.Exp7ComposerApps = Object.freeze({ uses: uses, kinds: kinds, gives: gives, desk: desk, reach: reach, MOST: MOST });
 })(globalThis);
 /* Exp7LayoutApps (1.8.219, Matthew 2026-12-28: "it needs to save to the user public repo on the actual platform"): a layout made in
  * the composer's MCP App, run as an app. The file (exp7-layout-app/1, the composer's finish_layout) is layouts/ID.json in the
- * person's data repo: { format, id, name, board, pages?, shape?, groups?, uses?, circuit?, boxes }, each box { id, name, box, depth, group?, page?, kind, content }.
+ * person's data repo: { format, id, name, board, pages?, shape?, groups?, uses?, kinds?, circuit?, boxes }, each box { id, name, box, depth, group?, page?, kind, content }.
  * What is built in a box is a page of its own (html), a drawing or a picture. A page runs sealed in a frame (allow-scripts only) that
  * can load nothing and go nowhere (the policy wrap puts in it, and this document's own frame-src 'none'); exp7 (above, the
  * composer's screen/link.js word for word) is its one way out. The shared data is the app's data: the shell keeps it on this
@@ -11607,7 +11625,7 @@ window.x7 = window.x7 || function (t) {
   function read(id, v) {
     return F.context('layouts:' + id, function () {
       function no(why) { return F.with('DATA_MISSING', { app: id, detail: why }); }
-      if (!keys(v, ['format', 'id', 'name', 'board', 'boxes'], ['pages', 'shape', 'groups', 'uses', 'circuit'])) return no('a layout app is exactly { format, id, name, board, boxes }, and pages, shape, groups, uses and circuit when it has them');
+      if (!keys(v, ['format', 'id', 'name', 'board', 'boxes'], ['pages', 'shape', 'groups', 'uses', 'kinds', 'circuit'])) return no('a layout app is exactly { format, id, name, board, boxes }, and pages, shape, groups, uses, kinds and circuit when it has them');
       if ('shape' in v && v.shape !== 'keep') return no('its shape is keep, or not there');
       if (v.format !== FORMAT) return no('its format is not ' + FORMAT);
       if (v.id !== id || !IDS.test(id)) return no('its id is not its file\'s name');
@@ -11619,6 +11637,8 @@ window.x7 = window.x7 || function (t) {
       var stated = v.groups === undefined ? [] : v.groups; if (!Array.isArray(stated) || stated.length > C.MAX || !stated.every(function (g) { return keys(g, ['id', 'states'], []) && each([g.id], 1) && each(g.states, 2); }) || !each(stated.map(function (g) { return g.id; }), 0)) return no('its groups are not a list of { id, states }, each once, with 2 states or more');
       /* the other apps it works with (1.8.231): what it may reach, and nothing else */
       if (v.uses !== undefined && (!each(v.uses, 1) || v.uses.length > Ap.MOST || v.uses.indexOf(id) >= 0)) return no('the apps it uses are not a list of 1 to ' + Ap.MOST + ' other apps\' ids, each once');
+      /* the kinds of app it works with (1.8.233): any app of the person's that offers that by name may be asked it, and nothing else */
+      if (v.kinds !== undefined && (!each(v.kinds, 1) || v.kinds.length > Ap.MOST)) return no('the kinds of app it uses are not a list of 1 to ' + Ap.MOST + ' names, each once');
       /* its own circuit (1.8.232): text; what in it is wrong is left out alone when it loads */
       if (v.circuit !== undefined && (typeof v.circuit !== 'string' || !v.circuit.trim() || v.circuit.length > MAX_CIRCUIT)) return no('its circuit is not a text of at most ' + MAX_CIRCUIT + ' characters');
       if (!Array.isArray(v.boxes) || v.boxes.length > C.MAX) return no('its boxes are not a list of at most ' + C.MAX);
@@ -11628,7 +11648,7 @@ window.x7 = window.x7 || function (t) {
         F.context('layouts:' + id + ':' + n, function () { return no('box ' + n + ' is left out: ' + why); }, function (f) { F.record(f); }); return false;
       });
       if (!boxes.length) return no('no box of it can be shown');
-      return { id: id, name: v.name, board: v.board, pages: pages || [''], boxes: boxes, left: left, keep: v.shape === 'keep', stated: stated, uses: v.uses || [], circuit: v.circuit };
+      return { id: id, name: v.name, board: v.board, pages: pages || [''], boxes: boxes, left: left, keep: v.shape === 'keep', stated: stated, uses: v.uses || [], kinds: v.kinds || [], circuit: v.circuit };
     }, function (f) { F.record(f); return F.FAIL; });
   }
   /* host(el, app, data, on) -> the app running in el, from its first page. on.changed(data): a box changed the shared data;
@@ -11639,7 +11659,8 @@ window.x7 = window.x7 || function (t) {
    * launcher's: they are this program's own code, so each is written into an empty frame, which runs there. Never for a person's
    * app: on.apart is how one runs on the platform (Exp7Apart.run: its code in a worker, its page drawn in the frame). With neither, it is sealed.
    * on.ask(what, x) -> the answer to exp7.ask, or a promise of it (1.8.230).
-   * on.other(id) -> a promise of { desk } of another app that runs beside this one, or { why } (1.8.231); its own is desk.
+   * on.other(id) -> a promise of { desk } of another app that runs beside this one, or { why } (1.8.231); its own is desk. on.other(id, kind): it is asked for as one of a kind.
+   * on.kind(kind) -> the apps of that kind, [{ id, name }], or { why } (1.8.233).
    * on.unseen true: the app is beside another one, and none of it is in sight.
    * on.quiet(): no box has run after 3 seconds, so nothing here runs them. */
   function host(el, app, data, on) {
@@ -11683,7 +11704,7 @@ window.x7 = window.x7 || function (t) {
       } else if (m.exp7 === 'ask') {
         /* one at a time, in the order asked; what a box asks of a host that answers nothing is answered so */
         var n = m.n; asking = asking.then(function () { return on.ask ? on.ask(m.what, m.value) : { why: 'nothing here answers that' }; }).then(null, function () { return { why: 'it could not be answered' }; }).then(function (a) { if (!gone) post(from, { exp7: 'answer', n: n, answer: a }); });
-      } else if (desk.hear(from.b.id, m) || Ap.reach(m, app.id, function (id) { return on.other ? on.other(id) : Promise.resolve({ why: 'nothing here reaches another app' }); }, function (a) { if (!gone) post(from, a); })) {
+      } else if (desk.hear(from.b.id, m) || Ap.reach(m, app.id, function (id, kind) { return on.other ? on.other(id, kind) : Promise.resolve({ why: 'nothing here reaches another app' }); }, function (a) { if (!gone) post(from, a); }, on.kind)) {
         /* done there */
       } else if (m.exp7 === 'page') { if (app.pages.indexOf(m.page) < 0) no('there is no page ' + String(m.page)); else if (pageOf(from.b) === page) turn(m.page); }
     }
@@ -11730,12 +11751,14 @@ window.x7 = window.x7 || function (t) {
   }
   /* shownPages(app) -> the pages that have a box, in order */
   function shownPages(app) { return app.pages.filter(function (p) { return app.boxes.some(function (b) { return (b.page === undefined ? '' : b.page) === p; }); }); }
+  /* gives(app) -> the kinds it is: what its boxes offer by a name written out */
+  function gives(app) { return app.boxes.reduce(function (l, b) { return b.kind === 'html' ? l.concat(Ap.gives(b.content)) : l; }, []); }
   /* turns(app): its boxes turn its pages themselves (exp7.page), so it needs no numbers for them */
   function turns(app) { return app.boxes.some(function (b) { return b.kind === 'html' && /exp7\s*\.\s*page\s*\(|exp7['"]?\s*:\s*['"]page['"]/.test(b.content); }); }
   /* unit(board, w) -> the pixels a unit of the artboard is in a window w wide that the app fills: a device of that shape as tall as a phone (932)
    * has that many across, at most 1280; a window at least so wide shows things that size, a narrower one all of the artboard's width */
   function unit(board, w) { var a = C.boardRect(board); return Math.min(w, 1280, 932 * a[2] / a[3]) / a[2]; }
-  root.Exp7LayoutApps = Object.freeze({ FOLDER: FOLDER, FORMAT: FORMAT, IDS: IDS, MAX_FILE: MAX_FILE, read: read, host: host, shownPages: shownPages, turns: turns, unit: unit });
+  root.Exp7LayoutApps = Object.freeze({ FOLDER: FOLDER, FORMAT: FORMAT, IDS: IDS, MAX_FILE: MAX_FILE, read: read, host: host, shownPages: shownPages, gives: gives, turns: turns, unit: unit });
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script data-exp7-shared="layout-planner">
@@ -13121,7 +13144,7 @@ async function layoutAppMount(id,again){const t0=performance.now(),A=window.Exp7
  await LA.left;const d=await userAppAtlas(did);if(UA.id!==did||!UA.layout)return;UA.none=d.none===true;
  const run={id,did,sha:a.sha,app:a,host:null,shut:!!d.why,keepAt:null,pushAt:null,q:Promise.resolve(),others:{},beside:[]};LA.run=run;
  if(d.why){layoutSaid("Its data is left as it is, and nothing is saved: "+d.why+".");window.Exp7Fail.context("userapp:"+did+":data",()=>window.Exp7Fail.with("DATA_MISSING",{app:did,detail:d.why}),f=>window.Exp7Fail.record(f))}
- run.host=A.host(slotEl("user").querySelector(".layoutBoard"),a,d.why?{}:d.atlas,{apart:window.Exp7Apart.run,ask:layoutAsk(a),other:o=>layoutOther(run,o),changed:()=>layoutChangedData(run),said:layoutSaid,turned:()=>{layoutSaid("");layoutUnder()},quiet:()=>{layoutSaid("This app can't run in this window.");rec("layout_app","fail",{app:id,why:"no box of it ran here"})}});
+ run.host=A.host(slotEl("user").querySelector(".layoutBoard"),a,d.why?{}:d.atlas,{apart:window.Exp7Apart.run,ask:layoutAsk(a),other:(o,kind)=>layoutOther(run,o,kind),kind:k=>layoutKind(run,k),changed:()=>layoutChangedData(run),said:layoutSaid,turned:()=>{layoutSaid("");layoutUnder()},quiet:()=>{layoutSaid("This app can't run in this window.");rec("layout_app","fail",{app:id,why:"no box of it ran here"})}});
  layoutFit();layoutUnder();
  layoutCheck(run);
  M.appMount.renderReady=true;M.appMount.readyMs=Math.round(performance.now()-t0);rec("app_mount","pass",{appId:app,readyMs:M.appMount.readyMs});setMountStatus(`App render-ready in ${M.appMount.readyMs} ms`);layoutReservedChrome()}
@@ -13140,7 +13163,7 @@ function layoutUnder(){const r=LA.run,h=slotEl("user"),n=h&&h.querySelector(".la
  const v=S.cfg?ubView(r.did):{line:"Kept on this computer. Sign in to save it to your data repo too.",bad:false,kind:null,acts:[]},key=JSON.stringify([r.id,v]);if(k.dataset.shows!==key){k.dataset.shows=key;
   const asks=v.bad||v.kind!==null,to=asks?k:calm;k.replaceChildren();calm.replaceChildren();
   const p=document.createElement("p");p.textContent=(asks||!v.line?"":r.app.name+": ")+(v.line||"");p.className=v.bad?"bad":"na";if(v.line)to.append(p);
-  if(r.app.uses.length){const u=document.createElement("p");u.className="na";u.textContent=r.app.name+" works with "+r.app.uses.map(i=>(layoutApps().find(x=>x.id===i)||{name:i+" (not in your Apps)"}).name).join(", ")+".";calm.append(u)}
+  if(r.app.uses.length||r.app.kinds.length){const u=document.createElement("p");u.className="na";u.textContent=r.app.name+" works with "+r.app.uses.map(i=>(layoutApps().find(x=>x.id===i)||{name:i+" (not in your Apps)"}).name).concat(r.app.kinds.map(k=>"any app that gives "+k+" ("+(layoutKind(r,k).map(a=>a.name).join(", ")||"none yet")+")")).join(", ")+".";calm.append(u)}
   v.acts.forEach(a=>to.append(but({restore:"Restore the backup",replace:"Replace the backup",copy:"Copy key code"}[a],()=>ubAct(a))," "));
   if(v.kind==="key"){const i=document.createElement("input");i.type="text";i.setAttribute("aria-label","Key code");i.placeholder="Key code";i.value=UB.typed;i.oninput=()=>{UB.typed=i.value};to.append(i,but("Use key code",()=>ubAct("code")))}}
  layoutFit()}
@@ -13155,11 +13178,18 @@ function layoutCheck(r){const L=S.cfg;if(r.shut||!L||!L.tok||r.checked===L)retur
 async function layoutUnsent(r){const L=S.cfg;if(LA.run!==r||!L||!L.tok||UA.none)return;const n=UB.note[r.did];if(n&&n.kind)return;
  const at=await ubKv("get","kept:"+r.did),st=await ubState(L,r.did);if(LA.run===r&&typeof at==="number"&&!(st&&(st.stopped||st.at>=at)))ubQueue(r.did,r.host.data())}
 /* layoutLeave(): the slot is cleared: what is not kept or sent yet goes first, then its frames */
-/* layoutOther(r, id): another app that the open one works with (1.8.231), running out of sight beside it: its own code does what is asked of it, and its data is kept and sent as when
-   it is open. { desk }, or { why }. One with no data on this computer is not started: it would begin afresh where a backup may be waiting */
+/* layoutOther(r, id, kind): another app that the open one works with (1.8.231), running out of sight beside it: its own code does what is asked of it, and its data is kept and sent as when
+   it is open. { desk }, or { why }. One with no data on this computer is not started: it would begin afresh where a backup may be waiting. kind: it is asked for as one of a kind that r lists, so it may be any that gives it */
+/* layoutKind(r, kind): the apps in Apps that offer that kind (1.8.233), by name, for an app that lists the kind; never itself. What an app gives is read from its file once */
+const LAYOUT_GIVES=new WeakMap();
+function layoutGives(a){let g=LAYOUT_GIVES.get(a);if(!g){g=window.Exp7LayoutApps.gives(a);LAYOUT_GIVES.set(a,g)}return g}
+function layoutKind(r,kind){if(!r.app.kinds.includes(kind))return{why:"this app does not list "+(kind||"that")+" among the kinds of app it uses"};
+ const here=new Set(layoutApps().map(a=>a.id));return LA.list.filter(x=>x.app&&x.id!==r.id&&here.has(x.id)&&layoutGives(x.app).includes(kind)).map(x=>({id:x.id,name:x.app.name})).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)}
 /* layoutAsk(a): what the boxes of the app a ask Exp7 itself; each app has its own circuit (1.8.232) */
 function layoutAsk(a){return(what,x)=>window.Exp7Lang.ready.then(()=>window.Exp7Planner.ask(window.Exp7Lang,window.Exp7Fail,what,x,a.circuit))}
-function layoutOther(r,id){if(!r.app.uses.includes(id))return Promise.resolve({why:"this app does not list "+(id||"that")+" among the apps it uses"});
+function layoutOther(r,id,kind){const of=kind===undefined?null:layoutKind(r,kind);
+ if(of?of.why||!of.some(a=>a.id===id):!r.app.uses.includes(id))return Promise.resolve({why:of?of.why||"no app "+(id||"of that name")+" in your Apps gives "+kind:"this app does not list "+(id||"that")+" among the apps it uses"});
+ if(!r.others[id]&&Object.keys(r.others).length>=window.Exp7ComposerApps.MOST)return Promise.resolve({why:"it works with "+window.Exp7ComposerApps.MOST+" other apps already, the most at a time"});
  return r.others[id]||(r.others[id]=(async()=>{await LA.left;const A=window.Exp7LayoutApps,a=layoutApps().find(x=>x.id===id),no=why=>{delete r.others[id];return{why}};if(!a)return no("there is no app "+id+" in your Apps");
   const did=layoutData(id),d=await userAppAtlas(did);if(LA.run!==r)return no("the app was closed");if(d.why)return no(a.name+"’s data is left as it is: "+d.why);if(d.none)return no("open "+a.name+" once on this computer first");
   const g={id,did,sha:a.sha,app:a,host:null,shut:false,keepAt:null,pushAt:null,q:Promise.resolve(),beside:null},el=document.createElement("div");el.className="layoutBeside";el.setAttribute("aria-hidden","true");el.inert=true;slotEl("user").append(el);
@@ -13340,7 +13370,7 @@ function wireChrome(){
 function layoutReservedChrome(){if(VIEWER){document.documentElement.style.setProperty("--bar-h","0px");$("appShell").style.top="0px";return}platFit()}
 
 // ===== packages / direct mount =====
-const SHELL_VERSION="1.8.232",SHELL_MAJOR=1;
+const SHELL_VERSION="1.8.233",SHELL_MAJOR=1;
 /* 1.8.201 (Matthew, 2026-12-20: "Paused blocks out"): the paused apps' packages (the old Exp7 demo, apppkg, and Budget's page,
    budgetpkg) and Budget's own scripts and data (atlas, eval, budget-rules, runtime-factory, exp7-views, views-host, budget-flows,
    art-budget-journal, screens-budget, journal-views) are not in this file. They are in exp7-platform/exp7-paused-apps.json, which

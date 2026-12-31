@@ -12,6 +12,8 @@
  *   exp7.offer(name, f)         other apps may ask for that: f(value, app) does it, and what it gives back, or a promise of it, is the answer
  *   exp7.app(id).watch(key, f)  f(value) now, and at each change; f(undefined, why) when there is none to be had
  *   exp7.app(id).ask(name, v)   a promise of the answer, or of { why }; it never fails
+ *   exp7.apps(kind).list()     a promise of [{ id, name }], the apps here that offer that kind, or of { why }; the kind is named outright, exp7.apps('score')
+ *   exp7.apps(kind).ask(id, v)  one of them is asked for that; a promise of the answer, or of { why }
  *   exp7.box                    this box's id
  * A page out of sight (on another page, in another state) stops painting: what it asks to do at the next frame (requestAnimationFrame) waits till it is seen.
  * All else in it goes on, so it can be told what to show before it is shown.
@@ -73,6 +75,10 @@
       app: function (id) { id = String(id); return Object.freeze({
         ask: function (name, v) { return question({ exp7: 'to', app: id, name: String(name) }, v); },
         watch: function (k, f) { looks[++looked] = f; say({ exp7: 'look', app: id, key: String(k), n: looked }); }
+      }); },
+      apps: function (kind) { kind = String(kind); return Object.freeze({
+        list: function () { return question({ exp7: 'kind', kind: kind }); },
+        ask: function (id, v) { return question({ exp7: 'to', app: String(id), name: kind, kind: kind }, v); }
       }); }
     });
     say({ exp7: 'hello' });
