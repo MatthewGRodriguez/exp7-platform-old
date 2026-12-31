@@ -1,6 +1,7 @@
 /* What is kept on this computer, in one folder that only its user can open: the key of the person's apps' backups, and which apps an agent may ask.
  *   key.json    { format, code }      typed by the person in a terminal, unseen (--set-key); never an answer, a message or a log
- *   apps.json   { format, on: [ids] } an app is off till it is switched on (--on) */
+ *   apps.json   { format, on: [ids], change: [ids] }   an app is off till it is switched on (--on), and only read till changes are (--on id --changes)
+ *   changes.log a line for each change made: when, which app, what was asked; not what it was asked with */
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseCode, type Key } from './backup.js';
@@ -17,6 +18,9 @@ export class Home {
   key(): Key | null { const v = this.read('key.json'); return v && typeof v.code === 'string' ? parseCode(v.code) : null; }
   setKey(code: string): string | null { if (!parseCode(code)) return 'that is not a whole key code (exp7-apps-key-1.…)'; this.write('key.json', { format: 'exp7-apps-mcp-key/1', code: code.trim() }); return null; }
   forget() { fs.rmSync(this.file('key.json'), { force: true }); }
-  on(): string[] { const v = this.read('apps.json'); return v && Array.isArray(v.on) ? v.on.filter((x): x is string => typeof x === 'string') : []; }
-  turn(id: string, on: boolean) { const l = this.on().filter(x => x !== id); if (on) l.push(id); this.write('apps.json', { format: 'exp7-apps-mcp-apps/1', on: l.sort() }); }
+  private ids(k: 'on' | 'change'): string[] { const v = this.read('apps.json'), l = v && v[k]; return Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string') : []; }
+  on(): string[] { return this.ids('on'); }
+  change(): string[] { const on = this.on(); return this.ids('change').filter(x => on.includes(x)); }
+  turn(id: string, on: boolean, change = false) { const w = (l: string[], yes: boolean) => [...l.filter(x => x !== id), ...(yes ? [id] : [])].sort(); this.write('apps.json', { format: 'exp7-apps-mcp-apps/1', on: w(this.on(), on), change: w(this.change(), on && change) }); }
+  log(app: string, name: string) { fs.appendFileSync(this.file('changes.log'), JSON.stringify({ at: new Date().toISOString(), app, asked: name }) + '\n', { mode: 0o600 }); }
 }

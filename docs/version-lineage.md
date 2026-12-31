@@ -246,6 +246,7 @@ Verified by `git fetch origin main`, `release.json` on tip, and file SHA.
 | **1.8.231** | | Layout apps work with each other: the owner of the data lends keys and offers functions, and runs out of sight beside the app that uses it (`exp7.lend`, `exp7.offer`, `exp7.app`; `uses` in the app's file). A field's text reaches an app that reads it only on a press. Language 15, no Rust change. |
 | **1.8.232** | | An app made in the composer can have a circuit of its own: `circuit` in its file, called from a box with `exp7.ask('circuit', { call, with, atlas })`, which gives `{ value }` or `{ why }` and changes nothing. Language 15, no Rust change. |
 | **1.8.233** | | An app made in the composer can work with any app of a kind: it names the kind (`exp7.apps('score')`, `kinds` in its file), lists the apps that offer it, and asks the one the person picks for that only. Language 15, no Rust change. |
+| **1.8.234** | | An app from the composer takes in a newer backup by itself when nothing changed here since its last one, so a change made on another device or by an agent just comes; when both changed, the person picks. Language 15, no Rust change. |
 
 The 9 Nov 2026 overlay packet is recorded in [design/overlay-view-store.md](./design/overlay-view-store.md). Shell 1.8.28 plays it as the Fish app. Shell 1.8.29 plays the Lumen page the same way.
 

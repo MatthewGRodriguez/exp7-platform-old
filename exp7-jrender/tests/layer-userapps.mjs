@@ -700,6 +700,7 @@ Break.Subscribe(Broken)
     const files = new Map(); let shaN = 0; const ghLog = [];
     const gh = async (p, o) => { o = o || {}; const m = o.method || 'GET', path = decodeURIComponent(p.split('?')[0].replace(/^\/repos\/tester\/atlas\/contents\//, '')); ghLog.push(m + ' ' + path + (o.body && o.body.sha ? ' sha=' + o.body.sha : ''));
       const f = files.get(path);
+      if (m === 'GET' && !f && !o.raw && !/\.json$/.test(path)) { const l = [...files].filter(([k]) => k.startsWith(path + '/')); return l.length ? { ok: true, status: 200, data: l.map(([k, v]) => ({ path: k, sha: v.sha })) } : { ok: false, status: 404, data: null }; }
       if (m === 'GET') { if (!f) return { ok: false, status: 404, data: null, sha: null }; return o.raw ? { ok: true, status: 200, data: f.text } : { ok: true, status: 200, data: { sha: f.sha }, sha: f.sha }; }
       if (m === 'PUT') { if (f && o.body.sha !== f.sha) return { ok: false, status: 409, data: null }; if (!f && o.body.sha) return { ok: false, status: 422, data: null };
         const text = Buffer.from(o.body.content, 'base64').toString('utf8'), sha = 's' + (++shaN); files.set(path, { text, sha }); return { ok: true, status: f ? 200 : 201, data: { content: { sha } } }; }
@@ -710,16 +711,16 @@ Break.Subscribe(Broken)
         put: (v, k) => { const r = {}; setTimeout(() => { store.set(k, v); r.onsuccess && r.onsuccess(); t.oncomplete && t.oncomplete(); }, 0); return r; } }); return t; } }; q.onsuccess && q.onsuccess(); }, 0); return q; } };
     const u8b64 = u => Buffer.from(u).toString('base64'), b64u8 = b => new Uint8Array(Buffer.from(b, 'base64')), b64url = u => u8b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
       unb64url = s0 => b64u8(String(s0).replace(/-/g, '+').replace(/_/g, '/'));
-    const bn = ['ubPath', 'ubRepo', 'ubDb', 'ubKv', 'ubLoadKey', 'ubStoreKey', 'ubCode', 'ubParseCode', 'ubDevice', 'ubAad', 'ubSeal', 'ubOpen', 'ubState', 'ubSay', 'ubView', 'ubPut', 'ubMeta', 'ubPush', 'ubQueue', 'ubCheck', 'ubRestore', 'ubReplace', 'ubUseCode', 'ubAct',
+    const bn = ['ubPath', 'ubRepo', 'ubDb', 'ubKv', 'ubLoadKey', 'ubStoreKey', 'ubCode', 'ubParseCode', 'ubDevice', 'ubAad', 'ubSeal', 'ubOpen', 'ubState', 'ubSay', 'ubView', 'ubIs', 'ubTip', 'ubTake', 'ubLook', 'ubPut', 'ubMeta', 'ubPush', 'ubQueue', 'ubCheck', 'ubRestore', 'ubReplace', 'ubUseCode', 'ubAct',
       'bsKeyId', 'bsGzip', 'bsGunzip', 'bsTime', 'b64', 'hex', 'userAppBig'];
     const bsrc = 'const UB_DB="exp7-apps-sync-v1",UB_FMT="exp7-app-backup/1",UB_PREFIX="exp7-apps-key-1",SEAL2="exp7-sealed/2",SHELL_VERSION="test";\nconst UB={key:null,keyId:null,note:{},typed:"",q:Promise.resolve()};\n' + bn.map(fn1).join('\n');
     const mkB = () => { const env = { draws: 0, kept: [], aside: [], mounts: 0, recs: [] }, UA = { id: 'app1', trial: null, none: false }, S = { cfg: { owner: 'tester', repo: 'atlas', branch: 'main', tok: 'made-up-token' } };
-      const local = { atlas: { name: 'Ann' } };
-      const f = new Function('window', 'Exp7Codec', 'Exp7Fail', 'indexedDB', 'gh', 'S', 'UA', 'rec', 'userAppDraw', 'userAppAtlas', 'userAppKeep', 'userAppKeepAs', 'userAppMount', 'u8b64', 'b64u8', 'b64url', 'unb64url', 'navigator',
+      const local = { atlas: { name: 'Ann' } }, LA = { run: null }, doc = { hidden: false };
+      const f = new Function('window', 'Exp7Codec', 'Exp7Fail', 'indexedDB', 'gh', 'S', 'UA', 'rec', 'userAppDraw', 'userAppAtlas', 'userAppKeep', 'userAppKeepAs', 'userAppMount', 'u8b64', 'b64u8', 'b64url', 'unb64url', 'navigator', 'LA', 'document',
         bsrc + '\nreturn {' + bn.join(',') + ', UB};')({ Exp7Codec: W.Exp7Codec, Exp7Fail: F }, W.Exp7Codec, F, indexedDB, gh, S, UA, (k, st, d) => env.recs.push(k + ':' + st), () => { env.draws++; },
         async () => ({ atlas: JSON.parse(JSON.stringify(local.atlas)), none: false }), async (id, a) => { env.kept.push([id, JSON.stringify(a)]); local.atlas = a; return true; }, async (id, k, a) => { env.aside.push([id, k, JSON.stringify(a)]); return true; },
-        async () => { env.mounts++; }, u8b64, b64u8, b64url, unb64url, { clipboard: { writeText: async t => { env.copied = t; } } });
-      return { f, env, UA, S, local }; };
+        async () => { env.mounts++; }, u8b64, b64u8, b64url, unb64url, { clipboard: { writeText: async t => { env.copied = t; } } }, LA, doc);
+      return { f, env, UA, S, local, LA, doc }; };
     idbs.clear(); files.clear();
     const A1 = mkB(); await A1.f.ubPush('app1', { name: 'Ann', list: [1, 2] });
     const path1 = 'exp7-app-v1/apps/app1/atlas.sealed.json', sealed1 = files.get(path1), h1 = sealed1 ? JSON.parse(sealed1.text) : null;
@@ -765,6 +766,24 @@ Break.Subscribe(Broken)
       && JSON.stringify(B1.local.atlas) === JSON.stringify(A1.local.atlas), JSON.stringify([nb, bad, nb2, B1.local]));
     const other = new Uint8Array(32).fill(7); B1.f.UB.typed = 'exp7-apps-key-1.' + b64url(other) + '.' + (await B1.f.bsKeyId(other)).slice(0, 6); await B1.f.ubUseCode('app1');
     C.ok('...a computer that has a key does not take a different code (its other apps\' backups would no longer open)', /already has another key/.test(B1.f.UB.note.app1.line) && B1.f.UB.keyId === A1.f.UB.keyId);
+    /* 1.8.234: a layout app takes in a newer backup by itself, when nothing here changed since the last one */
+    { idbs.clear(); files.clear(); const open = (m, data) => { let d = data; const r = { did: 'app1', shut: false, keepAt: null, pushAt: null, q: Promise.resolve(), checked: m.S.cfg, took: 0, set(x) { d = x; }, host: { data: () => d, take: x => { d = x; r.took++; } } }; m.LA.run = r; return r; };
+      const D1 = mkB(), r1 = open(D1, { n: 1, m: { b: 1, a: 2 } }); await D1.f.ubPush('app1', r1.host.data()); const key = await D1.f.ubCode(), p = path1, file = async (m, atlas, sha) => files.set(p, { text: await m.f.ubSeal('app1', atlas), sha });
+      C.ok('1.8.234: what data is, is the same whatever order its names are in, and another for other data', (await D1.f.ubIs({ a: [1, { c: 1, b: 2 }], z: 1 })) === (await D1.f.ubIs({ z: 1, a: [1, { b: 2, c: 1 }] })) && (await D1.f.ubIs({ a: 1 })) !== (await D1.f.ubIs({ a: 2 })) && (await D1.f.ubIs({ a: [1, 2] })) !== (await D1.f.ubIs({ a: [2, 1] })) && (await D1.f.ubIs({ a: 1n })) === null);
+      await D1.f.ubLook(r1); C.ok('...with its own backup there, a look takes and says nothing', r1.took === 0 && /^Kept on this computer and backed up/.test(D1.f.UB.note.app1.line));
+      await file(D1, { n: 2 }, 'e1'); ghLog.length = 0; await D1.f.ubLook(r1); const nt = D1.f.UB.note.app1;
+      C.ok('...a backup made elsewhere, with nothing changed here, becomes this one\'s: the boxes hear it, what was here is kept aside, and nothing is asked', r1.took === 1 && JSON.stringify(r1.host.data()) === '{"n":2}' && D1.env.aside.pop()?.[1] === 'atlas.beforeRestore' && JSON.stringify(D1.local.atlas) === '{"n":2}' && nt.kind === null && !nt.bad && /^Up to date with the change made on device-/.test(nt.line) && D1.env.mounts === 0, JSON.stringify([nt, D1.env]));
+      C.ok('...the folder is read first, not the file', /^GET exp7-app-v1\/apps\/app1$/.test(ghLog[0]), ghLog[0]); r1.set({ n: 3 }); ghLog.length = 0; await D1.f.ubPush('app1', { n: 3 }); C.ok('...the next change goes over it', ghLog.filter(x => /^PUT/.test(x)).join() === 'PUT ' + p + ' sha=e1');
+      await file(D1, { n: 9 }, 'e2'); r1.set({ n: 4 }); await D1.f.ubLook(r1); const nc = D1.f.UB.note.app1; C.ok('...when both changed neither is, and the person picks', r1.took === 1 && r1.host.data().n === 4 && nc.kind === 'conflict' && D1.f.ubView('app1').acts.join() === 'restore,replace,copy');
+      ghLog.length = 0; await D1.f.ubLook(r1); C.ok('...and it is not asked again and again', ghLog.length === 0); await D1.f.ubReplace('app1'); D1.local.atlas = { n: 4 };
+      await D1.f.ubPush('app1', { n: 4 }); await file(D1, { n: 5 }, 'e3'); r1.keepAt = 1; await D1.f.ubLook(r1); r1.keepAt = null; r1.pushAt = 1; await D1.f.ubLook(r1); r1.pushAt = null; D1.doc.hidden = true; await D1.f.ubLook(r1); D1.doc.hidden = false; C.ok('...it waits while a change here is on its way, or the window is not seen', r1.took === 1);
+      const okgh = files.get(p); files.set(p, { text: 'cut', sha: 'e4' }); await D1.f.ubLook(r1); C.ok('...one that does not open is not taken', r1.took === 1 && r1.host.data().n === 4); files.set(p, okgh); idbs.get('exp7-apps-sync-v1').delete('state:app1');
+      await D1.f.ubReplace('app1'); await file(D1, { n: 6 }, 'e5'); const D2 = mkB(), r2 = open(D2, D1.local.atlas); D1.env.aside.length = 0; await D2.f.ubCheck('app1', false); C.ok('...it comes when the app opens too', r2.took === 1 && r2.host.data().n === 6 && D2.f.UB.note.app1.kind === null, JSON.stringify(D2.f.UB.note));
+      /* a record from before: it says not what was sent */
+      const st = idbs.get('exp7-apps-sync-v1').get('state:app1'); delete st.is; idbs.get('exp7-apps-sync-v1').set('kept:app1', st.at + 5); await D2.f.ubCheck('app1', false); const unsaid = idbs.get('exp7-apps-sync-v1').get('state:app1').is; idbs.get('exp7-apps-sync-v1').set('kept:app1', st.at - 5); await D2.f.ubCheck('app1', false);
+      C.ok('...a record from an earlier version says what was sent once it is sure', unsaid === undefined && idbs.get('exp7-apps-sync-v1').get('state:app1').is === await D2.f.ubIs({ n: 6 }));
+      { const r3 = open(D2, { n: 6 }), was = r3.host; let d = { n: 6 }; r3.host = { data: () => d, take: x => { d = x; r3.took++; } }; await file(D2, { n: 7 }, 'e6'); const look = D2.f.ubLook(r3); await new Promise(ok => setTimeout(ok, 2)); d = { n: 66 }; await look; C.ok('...a change made here while it is read is not written over', r3.took === 0 && d.n === 66, JSON.stringify([d, r3.took])); void was; }
+      C.ok('...the shell looks once a minute, and when the window is seen or turned to', /setInterval\(layoutLook,LAYOUT_LOOK_MS\);addEventListener\("focus",layoutLook\);document\.addEventListener\("visibilitychange",layoutLook\)/.test(sh1)); void key; }
     F.clear(); let sealFail = null; try { await A1.f.ubSeal('app1', { f() {} }); } catch (e) { sealFail = e.message; }
     C.ok('...data E7C2 cannot hold is not sealed (recorded): the backup is not changed', /could not be written as E7C2/.test(sealFail) && recs().some(x => /exp7-app-backup\/1/.test(x)), JSON.stringify([sealFail, recs()]));
     C.ok('the shell backs up after each change kept, checks the backup when the app opens, and its buttons (Restore, Replace, Copy key code, Use key code) are userapp:backup acts',
