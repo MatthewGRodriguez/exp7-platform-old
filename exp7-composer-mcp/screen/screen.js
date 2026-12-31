@@ -444,7 +444,6 @@
     draw(); $('panel').scrollTop = 0; $('change').focus(); say('Say what should be different in ' + b.name + '.');
   }
   function end() { st.changing = null; st.up = false; if (st.from) st.preview = true; st.from = false; if (document.activeElement === $('change')) $('change').blur(); draw(); }
-  $('change').maxLength = Md.CHANGE;
   $('change').addEventListener('input', function () { var b = changing(); if (b) st.words[wordsOf(b)] = $('change').value; });
   $('changeIt').addEventListener('click', function () { var b = selBox(); if (b) begin(b, false); });
   $('changeNo').addEventListener('click', function () { end(); say('Nothing was sent.'); });
@@ -565,7 +564,7 @@
   [['boxName', 'name'], ['brief', 'brief']].forEach(function (p) {
     $(p[0]).addEventListener('input', function () { typed($(p[0]), p[1]); }); $(p[0]).addEventListener('blur', function () { take(true); });
   });
-  $('boxName').maxLength = G.NAME; $('brief').maxLength = G.BRIEF;
+  $('boxName').maxLength = G.NAME;
 
   /* ---- the stage ---- */
   function point(ev) { var r = $('stage').getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }

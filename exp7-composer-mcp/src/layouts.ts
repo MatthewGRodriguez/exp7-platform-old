@@ -25,8 +25,8 @@ export const FORMAT = 'exp7-composer-layout/1';
 export const MAX_FILE = 1048576;
 
 /* bound driven: a box has at most 6 reference images of at most 1 MiB, named by what is in them */
-/* and at most 12 changes asked for, of 1 to 500 characters each, in the order they were asked */
-export const CHANGES = 12, CHANGE = 500;
+/* and at most 12 changes asked for, in the order they were asked. A change and a brief are as long as they need to be (Matthew 2026-12-31: "can we change that so there is no limit?"); only the whole file is held to MAX_FILE */
+export const CHANGES = 12;
 export const IMAGES = 6, MAX_IMAGE = 1048576, IMAGE = /^[0-9a-f]{16}\.(png|jpg|webp)$/;
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
@@ -135,7 +135,7 @@ export class Layouts {
       if ('images' in x && !this.isImages(x.images)) return 'a group\'s images are 1 to ' + IMAGES + ' image names';
       const sw = 'states' in x ? this.statesWhy(x.states) : null; if (sw) return sw;
       if ('from' in x && !this.isFrom(x.from)) return 'a group\'s from is exactly { box }, and images when that box had them';
-      if ('brief' in x && !this.isBrief(x.brief)) return 'a group\'s brief is text of 1 to ' + this.G.BRIEF + ' characters';
+      if ('brief' in x && !this.isBrief(x.brief)) return 'a group\'s brief is a text, and not an empty one';
       const w = this.idWhy(x.id, 'a group') || this.nameWhy(x.name, 'a group\'s') || (seen.has(x.id as string) ? 'group ' + x.id + ' is in the layout twice' : null);
       if (w) return w; seen.add(x.id as string);
     }
@@ -149,10 +149,10 @@ export class Layouts {
   }
   private isFrom(f: unknown): boolean { return exactKeys(f, ['box'], ['images']) && !this.idWhy(f.box, 'a box') && (!('images' in f) || this.isImages(f.images)); }
   private isImages(n: unknown): boolean { return Array.isArray(n) && n.length > 0 && n.length <= IMAGES && new Set(n).size === n.length && n.every(x => typeof x === 'string' && IMAGE.test(x)); }
-  private isBrief(b: unknown): boolean { return typeof b === 'string' && b.trim().length > 0 && b.length <= this.G.BRIEF; }
+  private isBrief(b: unknown): boolean { return typeof b === 'string' && b.trim().length > 0; }
   /* briefsWhy(b, pages) -> null when b gives some of these pages, one or more, a brief each */
   briefsWhy(b: unknown, pages: unknown): string | null {
-    return b !== null && typeof b === 'object' && !Array.isArray(b) && Array.isArray(pages) && Object.keys(b).length > 0 && Object.entries(b).every(([p, t]) => pages.includes(p) && this.isBrief(t)) ? null : 'a layout\'s briefs are by page id, for pages it has, each text of 1 to ' + this.G.BRIEF + ' characters';
+    return b !== null && typeof b === 'object' && !Array.isArray(b) && Array.isArray(pages) && Object.keys(b).length > 0 && Object.entries(b).every(([p, t]) => pages.includes(p) && this.isBrief(t)) ? null : 'a layout\'s briefs are by page id, for pages it has, each a text, and none empty';
   }
   /* pagesWhy(p) -> null when the layout's pages are a list of page ids, each once */
   pagesWhy(p: unknown): string | null {
@@ -168,14 +168,14 @@ export class Layouts {
     if ('like' in b && (b.all === true || !pages || this.idWhy(b.like, 'a box'))) return 'a box of one page is like a box on every page, by its id';
     if ('by' in b && this.idWhy(b.by, 'a box')) return 'a box is by a box, by its id';
     if ('from' in b && !this.isFrom(b.from)) return 'a box\'s from is exactly { box }, and images when that box had them';
-    if ('changes' in b && !(Array.isArray(b.changes) && b.changes.length > 0 && b.changes.length <= CHANGES && b.changes.every(c => typeof c === 'string' && c.trim().length > 0 && c.length <= CHANGE))) return 'a box\'s changes are 1 to ' + CHANGES + ' texts of 1 to ' + CHANGE + ' characters';
+    if ('changes' in b && !(Array.isArray(b.changes) && b.changes.length > 0 && b.changes.length <= CHANGES && b.changes.every(c => typeof c === 'string' && c.trim().length > 0))) return 'a box\'s changes are 1 to ' + CHANGES + ' texts, none empty';
     if (pages ? !(typeof b.page === 'string' && pages.includes(b.page)) : 'page' in b) return 'its page is not one of the layout\'s pages';
     if ('group' in b && !(typeof b.group === 'string' && groups.has(b.group))) return 'its group is not one of the layout\'s groups';
     if ('state' in b && !(typeof b.group === 'string' && groups.get(b.group)?.states?.some(s => s.id === b.state))) return 'its state is not one of its group\'s';
     if ('images' in b && !this.isImages(b.images)) return 'a box\'s images are 1 to ' + IMAGES + ' image names';
     return this.idWhy(b.id, 'a box') || this.nameWhy(b.name, 'a box\'s') || this.G.boxWhy(b.box) ||
       (Number.isInteger(b.depth) && (b.depth as number) >= 1 ? null : 'a box\'s depth is a whole number from 1') ||
-      (typeof b.brief === 'string' && b.brief.length <= this.G.BRIEF ? null : 'a box\'s brief is text of at most ' + this.G.BRIEF + ' characters');
+      (typeof b.brief === 'string' ? null : 'a box\'s brief is a text');
   }
 
   /* check(x) -> the layout as read: the layout's own fields must pass, or nothing is read; each box passes or fails alone */

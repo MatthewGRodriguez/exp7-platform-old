@@ -1402,3 +1402,7 @@
 ## 2026-12-31 — exp7-platform 1.8.240: an app more than one person changes (tests)
 
 - `tests/layer-together.mjs` (`node tests/run.mjs together`, needs `exp7-apps-mcp` built): changes put together the same in any order, clashes, keys for one person alone, and each person's agent.
+
+## 2026-12-31 — exp7-composer-mcp 0.27.2: briefs of any length (tests)
+
+- `tests/layer-composer-mcp.mjs`: a brief of 280,000 characters and a change of 5,000 are saved whole and read back whole; only the whole layout file is held to 1 MiB.

@@ -146,7 +146,9 @@
   .sheet.up #sheetTop { border-bottom: 1px solid var(--rule); } .sheet #head { display: none; }
   .sheet #place { border-top: 0; padding: 4px 14px 16px; }
   .side #panel { overflow-y: auto; overscroll-behavior: contain; } .side #list, .side #edit { flex: none; max-height: none; } .side #brief { flex: none; height: 132px; } .side #place { border-top: 0; padding: 4px 12px 16px; } .touch.touch .side #numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .typing #brief { height: 104px; }
+  /* a long brief is seen more of: its field grows with it, and then scrolls */
+  .side #brief { field-sizing: content; height: auto; min-height: 132px; max-height: 420px; }
+  .typing #brief, .side.typing #brief { height: 104px; min-height: 0; field-sizing: fixed; }
   .typing #left, .typing #bar, .typing #foot, .typing #list, .typing #pageRow, .typing #groups { display: none !important; }
 </style>
 </head>

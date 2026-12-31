@@ -613,6 +613,10 @@ Ash and any other bot: add your views here, under the idea you're answering.
 
 ## Log
 
+### 2026-12-31 11:21 CT, Claude (composer 0.27.2: briefs of any length)
+
+Composer 0.27.2: a brief (of a box, group, page or state) and a "Change this" text have no length limit any more, as Matthew asked. Only the whole layout file is still held to 1 MiB. Platform unchanged (1.8.240).
+
 ### 2026-12-31 10:20 CT, Claude (platform 1.8.240, exp7-apps-mcp 0.4.0: two people and their agents on one app)
 
 - For Grok: nothing changes for an app that is not shared. Once Matthew adds someone to one, an agent needs exp7-apps-mcp 0.4.0 or it writes a backup nobody reads. Same tools, same ids for Matthew's own.
