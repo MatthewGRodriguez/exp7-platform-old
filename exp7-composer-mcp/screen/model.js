@@ -94,7 +94,6 @@
       if (b[op.field] === op.to) return L;
       if (b[op.field] !== op.was) return 'the ' + op.field + ' of ' + b.name + ' was changed elsewhere';
       if (op.field === 'name' && (!op.to.trim() || op.to.length > G.NAME)) return 'a name is 1 to ' + G.NAME + ' characters';
-      if (op.field === 'brief' && op.to.length > G.BRIEF) return 'a brief is at most ' + G.BRIEF + ' characters';
       return put(G, L, op.id, function (x) { var c = Object.assign({}, x); c[op.field] = op.to; return c; });
     },
     groupname: function (G, L, op) {
@@ -110,14 +109,12 @@
       var g = groupOf(L, op.id), has = g && (g.brief || ''); if (!g) return 'that group is gone';
       if (has === op.to) return L;
       if (has !== op.was) return 'the brief of ' + g.name + ' was changed elsewhere';
-      if (op.to.length > G.BRIEF) return 'a brief is at most ' + G.BRIEF + ' characters';
       return Object.assign({}, L, { groups: L.groups.map(function (x) { return x !== g ? x : op.to.trim() ? Object.assign({}, x, { brief: op.to }) : without(x, 'brief'); }) });
     },
     pagebrief: function (G, L, op) {
       if (pages(L).indexOf(op.id) < 0) return 'that page is gone';
       var has = pageBrief(L, op.id); if (has === op.to) return L;
       if (has !== op.was) return 'the brief of that page was changed elsewhere';
-      if (op.to.length > G.BRIEF) return 'a brief is at most ' + G.BRIEF + ' characters';
       var out = L.pages ? L : paged(L, []), all = without(out.briefs || {}, op.id || 'page1'); if (op.to.trim()) all[op.id || 'page1'] = op.to;
       return briefed(out, all);
     },
@@ -181,7 +178,7 @@
         var x = p.box, is = 'box ' + (i + 1) + (p.name ? ' (' + p.name + ')' : ''); if (why) return;
         if (ids.indexOf(p.id) >= 0) why = 'there is another box ' + p.id;
         else if (!p.name.trim() || p.name.length > G.NAME) why = is + ': a name is 1 to ' + G.NAME + ' characters';
-        else if (!p.brief.trim() || p.brief.length > G.BRIEF) why = is + ': a brief is 1 to ' + G.BRIEF + ' characters';
+        else if (!p.brief.trim()) why = is + ': a brief is a text';
         else if (!(x.w >= 1 && x.h >= 1 && x.x >= 0 && x.y >= 0 && x.x + x.w <= b.box.w + 0.01 && x.y + x.h <= b.box.h + 0.01)) why = is + ' is not inside the box, which is ' + b.box.w + ' x ' + b.box.h;
         else if (p.by !== undefined && !(op.stays && p.by === b.id && mine.indexOf(p) >= 0) && !sets.filter(function (l) { return l.indexOf(p) >= 0; })[0].some(function (h) { return h.id === p.by && h.by === undefined; })) why = is + ' is by ' + p.by + ', which is no box on its page that shows itself';
         ids.push(p.id);
@@ -189,12 +186,12 @@
       var g0 = groupOf(L, b.group), had = statesOf(g0), fresh = op.own.filter(function (s) { return !s.there; });
       if (!why && fresh.length && !had.length && !op.first.name.trim()) return 'the first state needs a name';
       if (had.length + fresh.length + (had.length ? 0 : 1) > G.MAX) return 'a group has at most ' + G.MAX + ' states';
-      op.own.forEach(function (s, i) { var is = 'state ' + (i + 1) + ' of the group'; if (why) return; if (!s.boxes.length) why = is + ' has no box'; else if (s.there ? !stateOf(g0, s.id) : stateOf(g0, s.id)) why = is + ' was changed elsewhere'; else if (s.there) return; else if (!s.name.trim() || s.name.length > G.NAME) why = is + ': a name is 1 to ' + G.NAME + ' characters'; else if (!s.brief.trim() || s.brief.length > G.BRIEF) why = is + ': a brief is 1 to ' + G.BRIEF + ' characters'; });
+      op.own.forEach(function (s, i) { var is = 'state ' + (i + 1) + ' of the group'; if (why) return; if (!s.boxes.length) why = is + ' has no box'; else if (s.there ? !stateOf(g0, s.id) : stateOf(g0, s.id)) why = is + ' was changed elsewhere'; else if (s.there) return; else if (!s.name.trim() || s.name.length > G.NAME) why = is + ': a name is 1 to ' + G.NAME + ' characters'; else if (!s.brief.trim()) why = is + ': a brief is a text'; });
       op.states.forEach(function (s, i) {
         var is = 'state ' + (i + 1) + (s.group.name ? ' (' + s.group.name + ')' : ''); if (why) return;
         if (!s.boxes.length) why = is + ' has no box'; else if (pages(L).indexOf(s.page) >= 0) why = 'there is another page ' + s.page;
         else if (!s.group.name.trim() || s.group.name.length > G.NAME) why = is + ': a name is 1 to ' + G.NAME + ' characters';
-        else if (!s.brief.trim() || s.brief.length > G.BRIEF) why = is + ': a brief is 1 to ' + G.BRIEF + ' characters';
+        else if (!s.brief.trim()) why = is + ': a brief is a text';
         else if (groupOf(L, s.group.id)) why = 'there is another group ' + s.group.id;
       });
       if (why) return why;
@@ -207,7 +204,6 @@
       var alone = into === undefined && !op.own.length && (op.stays ? mine.every(function (p) { return p.by === b.id; }) : op.boxes.length === 1), gid = into !== undefined ? into : alone ? undefined : op.group.id;
       var made = put(op.boxes, b.page, gid, !op.stays && (into !== undefined || alone), had.length ? b.state : fresh.length ? op.first.id : undefined), briefs = Object.assign({}, L.briefs || {});
       if (alone && brief) { brief = (pageBrief(L, b.page) ? pageBrief(L, b.page) + '\n\n' : '') + brief; briefs[b.page] = brief; }
-      if (into === undefined && brief.length > G.BRIEF) return 'the brief of ' + b.name + ' with its changes is over ' + G.BRIEF + ' characters';
       var states = fresh.length ? { states: (had.length ? had : [op.first]).concat(fresh.map(function (s) { return { id: s.id, name: s.name, brief: s.brief }; })) } : {};
       if (into !== undefined) groups = groups.map(function (g) { return g.id === into ? Object.assign({}, g, states) : g; });
       else if (!alone) groups = groups.concat([Object.assign({ id: op.group.id, name: op.group.name }, brief ? { brief: brief } : {}, states, op.stays ? {} : { from: from })]);
@@ -262,7 +258,6 @@
       var g = groupOf(L, op.group), s = stateOf(g, op.id); if (!s) return 'that state is gone'; var has = s[op.field] || '';
       if (has === op.to) return L; if (has !== op.was) return 'the ' + op.field + ' of ' + s.name + ' was changed elsewhere';
       if (op.field === 'name' && (!op.to.trim() || op.to.length > G.NAME)) return 'a name is 1 to ' + G.NAME + ' characters';
-      if (op.field === 'brief' && op.to.length > G.BRIEF) return 'a brief is at most ' + G.BRIEF + ' characters';
       var n = Object.assign({}, s); n[op.field] = op.to; if (op.field === 'brief' && !op.to.trim()) delete n.brief;
       return Object.assign({}, L, { groups: L.groups.map(function (x) { return x !== g ? x : Object.assign({}, g, { states: g.states.map(function (y) { return y === s ? n : y; }) }); }) });
     },
@@ -292,7 +287,7 @@
     ask: function (G, L, op) {
       var b = boxOf(L, op.id); if (!b) return 'that box is gone';
       var has = b.changes || []; if (has[op.at] === op.text) return L;
-      if (!op.text.trim() || op.text.length > CHANGE) return 'a change is 1 to ' + CHANGE + ' characters';
+      if (!op.text.trim()) return 'a change is a text';
       if (has.length >= CHANGES) return b.name + ' has ' + CHANGES + ' changes already: put them in its brief, and take them off here';
       return put(G, L, op.id, function (x) { return Object.assign({}, x, { changes: has.concat([op.text]) }); });
     },
@@ -350,7 +345,7 @@
     /* restore { was, to }: undo, only on the layout it is an undo of */
     restore: function (G, L, op) { return same(L, op.to) ? L : same(L, op.was) ? op.to : 'the layout was changed elsewhere, so there is nothing to undo'; }
   };
-  var IMAGES = 6, CHANGES = 12, CHANGE = 500;
+  var IMAGES = 6, CHANGES = 12;
   function run(G, L, op) { return OPS[op.do](G, L, op); }
 
   /* placed(G, x, p): p, in the pixels of box x from its top left corner, as a box on the artboard, turned as x is */
@@ -427,5 +422,5 @@
   }
   /* boardFrame(G, L, w, h): the artboard, and only it, fitted in a stage w by h: a box dragged off it shrinks nothing */
   function boardFrame(G, L, w, h) { return G.frameOf({ name: L.name, layers: [], board: L.board }, [0, 0, w, h], null, 16); }
-  root.Exp7ComposerModel = Object.freeze({ IMAGES: IMAGES, CHANGES: CHANGES, CHANGE: CHANGE, same: same, run: run, pages: pages, pageOf: pageOf, isOn: isOn, pageFor: pageFor, kin: kin, away: away, owned: owned, where: where, pageBrief: pageBrief, on: on, newPage: newPage, statesOf: statesOf, stateOf: stateOf, shows: shows, newState: newState, units: units, boxOf: boxOf, groupOf: groupOf, members: members, added: added, split: split, piecesOf: piecesOf, drawers: drawers, newGroup: newGroup, parked: parked, back: back, noBrief: noBrief, state: state, toBuild: toBuild, sendText: sendText, splitText: splitText, splitSays: splitSays, fixText: fixText, newId: newId, boardFrame: boardFrame });
+  root.Exp7ComposerModel = Object.freeze({ IMAGES: IMAGES, CHANGES: CHANGES, same: same, run: run, pages: pages, pageOf: pageOf, isOn: isOn, pageFor: pageFor, kin: kin, away: away, owned: owned, where: where, pageBrief: pageBrief, on: on, newPage: newPage, statesOf: statesOf, stateOf: stateOf, shows: shows, newState: newState, units: units, boxOf: boxOf, groupOf: groupOf, members: members, added: added, split: split, piecesOf: piecesOf, drawers: drawers, newGroup: newGroup, parked: parked, back: back, noBrief: noBrief, state: state, toBuild: toBuild, sendText: sendText, splitText: splitText, splitSays: splitSays, fixText: fixText, newId: newId, boardFrame: boardFrame });
 })(globalThis);

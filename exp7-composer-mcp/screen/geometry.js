@@ -12,7 +12,6 @@
   var VERSION = 13;
   var MAX = 64;
   var NAME = 60;
-  var BRIEF = 2000;
   var BOARD = Object.freeze({ across: 1200, columns: 12, part: 100, tall: 10, first: Object.freeze({ w: 9, h: 19.5 }), presets: Object.freeze([
     Object.freeze({ id: 'phone', name: 'Phone portrait', w: 9, h: 19.5 }), Object.freeze({ id: 'phonewide', name: 'Phone landscape', w: 19.5, h: 9 }),
     Object.freeze({ id: 'tablet', name: 'Tablet', w: 3, h: 4 }), Object.freeze({ id: 'desktop', name: 'Desktop', w: 16, h: 9 }), Object.freeze({ id: 'square', name: 'Square', w: 1, h: 1 })]) });
@@ -136,5 +135,5 @@
     return { x: b0.x, y: b0.y, w: b0.w, h: b0.h, turn: round2(turned(t)) };
   }
   function isMap(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
-  root.Exp7ComposerGeometry = Object.freeze({ ID: ID, VERSION: VERSION, MAX: MAX, NAME: NAME, BRIEF: BRIEF, IDS: IDS, BOARD: BOARD, BOX: BOX, HANDLE: HANDLE, TURN_ZONE: TURN_ZONE, SNAP: SNAP, boardWhy: boardWhy, boardRect: boardRect, boardSays: boardSays, boxWhy: boxWhy, depthWhy: depthWhy, apart: apart, clash: clash, extent: extent, reach: reach, newBox: newBox, snap: snap, frameOf: frameOf, toView: toView, hitBox: hitBox, moveBox: moveBox, scaleBox: scaleBox, turnBox: turnBox, corners: corners });
+  root.Exp7ComposerGeometry = Object.freeze({ ID: ID, VERSION: VERSION, MAX: MAX, NAME: NAME, IDS: IDS, BOARD: BOARD, BOX: BOX, HANDLE: HANDLE, TURN_ZONE: TURN_ZONE, SNAP: SNAP, boardWhy: boardWhy, boardRect: boardRect, boardSays: boardSays, boxWhy: boxWhy, depthWhy: depthWhy, apart: apart, clash: clash, extent: extent, reach: reach, newBox: newBox, snap: snap, frameOf: frameOf, toView: toView, hitBox: hitBox, moveBox: moveBox, scaleBox: scaleBox, turnBox: turnBox, corners: corners });
 })(globalThis);

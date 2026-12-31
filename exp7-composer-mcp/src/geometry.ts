@@ -8,7 +8,7 @@ export interface Board { w: number; h: number }
 export interface Frame { s: number; ox: number; oy: number }
 export interface View { name: string; layers: { id: string; box: Box; depth: number }[]; board: Board }
 export interface Geometry {
-  ID: string; VERSION: number; MAX: number; NAME: number; BRIEF: number; IDS: RegExp;
+  ID: string; VERSION: number; MAX: number; NAME: number; IDS: RegExp;
   BOARD: { across: number; columns: number; part: number; tall: number; first: Board; presets: { id: string; name: string; w: number; h: number }[] };
   BOX: { max: number };
   boardWhy(b: unknown): string | null;

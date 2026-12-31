@@ -122,7 +122,7 @@ the box again. A box built from what it still asks for is not sent again.
 In Preview, press **Change this** and tap a built box (or pick a box and press **Change this…** in the panel), say what should be
 different, and **Send this change**. The message names that box alone, and Preview comes back; the box changes in place when it is made.
 
-The box keeps what was asked, in order, in `"changes": [texts]`: at most 12, of up to 500 characters. They are part of what it asks for,
+The box keeps what was asked, in order, in `"changes": [texts]`: at most 12, each as long as it needs to be. They are part of what it asks for,
 after its brief, so nothing asked is lost if it is ever built afresh. `read_layout` gives in `changes`, by box id, only the ones that what
 is built does not have yet; the agent makes those in the built file and leaves the rest of it alone. A changed brief or image, or a
 change taken back after it was made, is a box to build again instead. A composer older than 0.9.0 leaves out a box that has changes.
@@ -289,7 +289,7 @@ nothing new for it.
   layout: each waits up to 2 s for the other, then says it did not save.
 - **The composer's own checks.** Boxes, artboards and depths are checked by `boxWhy`, `boardWhy` and `depthWhy` in
   `screen/geometry.js`, and moved by its `moveBox` and `frameOf`.
-- **Bound driven.** At most 64 boxes, names 1 to 60 characters, briefs up to 2000, a layout file up to 1 MiB, 6 reference
+- **Bound driven.** At most 64 boxes, names 1 to 60 characters, briefs as long as they need to be (0.27.2), a layout file up to 1 MiB, 6 reference
   images a box of up to 1 MiB each (the screen shrinks bigger ones to 1600 px), the composer 603 px tall inline.
 - **Files only.** The screen keeps nothing in the browser. Writes go to a file beside `layout.json` and are renamed over it, and
   never leave the layout's folder. The server makes no data folder of its own: it starts only with `--dir` naming one that

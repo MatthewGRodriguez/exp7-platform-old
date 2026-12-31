@@ -12,7 +12,7 @@ import type { Platform } from './platform.js';
 import { ask, readCircuit } from './planner.js';
 
 export const NAME = 'exp7-composer';
-export const VERSION = '0.27.1';
+export const VERSION = '0.27.2';
 export const SCREEN_URI = 'ui://exp7-composer/composer.html';
 
 export const INSTRUCTIONS = [
